@@ -1,0 +1,33 @@
+# Deliberately refuses to release while M1–M4 application and recovery gates are incomplete.
+name: Release OCI image (guarded)
+on:
+  workflow_dispatch:
+    inputs:
+      release_ref:
+        description: Approved immutable version tag (vX.Y.Z)
+        required: true
+        type: string
+permissions:
+  contents: read
+  packages: write
+jobs:
+  guard:
+    if: vars.BYTEMOOT_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: production-release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.release_ref }}
+      - name: Require genuine application and lockfile
+        run: |
+          test -f manage.py && test -f pyproject.toml && test -f uv.lock
+          test -f config/wsgi.py
+          python3 scripts/check_spec.py
+          python3 scripts/check_docker_structure.py
+      - name: Block incomplete image publication
+        run: |
+          echo 'BLOCKED: scan/signing, staging evidence and production release have not been approved.' >&2
+          exit 2
+# Intentionally no docker login or push until release gates are built and approved.

@@ -1,0 +1,61 @@
+# Shared foundation: supply dev or production overlay explicitly.
+name: ${COMPOSE_PROJECT_NAME:-bytemoot}
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:18.6-bookworm}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-bytemoot}
+      POSTGRES_DB: ${POSTGRES_DB:-bytemoot}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+    security_opt: [no-new-privileges:true]
+  redis:
+    image: ${REDIS_IMAGE:-redis:7.4-alpine}
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--protected-mode", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+    security_opt: [no-new-privileges:true]
+  web:
+    image: ${BYTEMOOT_IMAGE:-bytemoot:local}
+    restart: unless-stopped
+    environment:
+      DJANGO_SETTINGS_MODULE: ${DJANGO_SETTINGS_MODULE:-config.settings.production}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-bytemoot}
+      DB_USER: ${POSTGRES_USER:-bytemoot}
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
+      REDIS_URL: redis://redis:6379/0
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost}
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+    secrets: [db_password, django_secret_key]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [internal, egress]
+    security_opt: [no-new-privileges:true]
+networks:
+  internal: {driver: bridge, internal: true}
+  egress: {driver: bridge}
+volumes:
+  postgres_data: {}
+secrets:
+  db_password:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/db_password
+  django_secret_key:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/django_secret_key

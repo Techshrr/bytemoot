@@ -99,3 +99,11 @@ S0 安全不变量 > 03/16/22 认证门禁 > 02/字段字典的逻辑结构 > 10
 - HTMX CSRF 与安全：https://htmx.org/attributes/hx-headers/
 - R2 费用：https://developers.cloudflare.com/r2/pricing/
 - Django 上线检查：https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
+
+## M0 长期 Docker 工程（开发/发行共用）
+
+- [Docker 交付规范与安全门禁](docs/29-DOCKER-DELIVERY-AND-OPERATIONS.md)
+- [后续 M1–M4 实施清单](docs/30-DOCKER-IMPLEMENTATION-BACKLOG.md)
+- 开发环境：`compose.yaml` + `compose.dev.yaml`；生产发行：`compose.yaml` + `compose.prod.yaml`。
+- `Dockerfile` 是长期共用的多阶段构建基础，当前仍缺少 Django 真实工程与 `uv.lock`，**不能宣称已可一键安装**；install/upgrade/backup/restore 脚本在未通过 M4 验证前明确阻断。
+- 规范静态校验与 Docker 静态校验通过，不等于容器运行、OAuth、迁移或灾备通过。

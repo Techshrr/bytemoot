@@ -1,0 +1,26 @@
+erDiagram
+  accounts_user ||--|| accounts_profile : has
+  accounts_user ||--o{ invitations_invitation : issues
+  invitations_invitation ||--o{ invitations_redemption : redeemed
+  accounts_user ||--o| invitations_redemption : registered_with
+  accounts_user ||--o{ discussions_topic : authors
+  accounts_user ||--o{ discussions_reply : writes
+  nodes_group ||--o{ nodes_node : contains
+  nodes_node ||--o{ discussions_topic : categorizes
+  discussions_topic ||--o{ discussions_reply : receives
+  discussions_reply o|--o{ discussions_reply : references
+  discussions_topic ||--o{ discussions_topic_revision : revisions
+  discussions_reply ||--o{ discussions_reply_revision : revisions
+  accounts_user ||--o{ interactions_bookmark : saves
+  discussions_topic ||--o{ interactions_bookmark : saved_by
+  accounts_user ||--o{ interactions_node_follow : follows
+  nodes_node ||--o{ interactions_node_follow : followed_by
+  accounts_user ||--o{ interactions_topic_follow : subscribes
+  discussions_topic ||--o{ interactions_topic_follow : subscribed_by
+  accounts_user ||--o{ notifications_notification : receives
+  media_asset ||--o| media_attachment_link : attached
+  discussions_topic o|--o{ media_attachment_link : files
+  discussions_reply o|--o{ media_attachment_link : files
+  accounts_user ||--o{ moderation_report : reports
+  accounts_user ||--o{ moderation_action : moderates
+  accounts_user ||--o{ moderation_role_grant : grants

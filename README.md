@@ -62,12 +62,12 @@
 
 - [schema/data_dictionary.csv](schema/data_dictionary.csv)：**24 张表 / 204 字段**设计字典（不是已执行 DDL）。
 - [schema/bytemoot-er-diagram.mmd](schema/bytemoot-er-diagram.mmd)：独立 Mermaid ERD。
-- [schema/generate_schema.py](schema/generate_schema.py)：原版同源生成器，正式修改结构时同步维护。
+- [schema/generate_schema.py](schema/generate_schema.py)：仓库内数据字典校验及派生摘要工具；不生成或改写 Django 迁移，原始离线包的同名脚本另行保存。
 - [quality/TEST-REGISTER.csv](quality/TEST-REGISTER.csv)：**76** 个去重的旧/新增测试 ID，全部 `NOT_RUN`。
 - [quality/MAINTENANCE-CALENDAR.csv](quality/MAINTENANCE-CALENDAR.csv)：2026–2031 维护窗口建议，不是已安排的日历任务。
 - [RELEASE-CHANGELOG.md](RELEASE-CHANGELOG.md)：相对于原 v1.0.1 实施蓝图的详细变更和不采纳项。
 - [FULL-SPECIFICATION.md](FULL-SPECIFICATION.md)：以下 28 份专题规范的完整汇编。
-- `RELEASE-MANIFEST.json`：机器可读包信息；`SHA256SUMS.txt`：不含自身的完整性校验摘要。
+- `RELEASE-MANIFEST.json`：仓库导入基线信息；仓库内文件完整性以 Git 对象和提交记录校验，离线发布包自带的 `SHA256SUMS.txt` 不等同于此仓库新增文件的校验和。
 
 ## 4. 使用顺序与交付界限
 

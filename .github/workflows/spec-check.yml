@@ -1,0 +1,26 @@
+name: Specification baseline check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  spec:
+    name: Validate architectural baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2 (SHA pinned)
+        with:
+          persist-credentials: false
+      - name: Validate docs, field dictionary and test register
+        run: python3 scripts/check_spec.py
+      - name: Check schema dictionary summary (read-only)
+        run: python3 schema/generate_schema.py
+      - name: Validate Python syntax
+        run: python3 -m py_compile scripts/check_spec.py schema/generate_schema.py

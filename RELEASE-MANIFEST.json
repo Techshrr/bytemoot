@@ -1,0 +1,25 @@
+{
+  "name": "ByteMoot 技术规范与开发实施蓝图",
+  "baseline": "v1.0.1 FINAL",
+  "date": "2026-10-16",
+  "status": "design_baseline_unimplemented",
+  "documents": 28,
+  "core_schema": {
+    "own_business_tables": 24,
+    "logical_fields": 204
+  },
+  "test_cases": 76,
+  "all_tests_initially": "NOT_RUN",
+  "import_note": "28 canonical topic specifications imported from archived FINAL compilation; the schema summary utility and machine-readable planning registers are repository-maintained derivatives, not a byte-identical archived ZIP.",
+  "security_invariants": [
+    "uniform invitation gating for email/Google/GitHub new signups",
+    "atomic redemption",
+    "never merge by social email",
+    "no unauthorized production deployment"
+  ],
+  "agents": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".github/copilot-instructions.md"
+  ]
+}

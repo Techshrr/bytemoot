@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Non-destructive checks for ByteMoot design baseline. No external dependencies."""
+from __future__ import annotations
+import csv
+import re
+from pathlib import Path
+from importlib.util import spec_from_file_location, module_from_spec
+ROOT=Path(__file__).resolve().parents[1]
+def fail(message): raise SystemExit("SPEC CHECK FAIL: "+message)
+def main():
+    readme=(ROOT/"README.md").read_text(encoding="utf-8")
+    docs=sorted((ROOT/"docs").glob("[0-9][0-9]-*.md"))
+    if len(docs)!=28: fail(f"Expected 28 numbered docs, got {len(docs)}")
+    missing=[]
+    for match in re.finditer(r"\]\(([^)#]+?)(?:#[^)]*)?\)",readme):
+        ref=match.group(1)
+        if "://" not in ref and not ref.startswith("mailto:") and not (ROOT/ref).exists():
+            missing.append(ref)
+    if missing: fail("Broken README links: "+", ".join(missing))
+    with (ROOT/"schema/data_dictionary.csv").open(encoding="utf-8-sig",newline="") as f:
+        rows=list(csv.DictReader(f))
+    if len(rows)!=204 or len({r["table_name"] for r in rows})!=24: fail("Schema drift from 24 tables / 204 fields")
+    if len({(r["table_name"],r["field_name"]) for r in rows})!=204: fail("Duplicate schema field")
+    if not (ROOT/"schema/bytemoot-er-diagram.mmd").read_text(encoding="utf-8").startswith("erDiagram"):fail("Invalid ERD")
+    with (ROOT/"quality/TEST-REGISTER.csv").open(encoding="utf-8-sig",newline="") as f:
+        tests=list(csv.DictReader(f))
+    if len(tests)!=76 or len({t["test_id"] for t in tests})!=76: fail("Test register count/uniqueness")
+    if any(t["status"] not in {"NOT_RUN","PASS","FAIL","BLOCKED"} for t in tests):fail("Invalid test status")
+    for f in ["AGENTS.md","CLAUDE.md",".github/copilot-instructions.md","docs/DEVELOPMENT-START-HERE.md"]:
+        if not (ROOT/f).exists():fail("Missing AI guidance "+f)
+    print("SPEC CHECK PASS: 28 docs; 24 tables; 204 fields; 76 test cases; links/guidance present")
+if __name__=="__main__": main()

@@ -10,7 +10,9 @@ def fail(message): raise SystemExit("SPEC CHECK FAIL: "+message)
 def main():
     readme=(ROOT/"README.md").read_text(encoding="utf-8")
     docs=sorted((ROOT/"docs").glob("[0-9][0-9]-*.md"))
-    if len(docs)!=28: fail(f"Expected 28 numbered docs, got {len(docs)}")
+    canonical=[p for p in docs if 1 <= int(p.name[:2]) <= 28]
+    if len(canonical)!=28 or {p.name[:2] for p in canonical}!={f"{i:02d}" for i in range(1,29)}:
+        fail("The 28 frozen FINAL topic specifications must remain present; later numbered supplements are allowed")
     missing=[]
     for match in re.finditer(r"\]\(([^)#]+?)(?:#[^)]*)?\)",readme):
         ref=match.group(1)

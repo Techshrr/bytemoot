@@ -1,0 +1,19 @@
+# Local only; never use this overlay for production.
+services:
+  web:
+    build:
+      context: .
+      target: development
+    image: bytemoot:dev
+    command: ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      DJANGO_DEBUG: "true"
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,web
+    volumes:
+      - .:/app
+    ports:
+      - "127.0.0.1:${BYTEMOOT_DEV_PORT:-8000}:8000"
+  postgres:
+    ports:
+      - "127.0.0.1:${BYTEMOOT_DEV_DB_PORT:-54328}:5432"

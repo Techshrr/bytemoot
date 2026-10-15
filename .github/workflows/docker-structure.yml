@@ -1,0 +1,29 @@
+name: Docker infrastructure static checks
+on:
+  pull_request:
+    paths: ['compose*.yaml', 'Dockerfile', '.dockerignore', '.env.example', 'deploy/**', 'scripts/**', '.github/workflows/docker-structure.yml']
+  push:
+    branches: [main]
+    paths: ['compose*.yaml', 'Dockerfile', '.dockerignore', '.env.example', 'deploy/**', 'scripts/**', '.github/workflows/docker-structure.yml']
+permissions:
+  contents: read
+jobs:
+  structure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: {persist-credentials: false}
+      - name: Check infrastructure contracts
+        run: python3 scripts/check_docker_structure.py
+      - name: Validate bash syntax
+        run: bash -n scripts/*.sh deploy/*.sh
+      - name: Validate Compose service resolution (dummy secrets only)
+        run: |
+          mkdir -p deploy/secrets
+          printf 'dummy-nonproduction-password\n' > deploy/secrets/db_password
+          printf 'dummy-nonproduction-key\n' > deploy/secrets/django_secret_key
+          cp .env.example .env
+          docker compose -f compose.yaml -f compose.dev.yaml config --quiet
+          docker compose -f compose.yaml -f compose.prod.yaml config --quiet
+          rm -rf deploy/secrets .env

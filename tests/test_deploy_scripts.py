@@ -1,0 +1,186 @@
+"""Contract and fail-closed safety tests for Stage D release & operational scripts."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import io
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _find_bash() -> str | None:
+    candidates: list[str] = []
+    if os.name == "nt":
+        git = shutil.which("git")
+        if git:
+            git_root = Path(git).resolve().parents[1]
+            candidates.extend(
+                [
+                    str(git_root / "bin" / "bash.exe"),
+                    str(git_root / "usr" / "bin" / "bash.exe"),
+                ]
+            )
+        candidates.extend(
+            [
+                r"C:\Program Files\Git\bin\bash.exe",
+                r"C:\Program Files\Git\usr\bin\bash.exe",
+            ]
+        )
+    which_bash = shutil.which("bash")
+    if which_bash:
+        candidates.append(which_bash)
+    for candidate in candidates:
+        if Path(candidate).is_file():
+            probe = subprocess.run(
+                [candidate, "-c", "true"], capture_output=True, text=True, check=False
+            )
+            if probe.returncode == 0:
+                return candidate
+    return None
+
+
+BASH = _find_bash()
+
+
+def _to_bash_path(path: Path) -> str:
+    if os.name == "nt" and BASH and BASH.lower().endswith(r"\system32\bash.exe"):
+        drive = path.drive.rstrip(":").lower()
+        rest = path.as_posix().split(":", 1)[-1]
+        return f"/mnt/{drive}{rest}"
+    return path.as_posix()
+
+
+def _run_bash(args: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    full_env = os.environ.copy()
+    full_env.pop("BYTEMOOT_RELEASE_READY", None)
+    if env:
+        full_env.update(env)
+    return subprocess.run(
+        [BASH, *args],
+        cwd=ROOT,
+        env=full_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.skipif(not BASH, reason="bash not available")
+def test_deploy_scripts_bash_syntax_and_fail_closed_guards(tmp_path):
+    for script in sorted((ROOT / "deploy").glob("*.sh")) + sorted((ROOT / "scripts").glob("*.sh")):
+        result = _run_bash(["-n", _to_bash_path(script)])
+        assert result.returncode == 0, f"Syntax error in {script}: {result.stderr}"
+
+    # install.sh refuses without --approved or without BYTEMOOT_RELEASE_READY=true.
+    res = _run_bash(["deploy/install.sh"])
+    assert res.returncode == 2 and "REFUSED" in res.stderr
+
+    res = _run_bash(["deploy/install.sh", "--approved"])
+    assert res.returncode == 2 and "REFUSED" in res.stderr
+
+    # install.sh refuses mutable tags even when approved + ready.
+    secrets_dir = tmp_path / "secrets"
+    secrets_dir.mkdir()
+    for name in (
+        "db_password", "django_secret_key", "redis_password",
+        "invitation_code_key", "invitation_email_key",
+    ):
+        (secrets_dir / name).write_text("fixture-secret\n", encoding="utf-8")
+    env_file = tmp_path / "mutable.env"
+    env_file.write_text(
+        f"COMPOSE_PROJECT_NAME=bytemoot-staging\n"
+        f"BYTEMOOT_IMAGE=ghcr.io/techshrr/bytemoot:latest\n"
+        f"BYTEMOOT_SECRETS_DIR={_to_bash_path(secrets_dir)}\n",
+        encoding="utf-8",
+    )
+    res = _run_bash(
+        ["deploy/install.sh", "--approved", "--env-file", _to_bash_path(env_file)],
+        env={"BYTEMOOT_RELEASE_READY": "true"},
+    )
+    assert res.returncode == 2 and "immutable GHCR SHA256 digest" in res.stderr
+
+    # upgrade.sh refuses without --approved, without ready flag, or with mutable tag.
+    res = _run_bash(["deploy/upgrade.sh"])
+    assert res.returncode == 2 and "REFUSED" in res.stderr
+
+    res = _run_bash(
+        ["deploy/upgrade.sh", "--approved", "--image", "ghcr.io/techshrr/bytemoot:v1.0.0"],
+    )
+    assert res.returncode == 2 and "REFUSED" in res.stderr
+
+    res = _run_bash(
+        [
+            "deploy/upgrade.sh", "--approved",
+            "--image", "ghcr.io/techshrr/bytemoot:v1.0.0",
+            "--env-file", _to_bash_path(env_file),
+        ],
+        env={"BYTEMOOT_RELEASE_READY": "true"},
+    )
+    assert res.returncode == 2 and "immutable GHCR SHA256 digest" in res.stderr
+
+    # backup.sh refuses invalid arguments with BLOCKED.
+    res = _run_bash(["deploy/backup.sh"])
+    assert res.returncode == 2 and "BLOCKED" in res.stderr
+
+    # restore.sh refuses without --approved, --confirm-empty-db, and BYTEMOOT_RELEASE_READY.
+    res = _run_bash(["deploy/restore.sh", "--backup", _to_bash_path(tmp_path)])
+    assert res.returncode == 2 and "REFUSED" in res.stderr
+
+
+def test_offsite_backup_upload_and_download_verify_sha256(tmp_path, monkeypatch):
+    script_path = ROOT / "deploy/offsite-backup.py"
+    spec = importlib.util.spec_from_file_location("offsite_backup", script_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    payload = b"encrypted-backup-fixture-bytes-0123456789"
+    expected_sha = hashlib.sha256(payload).hexdigest()
+    src = tmp_path / "backup.tar.gz.enc"
+    src.write_bytes(payload)
+
+    store: dict[str, tuple[bytes, dict]] = {}
+    fake_client = MagicMock()
+
+    def put_object(Bucket, Key, Body, **kwargs):
+        data = Body.read() if hasattr(Body, "read") else Body
+        store[Key] = (data, kwargs.get("Metadata", {}))
+
+    def head_object(Bucket, Key):
+        data, meta = store[Key]
+        return {"ContentLength": len(data), "Metadata": meta}
+
+    def get_object(Bucket, Key):
+        data, _ = store[Key]
+        return {"Body": io.BytesIO(data)}
+
+    fake_client.put_object.side_effect = put_object
+    fake_client.head_object.side_effect = head_object
+    fake_client.get_object.side_effect = get_object
+
+    with patch.object(module, "_client", return_value=fake_client):
+        module.upload("https://example.r2.cloudflarestorage.com", "backups", "staging/b1.enc", src)
+        assert "staging/b1.enc" in store and "staging/b1.enc.sha256" in store
+
+        dest = tmp_path / "restored" / "b1.enc"
+        module.download(
+            "https://example.r2.cloudflarestorage.com", "backups", "staging/b1.enc", dest
+        )
+        assert dest.read_bytes() == payload
+        assert expected_sha in dest.with_name("b1.enc.sha256").read_text(encoding="utf-8")
+
+        # Tampered object MUST fail checksum verification and leave no partial destination file.
+        store["staging/b1.enc"] = (b"corrupted", {})
+        bad_dest = tmp_path / "restored" / "bad.enc"
+        with pytest.raises(SystemExit, match="checksum mismatch"):
+            module.download(
+                "https://example.r2.cloudflarestorage.com", "backups", "staging/b1.enc", bad_dest,
+            )
+        assert not bad_dest.exists()

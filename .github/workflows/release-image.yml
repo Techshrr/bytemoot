@@ -1,33 +1,188 @@
-# Deliberately refuses to release while M1–M4 application and recovery gates are incomplete.
 name: Release OCI image (guarded)
+
 on:
   workflow_dispatch:
     inputs:
       release_ref:
-        description: Approved immutable version tag (vX.Y.Z)
+        description: Approved immutable version tag (vX.Y.Z or vX.Y.Z-rc.N)
         required: true
         type: string
+
 permissions:
   contents: read
   packages: write
+
 jobs:
-  guard:
+  release:
     if: vars.BYTEMOOT_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     environment: production-release
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate release tag format
+        env:
+          RELEASE_REF: ${{ inputs.release_ref }}
+        run: |
+          if [[ ! "$RELEASE_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+            echo "REFUSED: release_ref must match vX.Y.Z or vX.Y.Z-rc.N (got: $RELEASE_REF)" >&2
+            exit 2
+          fi
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 0
           ref: ${{ inputs.release_ref }}
-      - name: Require genuine application and lockfile
+
+      - name: Verify immutable git tag target
+        id: meta
+        env:
+          RELEASE_REF: ${{ inputs.release_ref }}
         run: |
-          test -f manage.py && test -f pyproject.toml && test -f uv.lock
-          test -f config/wsgi.py
+          git rev-parse --verify "refs/tags/${RELEASE_REF}" >/dev/null
+          commit_sha="$(git rev-parse HEAD)"
+          repo_lower="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "commit_sha=${commit_sha}" >> "$GITHUB_OUTPUT"
+          echo "image_repo=ghcr.io/${repo_lower}" >> "$GITHUB_OUTPUT"
+          echo "built_at=${built_at}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify repository contracts and application prerequisites
+        run: |
+          test -f manage.py && test -f pyproject.toml && test -f uv.lock && test -f config/wsgi.py
           python3 scripts/check_spec.py
           python3 scripts/check_docker_structure.py
-      - name: Block incomplete image publication
+          bash -n scripts/*.sh deploy/*.sh
+
+      - name: Scan release checkout for exposed credentials
         run: |
-          echo 'BLOCKED: scan/signing, staging evidence and production release have not been approved.' >&2
-          exit 2
-# Intentionally no docker login or push until release gates are built and approved.
+          docker run --rm --network none \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb \
+            dir /source --redact=100 --no-banner
+
+      - name: Audit locked Python runtime dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/uv-tools"
+          "$RUNNER_TEMP/uv-tools/bin/pip" install -q uv==0.13.5
+          "$RUNNER_TEMP/uv-tools/bin/uv" python install 3.13
+          "$RUNNER_TEMP/uv-tools/bin/uv" export --locked --no-dev --no-hashes --no-emit-project \
+            --output-file "$RUNNER_TEMP/bytemoot-runtime.txt"
+          "$RUNNER_TEMP/uv-tools/bin/uv" tool run --python 3.13 pip-audit==2.10.1 --disable-pip --no-deps \
+            -r "$RUNNER_TEMP/bytemoot-runtime.txt"
+
+      - name: Build production OCI image
+        id: build
+        env:
+          IMAGE_REPO: ${{ steps.meta.outputs.image_repo }}
+          RELEASE_REF: ${{ inputs.release_ref }}
+          COMMIT_SHA: ${{ steps.meta.outputs.commit_sha }}
+          BUILT_AT: ${{ steps.meta.outputs.built_at }}
+        run: |
+          image_tag="${IMAGE_REPO}:${RELEASE_REF}"
+          docker build \
+            --no-cache-filter production \
+            --target production \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${COMMIT_SHA}" \
+            --label "org.opencontainers.image.version=${RELEASE_REF}" \
+            --label "org.opencontainers.image.created=${BUILT_AT}" \
+            --tag "${image_tag}" \
+            .
+          echo "image_tag=${image_tag}" >> "$GITHUB_OUTPUT"
+          echo "image_id=$(docker image inspect --format '{{.Id}}' "${image_tag}")" >> "$GITHUB_OUTPUT"
+
+      - name: Verify production container runtime and media filesystem
+        env:
+          IMAGE_TAG: ${{ steps.build.outputs.image_tag }}
+        run: |
+          docker run --rm --network none "${IMAGE_TAG}" \
+            python -c "import django, psycopg, redis, boto3, PIL; assert django.VERSION[:2] == (5, 2)"
+          docker run --rm --network none \
+            --volume /app/private/media \
+            --env DJANGO_SETTINGS_MODULE=config.settings.test \
+            "${IMAGE_TAG}" python manage.py check_local_media_write
+
+      - name: Scan production OCI image and generate SBOM
+        env:
+          IMAGE_TAG: ${{ steps.build.outputs.image_tag }}
+        run: |
+          evidence_dir="$RUNNER_TEMP/release-evidence"
+          mkdir -p "$evidence_dir"
+          docker save --output "$RUNNER_TEMP/bytemoot-release.tar" "${IMAGE_TAG}"
+          docker run --rm \
+            --mount "type=bind,source=$RUNNER_TEMP/bytemoot-release.tar,target=/scan/image.tar,readonly" \
+            ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
+            image --input /scan/image.tar --scanners vuln --pkg-types os \
+            --severity HIGH,CRITICAL --exit-code 0 --timeout 5m \
+            2>&1 | tee "$evidence_dir/trivy-os-full.txt"
+          docker run --rm \
+            --mount "type=bind,source=$RUNNER_TEMP/bytemoot-release.tar,target=/scan/image.tar,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/.trivyignore.yaml,target=/scan/.trivyignore.yaml,readonly" \
+            ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
+            image --input /scan/image.tar --scanners vuln --pkg-types os \
+            --ignorefile /scan/.trivyignore.yaml \
+            --severity HIGH,CRITICAL --exit-code 1 --timeout 5m \
+            2>&1 | tee "$evidence_dir/trivy-os-gated.txt"
+          docker run --rm \
+            --mount "type=bind,source=$RUNNER_TEMP/bytemoot-release.tar,target=/scan/image.tar,readonly" \
+            ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
+            image --input /scan/image.tar --format spdx-json --timeout 5m \
+            > "$evidence_dir/bytemoot-sbom.spdx.json"
+          rm -f "$RUNNER_TEMP/bytemoot-release.tar"
+
+      - name: Push immutable OCI image to GHCR and record digest
+        id: push
+        env:
+          IMAGE_TAG: ${{ steps.build.outputs.image_tag }}
+          IMAGE_REPO: ${{ steps.meta.outputs.image_repo }}
+          RELEASE_REF: ${{ inputs.release_ref }}
+          COMMIT_SHA: ${{ steps.meta.outputs.commit_sha }}
+          BUILT_AT: ${{ steps.meta.outputs.built_at }}
+          IMAGE_ID: ${{ steps.build.outputs.image_id }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "${IMAGE_TAG}"
+          repo_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${IMAGE_TAG}")"
+          if [[ ! "$repo_digest" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]; then
+            echo "ERROR: unexpected GHCR repo digest: ${repo_digest}" >&2
+            exit 1
+          fi
+          echo "repo_digest=${repo_digest}" >> "$GITHUB_OUTPUT"
+          evidence_dir="$RUNNER_TEMP/release-evidence"
+          python3 - "$evidence_dir/release-manifest.json" \
+            "$RELEASE_REF" "$COMMIT_SHA" "$BUILT_AT" "$IMAGE_TAG" "$repo_digest" "$IMAGE_ID" <<'PY'
+          import json, sys
+          from pathlib import Path
+          out, tag, sha, built, image_tag, digest, image_id = sys.argv[1:]
+          Path(out).write_text(json.dumps({
+              "release_ref": tag,
+              "commit_sha": sha,
+              "built_at_utc": built,
+              "image_tag": image_tag,
+              "immutable_image": digest,
+              "image_id": image_id,
+          }, indent=2) + "\n", encoding="utf-8")
+          PY
+          (cd "$evidence_dir" && sha256sum release-manifest.json trivy-os-full.txt trivy-os-gated.txt bytemoot-sbom.spdx.json > SHA256SUMS)
+          {
+            echo "## ByteMoot OCI Release Published"
+            echo ""
+            echo "- **Release tag**: \`${RELEASE_REF}\`"
+            echo "- **Commit SHA**: \`${COMMIT_SHA}\`"
+            echo "- **Immutable image digest**: \`${repo_digest}\`"
+            echo ""
+            echo "Deploy with:"
+            echo "\`\`\`bash"
+            echo "BYTEMOOT_RELEASE_READY=true bash deploy/upgrade.sh --approved --image ${repo_digest}"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retain release manifest, SBOM, and security scan evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-evidence-${{ inputs.release_ref }}
+          path: ${{ runner.temp }}/release-evidence/
+          retention-days: 90

@@ -28,7 +28,10 @@ from apps.siteconfig.models import RegistrationPolicy
 
 
 @pytest.mark.django_db(transaction=True)
-def test_auth_033_allauth_migrations_preserve_uniqueness_transactions_and_user_ids():
+def test_auth_033_allauth_migrations_preserve_uniqueness_transactions_and_user_ids(settings):
+    settings.INVITATION_CURRENT_KEY_VERSION = 1
+    settings.INVITATION_CODE_KEYS = {1: "auth033-test-invitation-code-key-32bytes!"}
+    settings.INVITATION_EMAIL_KEYS = {1: "auth033-test-invitation-email-key-32bytes!"}
     RegistrationPolicy.objects.update_or_create(
         pk=1,
         defaults={

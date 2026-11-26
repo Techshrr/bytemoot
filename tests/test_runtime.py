@@ -165,3 +165,37 @@ def test_redis_failure_is_not_ready(client):
     redis.assert_called_once()
     assert response.status_code == 503
     assert response.json() == {'status': 'unavailable'}
+
+
+def test_smtp_port_465_uses_implicit_ssl(monkeypatch):
+    import importlib
+
+    import config.settings.base as base_settings
+
+    monkeypatch.setenv('SMTP_PORT', '465')
+    try:
+        reloaded = importlib.reload(base_settings)
+        assert reloaded.EMAIL_USE_SSL is True
+        assert reloaded.EMAIL_USE_TLS is False
+    finally:
+        monkeypatch.delenv('SMTP_PORT', raising=False)
+        importlib.reload(base_settings)
+
+
+@pytest.mark.django_db
+def test_oauth_start_csp_allows_only_matching_provider_origin(client, settings):
+    settings.SOCIALACCOUNT_PROVIDERS = {
+        'google': {'APP': {'client_id': 'g-id', 'secret': 'g-sec'}},
+        'github': {'APP': {'client_id': 'gh-id', 'secret': 'gh-sec'}},
+    }
+    home_csp = client.get('/')['Content-Security-Policy']
+    assert "form-action 'self'" in home_csp
+    assert 'accounts.google.com' not in home_csp and 'github.com' not in home_csp
+
+    google_csp = client.get('/accounts/oauth/google/')['Content-Security-Policy']
+    assert "form-action 'self' https://accounts.google.com" in google_csp
+    assert 'github.com' not in google_csp
+
+    github_csp = client.get('/accounts/oauth/github/')['Content-Security-Policy']
+    assert "form-action 'self' https://github.com" in github_csp
+    assert 'accounts.google.com' not in github_csp

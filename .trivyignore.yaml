@@ -1,0 +1,44 @@
+# Time-boxed, owner-approved exceptions for upstream unfixed Debian 13 (trixie) OS CVEs
+# observed in CI run 45840094164 (2026-11-26, 0 CRITICAL, 0 fixable HIGH).
+# Every entry expires on 2027-01-15 and requires re-review or removal once Debian ships fixes.
+# The full unignored scan is still archived in the CI artifact `production-image-os-scan`.
+vulnerabilities:
+  - id: CVE-2025-69720
+    expired_at: 2027-01-15
+    statement: "Upstream Debian trixie libncursesw6 has no fixed version yet; Gunicorn container processes no untrusted terminfo/TUI input."
+  - id: CVE-2026-107494
+    expired_at: 2027-01-15
+    statement: "Upstream Debian trixie libssl3t64 QUIC DoS has no fixed version yet; Gunicorn serves HTTP/1.1 behind Nginx with no QUIC listener."
+  - id: CVE-2026-124709
+    expired_at: 2027-01-15
+    statement: "Upstream Debian trixie libssl3t64 QUIC memory leak has no fixed version yet; Gunicorn serves HTTP/1.1 behind Nginx with no QUIC listener."
+  - id: CVE-2026-119373
+    expired_at: 2027-01-15
+    statement: "Upstream Debian trixie libsqlite3-0 has no fixed version yet; ByteMoot uses PostgreSQL 18 exclusively and never opens untrusted SQLite files."
+  - id: CVE-2026-119374
+    expired_at: 2027-01-15
+    statement: "Upstream Debian trixie libsqlite3-0 FTS5 issue has no fixed version yet; ByteMoot uses PostgreSQL 18 exclusively."
+  - id: CVE-2026-119379
+    expired_at: 2027-01-15
+    statement: "Upstream Debian trixie libsqlite3-0 session issue has no fixed version yet; ByteMoot uses PostgreSQL 18 exclusively."
+  - id: CVE-2026-16742
+    expired_at: 2027-01-15
+    statement: "Upstream Debian trixie libsystemd0 systemd-homed LPE has no fixed version yet; container runs no systemd init or systemd-homed daemon."
+  - id: CVE-2026-54369
+    expired_at: 2027-01-15
+    statement: "Upstream Debian trixie libacl1 has no fixed version yet; container runs unprivileged non-root bytemoot user with no local shell/ACL exposure."
+  - id: CVE-2026-76642
+    expired_at: 2027-01-15
+    statement: "Upstream Debian trixie util-linux mount helper CVE has no fixed version yet; container runs non-root without CAP_SYS_ADMIN or mount access."
+  - id: CVE-2026-78408
+    expired_at: 2027-01-15
+    statement: "Upstream Debian trixie util-linux nsenter cgroup CVE has no fixed version yet; container runs non-root without CAP_SYS_ADMIN."
+  - id: CVE-2026-78409
+    expired_at: 2027-01-15
+    statement: "Upstream Debian trixie util-linux X-mount.subdir CVE has no fixed version yet; container runs non-root without mount capability."
+  - id: CVE-2026-78410
+    expired_at: 2027-01-15
+    statement: "Upstream Debian trixie util-linux bind mount CVE has no fixed version yet; container runs non-root without mount capability."
+  - id: CVE-2026-9538
+    expired_at: 2027-01-15
+    statement: "Upstream Debian trixie perl-base Archive::Tar DoS is fix_deferred with no fixed version yet; container runs Python/Gunicorn and never invokes Perl Archive::Tar on untrusted archives."

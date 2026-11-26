@@ -106,6 +106,14 @@ jobs:
             --mount "type=bind,source=$RUNNER_TEMP/bytemoot-production.tar,target=/scan/image.tar,readonly" \
             ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
             image --input /scan/image.tar --scanners vuln --pkg-types os \
+            --severity HIGH,CRITICAL --exit-code 0 --timeout 5m \
+            2>&1 | tee "$evidence_dir/trivy-os-full.txt"
+          docker run --rm \
+            --mount "type=bind,source=$RUNNER_TEMP/bytemoot-production.tar,target=/scan/image.tar,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/.trivyignore.yaml,target=/scan/.trivyignore.yaml,readonly" \
+            ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
+            image --input /scan/image.tar --scanners vuln --pkg-types os \
+            --ignorefile /scan/.trivyignore.yaml \
             --severity HIGH,CRITICAL --exit-code 1 --timeout 5m \
             2>&1 | tee "$evidence_dir/trivy-os.txt"
       - name: Retain production image scan evidence

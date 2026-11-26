@@ -1,0 +1,27 @@
+{% extends "web/base.html" %}
+{% block title %}我的收藏 · ByteMoot{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <h1>我的收藏</h1>
+    <a class="meta-text" href="{% url 'home' %}">返回首页</a>
+  </div>
+  <ul class="plain-list">
+    {% for bookmark in page %}
+      <li id="bookmark-row-{{ bookmark.topic_id }}" class="feed-item">
+        <a href="{% url 'topic-detail' bookmark.topic_id %}">{{ bookmark.topic.title }}</a>
+        <form class="inline-action" method="post" action="{% url 'bookmark-topic' bookmark.topic_id %}" data-hx-target="bookmark-row-{{ bookmark.topic_id }}" data-hx-swap="remove">
+          {% csrf_token %}
+          <button type="submit" name="action" value="remove" class="btn-secondary btn-sm">取消收藏</button>
+        </form>
+      </li>
+    {% empty %}
+      <li class="meta-text">暂无可查看的收藏。</li>
+    {% endfor %}
+  </ul>
+  {% if page.has_previous or page.has_next %}
+    <nav class="pagination" aria-label="分页">
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">上一页</a>{% endif %}
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">下一页</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "web/base.html" %}
+{% block title %}举报 · ByteMoot{% endblock %}
+{% block content %}
+  <nav class="breadcrumb" aria-label="导航路径">
+    <a href="{% url 'home' %}">首页</a>
+    <span>/</span>
+    <a href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
+    <span>/</span>
+    <span>举报</span>
+  </nav>
+  <h1>举报</h1>
+  {% if submitted %}
+    <p class="status-banner is-success" role="status">举报已提交。</p>
+  {% else %}
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button type="submit">提交举报</button>
+    </form>
+  {% endif %}
+  <p><a href="{% url 'topic-detail' topic.pk %}">返回主题</a></p>
+{% endblock %}

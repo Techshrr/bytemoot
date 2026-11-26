@@ -1,0 +1,21 @@
+{% extends "web/base.html" %}
+{% block title %}账户安全记录 · ByteMoot{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <h1>账户安全记录</h1>
+    <a class="meta-text" href="{% url 'edit-profile' %}">返回账户设置</a>
+  </div>
+  <ul class="plain-list">
+    {% for event in events %}
+      <li class="feed-item">
+        <span>
+          {% if event.kind == "LOGIN_SUCCEEDED" %}登录成功{% elif event.kind == "EMAIL_VERIFIED" %}邮箱已确认{% else %}已重置密码{% endif %}
+          {% if event.ip_net_masked %} · {{ event.ip_net_masked }}{% endif %}
+        </span>
+        <span class="meta-text">{{ event.created_at|date:"Y-m-d H:i" }}</span>
+      </li>
+    {% empty %}
+      <li class="meta-text">暂无记录。</li>
+    {% endfor %}
+  </ul>
+{% endblock %}

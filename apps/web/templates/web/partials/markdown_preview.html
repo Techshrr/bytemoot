@@ -1,0 +1,10 @@
+{% load discussion_text %}
+<div class="markdown-preview-body" role="region" aria-live="polite" aria-label="Markdown 预览">
+  {% if error %}
+    <p class="errorlist" role="alert">{{ error }}</p>
+  {% elif body_md %}
+    {{ body_md|discussion_markdown }}
+  {% else %}
+    <p class="meta-text">暂无预览内容。</p>
+  {% endif %}
+</div>

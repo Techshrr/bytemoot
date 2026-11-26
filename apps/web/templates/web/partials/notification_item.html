@@ -1,0 +1,16 @@
+<li id="notification-item-{{ item.pk }}" class="feed-item{% if not item.read_at %} is-unread{% endif %}">
+  <div class="feed-item-main">
+    <a href="{% url 'topic-detail' item.topic_id %}{% if item.reply_id %}#reply-{{ item.reply_id }}{% endif %}">{{ item.topic.title }}</a>
+    <span class="meta-text">有新回复 · {{ item.created_at|date:"Y-m-d H:i" }}</span>
+  </div>
+  <div class="feed-item-side">
+    {% if not item.read_at %}
+      <form class="inline-action" method="post" action="{% url 'read-notification' item.pk %}" data-hx-target="notification-item-{{ item.pk }}">
+        {% csrf_token %}
+        <button type="submit" class="btn-secondary btn-sm">标为已读</button>
+      </form>
+    {% else %}
+      <span class="pill-muted">已读</span>
+    {% endif %}
+  </div>
+</li>

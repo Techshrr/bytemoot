@@ -1,0 +1,27 @@
+{% extends "web/base.html" %}
+{% block title %}关注的节点 · ByteMoot{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <h1>关注的节点</h1>
+    <a class="meta-text" href="{% url 'node-directory' %}">浏览全部节点</a>
+  </div>
+  <ul class="plain-list">
+    {% for follow in page %}
+      <li id="followed-node-row-{{ follow.node.slug }}" class="feed-item">
+        <a href="{% url 'node-detail' follow.node.slug %}">{{ follow.node.name }}</a>
+        <form class="inline-action" method="post" action="{% url 'follow-node' follow.node.slug %}" data-hx-target="followed-node-row-{{ follow.node.slug }}" data-hx-swap="remove">
+          {% csrf_token %}
+          <button type="submit" name="action" value="unfollow" class="btn-secondary btn-sm">取消关注</button>
+        </form>
+      </li>
+    {% empty %}
+      <li class="meta-text">暂无可查看的关注。</li>
+    {% endfor %}
+  </ul>
+  {% if page.has_previous or page.has_next %}
+    <nav class="pagination" aria-label="分页">
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">上一页</a>{% endif %}
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">下一页</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endblock %}

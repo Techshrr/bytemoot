@@ -1,0 +1,84 @@
+{% extends "web/base.html" %}
+{% block title %}个人资料 · ByteMoot{% endblock %}
+{% block content %}
+  {% if form %}
+    <div class="panel-header">
+      <h1>编辑个人资料</h1>
+      <a class="meta-text" href="{% url 'member-profile' request.user.username %}">查看公开主页</a>
+    </div>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button type="submit">保存</button>
+    </form>
+    <section aria-label="头像设置">
+      <h2>上传头像</h2>
+      <form method="post" enctype="multipart/form-data" action="{% url 'upload-avatar' %}">
+        {% csrf_token %}
+        <label for="avatar">头像</label>
+        <input id="avatar" name="avatar" type="file" accept="image/jpeg,image/png,image/webp" required>
+        <div class="form-actions">
+          <button type="submit" class="btn-secondary">上传头像</button>
+        </div>
+      </form>
+    </section>
+    <div class="auth-footer-links">
+      <a href="{% url 'social-connections' %}">管理第三方账户</a>
+      <a href="{% url 'security-activity' %}">账户安全记录</a>
+      <a href="{% url 'export-account' %}">导出账户资料</a>
+      {% if not request.user.is_superuser %}<a href="{% url 'close-account' %}">关闭账户</a>{% endif %}
+    </div>
+  {% else %}
+    <div class="panel-header">
+      <div>
+        <h1>{{ member.profile.display_name|default:member.username }}</h1>
+        <p class="meta-text">@{{ member.username }}</p>
+      </div>
+      {% if member.profile.avatar_asset_id %}
+        <img src="{% url 'avatar-image' member.profile.avatar_asset_id %}" width="96" height="96" alt="">
+      {% endif %}
+    </div>
+    {% if member.profile.bio %}<div class="prose">{{ member.profile.bio|linebreaks }}</div>{% endif %}
+    {% if member.profile.website_url %}
+      <p><a href="{{ member.profile.website_url }}" rel="nofollow ugc">个人网站</a></p>
+    {% endif %}
+    <section aria-labelledby="member-topics-heading">
+      <h2 id="member-topics-heading">最近发布的主题</h2>
+      <ul class="topic-feed">
+        {% for topic in recent_topics %}
+          <li>
+            <div>
+              <div class="topic-row-title">
+                <a href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
+              </div>
+              <div class="topic-row-meta">
+                <a class="node-tag" href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a>
+                <span>·</span>
+                <span>{{ topic.created_at|date:"Y-m-d H:i" }}</span>
+              </div>
+            </div>
+            <span class="reply-count">{{ topic.reply_count }}</span>
+          </li>
+        {% empty %}
+          <li class="meta-text">暂无公开主题。</li>
+        {% endfor %}
+      </ul>
+    </section>
+    <section aria-labelledby="member-replies-heading">
+      <h2 id="member-replies-heading">最近参与的回复</h2>
+      <ul class="plain-list">
+        {% for reply in recent_replies %}
+          <li class="feed-item">
+            <div>
+              <a href="{% url 'topic-detail' reply.topic_id %}#reply-{{ reply.pk }}">{{ reply.topic.title }}</a>
+              <span class="meta-text"> · #{{ reply.floor_no }} 楼 · {{ reply.created_at|date:"Y-m-d H:i" }}</span>
+            </div>
+            <a class="node-tag" href="{% url 'node-detail' reply.topic.node.slug %}">{{ reply.topic.node.name }}</a>
+          </li>
+        {% empty %}
+          <li class="meta-text">暂无公开回复。</li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endblock %}

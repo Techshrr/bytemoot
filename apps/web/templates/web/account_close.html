@@ -1,0 +1,19 @@
+{% extends "web/base.html" %}
+{% block title %}关闭账户 · ByteMoot{% endblock %}
+{% block content %}
+  <h1>关闭账户</h1>
+  {% if closed %}
+    <p class="status-banner is-success">账户已关闭，你已退出登录。</p>
+  {% else %}
+    <p>关闭后无法登录。已发布的内容保留，并显示为已注销用户。</p>
+    <p>如需保存资料，请先<a href="{% url 'export-account' %}">导出账户资料</a>。</p>
+    {% if status == 400 %}<p class="status-banner is-error" role="status">请检查密码并确认关闭。</p>{% endif %}
+    {% if status == 429 or status == 503 %}<p class="status-banner is-error" role="status">请稍后再试。</p>{% endif %}
+    <form method="post">
+      {% csrf_token %}
+      <p><label>当前密码 <input type="password" name="password" required></label></p>
+      <p><label><input type="checkbox" name="confirm" value="yes" required> 确认关闭账户</label></p>
+      <button type="submit">关闭账户</button>
+    </form>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,8 @@
+<form id="follow-node-control-{{ node.slug }}" class="inline-action" method="post" action="{% url 'follow-node' node.slug %}" data-hx-target="follow-node-control-{{ node.slug }}">
+  {% csrf_token %}
+  {% if followed %}
+    <button type="submit" name="action" value="unfollow" class="btn-secondary">取消关注</button>
+  {% else %}
+    <button type="submit" name="action" value="follow" class="btn-secondary">关注节点</button>
+  {% endif %}
+</form>

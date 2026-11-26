@@ -1,0 +1,21 @@
+{% extends "web/base.html" %}
+{% block title %}发布主题 · ByteMoot{% endblock %}
+{% block content %}
+  <nav class="breadcrumb" aria-label="导航路径">
+    <a href="{% url 'home' %}">首页</a>
+    <span>/</span>
+    <a href="{% url 'node-detail' node.slug %}">{{ node.name }}</a>
+    <span>/</span>
+    <span>发布主题</span>
+  </nav>
+  <h1>发布主题</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="form-actions">
+      <button type="submit">发布</button>
+      <button type="button" class="btn-secondary" data-preview-url="{% url 'markdown-preview' %}" data-preview-target="topic-markdown-preview">预览 Markdown</button>
+    </div>
+    <div id="topic-markdown-preview" class="markdown-preview-pane prose" hidden></div>
+  </form>
+{% endblock %}

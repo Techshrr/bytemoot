@@ -1,0 +1,40 @@
+{% extends "web/base.html" %}
+{% load discussion_text %}
+{% block title %}修订历史 · {{ topic.title }} · ByteMoot{% endblock %}
+{% block content %}
+  <nav class="breadcrumb" aria-label="导航路径">
+    <a href="{% url 'home' %}">首页</a>
+    <span>/</span>
+    <a href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a>
+    <span>/</span>
+    <a href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
+    <span>/</span>
+    <span>修订历史</span>
+  </nav>
+  <div class="panel-header">
+    <h1>{% if is_reply %}回复 #{{ post.floor_no }} 修订历史{% else %}主题修订历史{% endif %}</h1>
+    <a class="btn-link btn-secondary" href="{% url 'topic-detail' topic.pk %}{% if is_reply %}#reply-{{ post.pk }}{% endif %}">返回主题</a>
+  </div>
+  {% for rev in page %}
+    <article class="revision-item prose">
+      <div class="reply-header">
+        <strong>版本 v{{ rev.version }}</strong>
+        <span>
+          {% if rev.editor.status == "CLOSED" %}已注销用户{% else %}{{ rev.editor.username }}{% endif %}
+          · {{ rev.created_at|date:"Y-m-d H:i" }}
+          {% if rev.reason %} · 理由：{{ rev.reason }}{% endif %}
+        </span>
+      </div>
+      {% if not is_reply %}<h2>{{ rev.title }}</h2>{% endif %}
+      {{ rev.body_md|discussion_markdown }}
+    </article>
+  {% empty %}
+    <p class="meta-text">暂无修订记录。</p>
+  {% endfor %}
+  {% if page.has_previous or page.has_next %}
+    <nav class="pagination" aria-label="分页">
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">上一页</a>{% endif %}
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">下一页</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endblock %}

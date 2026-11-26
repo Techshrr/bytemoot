@@ -1,0 +1,25 @@
+{% extends "web/base.html" %}
+{% block title %}第三方登录 · ByteMoot{% endblock %}
+{% block shell_class %} layout-narrow{% endblock %}
+{% block content %}
+  <h1>第三方登录</h1>
+  {% if failed %}
+    <p class="status-banner is-error" role="alert">无法完成第三方授权。请重新发起授权。</p>
+    <p><a class="btn-link" href="{{ retry_url }}">重新发起授权</a></p>
+  {% else %}
+    <form method="post">
+      {% csrf_token %}
+      {% if connect %}
+        <p><label>当前密码 <input name="password" type="password" autocomplete="current-password" required></label></p>
+      {% else %}
+        <p class="meta-text">首次注册时填写用户名。仅邀请模式还需要邀请码。</p>
+        <p><label>用户名 <input name="username" maxlength="24"></label></p>
+        <p><label>邀请码 <input name="invite_code" maxlength="49" autocomplete="off"></label></p>
+      {% endif %}
+      <button type="submit">继续使用 {% if provider == "google" %}Google{% else %}GitHub{% endif %}</button>
+    </form>
+  {% endif %}
+  <div class="auth-footer-links">
+    <a href="{% url 'login' %}">返回登录</a>
+  </div>
+{% endblock %}

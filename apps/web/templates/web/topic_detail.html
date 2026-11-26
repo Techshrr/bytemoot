@@ -1,0 +1,142 @@
+{% extends "web/base.html" %}
+{% load discussion_text %}
+{% block head_meta %}
+  <link rel="canonical" href="{{ canonical_url }}">
+  <meta name="description" content="{{ topic.body_md|truncatechars:160 }}">
+{% endblock %}
+{% block title %}{{ topic.title }} · ByteMoot{% endblock %}
+{% block content %}
+  <nav class="breadcrumb" aria-label="导航路径">
+    <a href="{% url 'home' %}">首页</a>
+    <span>/</span>
+    <a href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a>
+  </nav>
+  <article class="prose">
+    <header class="panel-header">
+      <div>
+        <h1>{% if topic.is_pinned %}<span class="pill-badge">置顶</span> {% endif %}{{ topic.title }}</h1>
+        <p class="topic-row-meta">{% if topic.author.status == "CLOSED" %}已注销用户{% else %}{{ topic.author.username }}{% endif %}</p>
+        <p class="topic-row-meta">{{ topic.created_at|date:"Y-m-d H:i" }} · {{ topic.reply_count }} 条回复</p>
+      </div>
+    </header>
+    {{ topic.body_md|discussion_markdown }}
+    {% for image in topic_images %}
+      <p><a href="{% url 'attachment-image' image.asset_id %}">查看附件 {{ forloop.counter }}</a></p>
+    {% endfor %}
+    {% if can_edit_topic %}
+      <div class="form-actions">
+        <a class="btn-link btn-secondary" href="{% url 'edit-topic' topic.pk %}">编辑主题</a>
+      </div>
+      {% url 'upload-topic-attachment' topic.pk as attachment_url %}
+      {% include 'web/attachment_form.html' %}
+    {% endif %}
+  </article>
+  {% if topic.is_locked %}<p class="status-banner">此主题已锁定。</p>{% endif %}
+  {% if request.user.is_authenticated or can_view_topic_revisions %}
+    <div class="action-bar">
+      {% if request.user.is_authenticated %}
+        {% with topic_id=topic.pk %}
+          {% include "web/partials/follow_topic_button.html" %}
+          {% include "web/partials/bookmark_button.html" %}
+        {% endwith %}
+        <a class="meta-text" href="{% url 'report-topic' topic.pk %}">举报主题</a>
+      {% endif %}
+      {% if can_view_topic_revisions %}
+        <a class="meta-text" href="{% url 'topic-revisions' topic.pk %}">修订历史</a>
+      {% endif %}
+    </div>
+  {% endif %}
+  {% if can_moderate_topic %}
+    <section aria-label="版主操作">
+      <form method="post" action="{% url 'moderate-topic' topic.pk %}">
+        {% csrf_token %}
+        <label>处置理由 <input name="reason" required maxlength="1000"></label>
+        <div class="form-actions">
+          {% if topic.is_locked %}
+            <button name="action" value="UNLOCK_TOPIC" class="btn-secondary">解锁主题</button>
+          {% else %}
+            <button name="action" value="LOCK_TOPIC" class="btn-secondary">锁定主题</button>
+          {% endif %}
+          {% if topic.is_pinned %}
+            <button name="action" value="UNPIN_TOPIC" class="btn-secondary">取消置顶</button>
+          {% else %}
+            <button name="action" value="PIN_TOPIC" class="btn-secondary">置顶主题</button>
+          {% endif %}
+        </div>
+      </form>
+    </section>
+  {% endif %}
+  <section aria-labelledby="replies-heading">
+    <h2 id="replies-heading">回复（{{ topic.reply_count }}）</h2>
+    {% for reply in page %}
+      <article id="reply-{{ reply.pk }}" class="reply-card prose">
+        <div class="reply-header">
+          <span>
+            <span class="pill-muted">{{ reply.floor_no }} 楼</span>
+            {% if reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' reply.author.username %}">{{ reply.author.username }}</a>{% endif %}
+            · {{ reply.created_at|date:"Y-m-d H:i" }}
+            {% if reply.edited_at %} · 已编辑{% endif %}
+          </span>
+          <a class="meta-text" href="#reply-{{ reply.pk }}">#{{ reply.floor_no }}</a>
+        </div>
+        {% if reply.reply_to_id %}
+          <div class="reply-quote-ref">
+            {% if reply.reply_to.status == "PUBLISHED" %}
+              引用 <a href="#reply-{{ reply.reply_to_id }}">#{{ reply.reply_to.floor_no }} 楼</a> · {% if reply.reply_to.author.status == "CLOSED" %}已注销用户{% else %}{{ reply.reply_to.author.username }}{% endif %}
+            {% else %}
+              引用 #{{ reply.reply_to.floor_no }} 楼（原回复已不可见）
+            {% endif %}
+          </div>
+        {% endif %}
+        {{ reply.body_md|discussion_markdown }}
+        {% for image in reply.visible_images %}
+          <p><a href="{% url 'attachment-image' image.asset_id %}">查看附件 {{ forloop.counter }}</a></p>
+        {% endfor %}
+        <div class="reply-actions">
+          {% if can_reply %}
+            <button type="button" class="btn-secondary btn-sm" data-reply-to-id="{{ reply.pk }}" data-reply-floor="{{ reply.floor_no }}">回复此楼</button>
+          {% endif %}
+          {% if request.user.is_authenticated %}
+            <a class="meta-text" href="{% url 'report-reply' topic.pk reply.pk %}">举报回复</a>
+          {% endif %}
+          {% if reply.can_edit %}
+            <a class="meta-text" href="{% url 'edit-reply' topic.pk reply.pk %}">编辑回复</a>
+          {% endif %}
+          {% if reply.can_view_revisions %}
+            <a class="meta-text" href="{% url 'reply-revisions' topic.pk reply.pk %}">修订历史</a>
+          {% endif %}
+        </div>
+        {% if reply.can_edit %}
+          {% url 'upload-reply-attachment' topic.pk reply.pk as attachment_url %}
+          {% include 'web/attachment_form.html' %}
+        {% endif %}
+      </article>
+    {% empty %}
+      <p class="meta-text">暂无回复。</p>
+    {% endfor %}
+    {% if page.has_previous or page.has_next %}
+      <nav class="pagination" aria-label="分页">
+        {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">上一页</a>{% endif %}
+        {% if page.has_next %}<a href="?page={{ page.next_page_number }}">下一页</a>{% endif %}
+      </nav>
+    {% endif %}
+    {% if can_reply %}
+      <section aria-labelledby="reply-form-heading">
+        <h3 id="reply-form-heading">发表回复</h3>
+        <div id="reply-quote-banner" class="reply-quote-banner" hidden>
+          <span id="reply-quote-label"></span>
+          <button type="button" class="btn-secondary btn-sm" data-clear-reply-quote>取消引用</button>
+        </div>
+        <form method="post" action="{% url 'topic-detail' topic.pk %}">
+          {% csrf_token %}
+          {{ form.as_p }}
+          <div class="form-actions">
+            <button type="submit">发布回复</button>
+            <button type="button" class="btn-secondary" data-preview-url="{% url 'markdown-preview' %}" data-preview-target="reply-markdown-preview">预览 Markdown</button>
+          </div>
+          <div id="reply-markdown-preview" class="markdown-preview-pane prose" hidden></div>
+        </form>
+      </section>
+    {% endif %}
+  </section>
+{% endblock %}

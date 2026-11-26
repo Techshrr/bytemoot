@@ -1,0 +1,33 @@
+{% extends "web/base.html" %}
+{% block title %}编辑 · ByteMoot{% endblock %}
+{% block content %}
+  <nav class="breadcrumb" aria-label="导航路径">
+    <a href="{% url 'home' %}">首页</a>
+    <span>/</span>
+    <a href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
+    <span>/</span>
+    <span>编辑</span>
+  </nav>
+  <div class="panel-header">
+    <h1>编辑内容</h1>
+    <a class="meta-text" href="{% url 'topic-detail' topic.pk %}">返回主题</a>
+  </div>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="form-actions">
+      <button type="submit">保存</button>
+      <button type="button" class="btn-secondary" data-preview-url="{% url 'markdown-preview' %}" data-preview-target="edit-markdown-preview">预览 Markdown</button>
+    </div>
+    <div id="edit-markdown-preview" class="markdown-preview-pane prose" hidden></div>
+  </form>
+  <section aria-label="删除内容">
+    <h2>删除内容</h2>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="version" value="{{ post.version|stringformat:'d' }}">
+      <p><label><input type="checkbox" name="confirm_delete" value="yes" required> 确认删除此内容</label></p>
+      <button type="submit" name="action" value="delete" class="btn-secondary">删除</button>
+    </form>
+  </section>
+{% endblock %}

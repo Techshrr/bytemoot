@@ -2,7 +2,7 @@
 
 > 官方仓库：https://github.com/Techshrr/bytemoot
 
-**2026-11-26 实施状态：** 已在本地完成全部 24 张规范业务表（204 字段）及两项 ADR 增补表/字段的 Django 5.2 实现与迁移，覆盖 M1 工程基线、M2 邮箱/Google/GitHub 认证与统一邀请码事务门禁（含超时待验证账号可审计清理）、M3 节点/主题/回复/引用/修订历史/Markdown 预览/收藏/关注/通知/审核/中英文搜索/私有媒体存储（本地与 R2 适配）、M4 本地 Outbox 监控告警与逻辑恢复/PITR 演练脚本，以及 P5 V2EX 优先响应式 SSR 界面与无 JS 可降级的局部交互增强。真实 staging OAuth 回调、真实 SMTP 投递、真实 R2 联调与生产上线仍待所有者审批与环境验证。下文保留原始设计基线。
+**2026-11-27 实施与验收状态：** 已完成 M1–M4 与 P5 全部工程实现、GHCR 不可变 SHA256 镜像发行工作流、非破坏性安装/升级/自动回滚/加密异地备份/跨机灾备工具链，以及 Stage D、Stage C（跨账号 R2 加密备份 + 独立空机恢复 RTO 44s + 跨机 PG18 PITR RPO 270ms / RTO 4s）与 Stage E（`AUTH-033`、全历史 secret 扫描、权限与日志审计）验收。全部 **76/76** 验收用例在 [quality/TEST-REGISTER.csv](quality/TEST-REGISTER.csv) 中均为 `PASS`，详见 [docs/VERIFICATION-REPORT.md](docs/VERIFICATION-REPORT.md) 与 [UPGRADE.zh-CN.md](UPGRADE.zh-CN.md)。**P6 正式生产部署及测试凭证轮换/临时服务器销毁仍受所有者明确授权门禁保护。** 下文保留原始 v1.0.1 FINAL 设计基线与文档索引。
 
 > **设计基线定稿：2026-10-16。** 目标是让 ByteMoot.com 的核心架构可持续运营 **3–5 年且不必推倒重写**，同时允许并要求正常安全更新、Django 受支持版本迁移、PostgreSQL 维护升级。本文档不代表真实代码已开发、生产已部署或测试已通过。
 

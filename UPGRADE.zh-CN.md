@@ -50,9 +50,16 @@ BYTEMOOT_RELEASE_READY=true bash deploy/upgrade.sh \
 
 回滚模式**保留数据库前向结构，不自动执行反向删表迁移**。如需恢复数据库结构或时间点状态，请使用验证过的加密备份或 PITR 快照在空库执行 `deploy/restore.sh`。
 
-## 加密异地备份与空机灾难恢复
+## 认证加密异地备份（BMENC1 / AES-256-GCM AEAD）与空机灾难恢复
 
-1. **生成经过校验的 AES-256-CBC（PBKDF2-600000）加密备份包（含数据库与媒体）**：
+ByteMoot 全部加密备份、PITR 归档与 WAL 分段统一采用 **`BMENC1` 分块流式 AES-256-GCM（AEAD）**
+（基于锁定的 `cryptography.AESGCM` + `PBKDF2-HMAC-SHA256` 600,000 次迭代，每次随机 16B Salt
+与 12B Base Nonce，完整 128-bit 认证标签，文件头/块序号/结束标记全部受 AAD 保护；详见
+[docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md](docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md)）。
+外层 `.sha256` 与归档内 `SHA256SUMS` 仅用于传输损坏检测与文件清点，**不替代 AEAD 真实性认证**；
+旧版未认证 OpenSSL CBC（`Salted__`）文件会被直接拒绝，禁止自动降级。
+
+1. **生成 AEAD 认证加密备份包（含数据库与媒体）**：
    ```bash
    bash deploy/backup.sh \
      --project bytemoot-prod \
@@ -61,16 +68,19 @@ BYTEMOOT_RELEASE_READY=true bash deploy/upgrade.sh \
      --include-media \
      --encrypt-passphrase-file /etc/bytemoot/backup-secrets/backup_passphrase
    ```
-2. **上传至跨账号隔离的异地 S3/R2 备份桶**（`deploy/offsite-backup.py upload`，自动核验远端字节数与 SHA-256 元数据）。
-3. **在全新空机下载校验并恢复**（`deploy/offsite-backup.py download` 遇校验和不符会拒绝并清理临时文件；`deploy/restore.sh` 遇非空 `accounts_user` 表会拒绝覆盖）：
+2. **上传至跨账号隔离的异地 S3/R2 备份桶**（`deploy/offsite-backup.py upload`，上传前强制校验 `BMENC1` 格式并拒绝旧 CBC，核验远端字节数与元数据）。
+3. **在全新空机下载、先全量 AEAD 认证解密再安全解包恢复**（`deploy/restore.sh` 在解包与恢复前完成全文件 GCM 验签、备份身份/时效校验及防路径穿越/禁符号链接检查，且拒绝覆盖非空 `accounts_user` 数据库）：
    ```bash
    BYTEMOOT_RELEASE_READY=true bash deploy/restore.sh \
      --approved \
      --confirm-empty-db \
      --backup /tmp/restore/<bundle>.tar.gz.enc \
      --decrypt-passphrase-file /etc/bytemoot/backup-secrets/backup_passphrase \
+     --expect-source-project bytemoot-prod \
+     --max-backup-age-hours 24 \
      --env-file /opt/bytemoot/.env
    ```
+4. **认证加密 PITR 与 WAL 归档**：使用 `deploy/wal-archive.sh archive|restore` 与 `deploy/pitr-backup.sh package|extract`。
 
 ## 早期开发迁移说明（M1 -> M2a）
 

@@ -11,15 +11,15 @@ BLOCKED: invalid arguments.
 Usage:
   Legacy staging dump:
     deploy/backup.sh --staging bytemoot-staging OUTPUT.dump
-  Full verified backup bundle (optional media copy + AES-256 encryption):
-    deploy/backup.sh --project <bytemoot-prod|bytemoot-staging|bytemoot-drill> --output-dir DIR [--env-file .env] [--include-media] [--encrypt-passphrase-file FILE]
+  Full verified backup bundle (optional media copy + BMENC1 AES-256-GCM AEAD encryption):
+    deploy/backup.sh --project <bytemoot-prod|bytemoot-staging|bytemoot-drill> --output-dir DIR [--env-file .env] [--include-media] [--encrypt-passphrase-file FILE] [--backup-kind KIND]
 EOF
   exit 2
 }
 
 umask 077
 
-# Legacy mode preserved for backward compatibility.
+# Legacy mode preserved for backward compatibility (unencrypted local staging dump only).
 if [[ "${1:-}" == "--staging" ]]; then
   if [[ $# -ne 3 || ! "$2" =~ ^bytemoot-(staging|drill)(-[a-z0-9]+)*$ ]]; then
     usage
@@ -51,6 +51,7 @@ OUTPUT_DIR=""
 ENV_FILE=".env"
 INCLUDE_MEDIA=0
 ENCRYPT_PASSPHRASE_FILE=""
+BACKUP_KIND="full"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -59,6 +60,7 @@ while [[ $# -gt 0 ]]; do
     --env-file) ENV_FILE="${2:?--env-file requires a path}"; shift 2 ;;
     --include-media) INCLUDE_MEDIA=1; shift ;;
     --encrypt-passphrase-file) ENCRYPT_PASSPHRASE_FILE="${2:?--encrypt-passphrase-file requires a path}"; shift 2 ;;
+    --backup-kind) BACKUP_KIND="${2:?--backup-kind requires a value}"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -67,7 +69,6 @@ done
 bytemoot_validate_project "$PROJECT"
 
 if [[ -n "$ENCRYPT_PASSPHRASE_FILE" ]]; then
-  command -v openssl >/dev/null || { echo 'ERROR: openssl required for encrypted backups.' >&2; exit 1; }
   [[ -s "$ENCRYPT_PASSPHRASE_FILE" ]] || { echo "ERROR: passphrase file missing or empty: ${ENCRYPT_PASSPHRASE_FILE}" >&2; exit 1; }
 fi
 
@@ -90,10 +91,16 @@ chmod 700 "$OUTPUT_DIR"
 work_dir="$(mktemp -d "${OUTPUT_DIR}/work.XXXXXXXX")"
 trap 'rm -rf -- "$work_dir"' EXIT
 
+bundle_src="${work_dir}/bundle"
+mkdir -p "$bundle_src"
+chmod 700 "$bundle_src"
+
 ts="$(date -u +%Y%m%dT%H%M%SZ)"
-dump_file="${work_dir}/database.dump"
-manifest_file="${work_dir}/media-manifest.ndjson"
-meta_file="${work_dir}/backup-metadata.json"
+created_iso="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+backup_id="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+dump_file="${bundle_src}/database.dump"
+manifest_file="${bundle_src}/media-manifest.ndjson"
+meta_file="${bundle_src}/backup-metadata.json"
 
 echo "Dumping PostgreSQL database for project ${PROJECT}..."
 docker exec --user postgres "${pg_containers[0]}" sh -ec '
@@ -112,43 +119,65 @@ if [[ ${#web_containers[@]} -eq 1 ]]; then
       rm -rf /tmp/bytemoot-media-export && mkdir -p /tmp/bytemoot-media-export
       python manage.py copy_media_objects --backup-directory /tmp/bytemoot-media-export --apply
     '
-    mkdir -p "${work_dir}/media"
-    docker cp "${web_containers[0]}:/tmp/bytemoot-media-export/." "${work_dir}/media/"
+    mkdir -p "${bundle_src}/media"
+    docker cp "${web_containers[0]}:/tmp/bytemoot-media-export/." "${bundle_src}/media/"
     docker exec "${web_containers[0]}" rm -rf /tmp/bytemoot-media-export
   fi
 fi
 
 image_ref="$(bytemoot_env_get "$ENV_FILE" BYTEMOOT_IMAGE unknown 2>/dev/null || echo unknown)"
-python3 - "$meta_file" "$PROJECT" "$ts" "$image_ref" "$INCLUDE_MEDIA" <<'PY'
+python3 - "$meta_file" "$backup_id" "$PROJECT" "$BACKUP_KIND" "$created_iso" "$image_ref" "$INCLUDE_MEDIA" <<'PY'
 import json, sys
 from pathlib import Path
-out, project, ts, image_ref, include_media = sys.argv[1:]
+out, backup_id, project, backup_kind, created_iso, image_ref, include_media = sys.argv[1:]
 Path(out).write_text(json.dumps({
-    "version": 1,
+    "version": 2,
+    "encryption_format": "BMENC1-AES-256-GCM",
+    "backup_id": backup_id,
     "project": project,
-    "created_at_utc": ts,
+    "backup_kind": backup_kind,
+    "created_at_utc": created_iso,
     "image": image_ref,
     "include_media": include_media == "1",
-}, indent=2) + "\n", encoding="utf-8")
+}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 PY
 
 (
-  cd "$work_dir"
+  cd "$bundle_src"
   find . -type f ! -name SHA256SUMS | LC_ALL=C sort | sed 's|^\./||' | xargs -r sha256sum > SHA256SUMS
 )
 
 if [[ -n "$ENCRYPT_PASSPHRASE_FILE" ]]; then
+  payload_tar="${work_dir}/payload.tar.gz"
+  tar -C "$bundle_src" -czf "$payload_tar" .
+  chmod 600 "$payload_tar"
+
   bundle="${OUTPUT_DIR}/bytemoot-${PROJECT}-${ts}.tar.gz.enc"
-  tar -C "$work_dir" -czf - . | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -md sha256 \
-    -pass "file:${ENCRYPT_PASSPHRASE_FILE}" -out "$bundle"
-  # Verify decryption stream and tar listing without exposing contents to disk.
-  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
-    -pass "file:${ENCRYPT_PASSPHRASE_FILE}" -in "$bundle" | tar -tzf - >/dev/null
+  echo "Encrypting backup with BMENC1 chunked AES-256-GCM (PBKDF2-HMAC-SHA256 600000 iter)..."
+  bytemoot_run_backup_crypto "$ENV_FILE" encrypt \
+    --input "$payload_tar" \
+    --output "$bundle" \
+    --passphrase-file "$ENCRYPT_PASSPHRASE_FILE" \
+    --project "$PROJECT" \
+    --backup-kind "$BACKUP_KIND" \
+    --backup-id "$backup_id" \
+    --created-at "$created_iso" \
+    --image "$image_ref" >/dev/null
+  rm -f "$payload_tar"
+
+  echo "Verifying BMENC1 AEAD ciphertext, header, and final-chunk authentication..."
+  bytemoot_run_backup_crypto "$ENV_FILE" verify \
+    --input "$bundle" \
+    --passphrase-file "$ENCRYPT_PASSPHRASE_FILE" \
+    --expect-project "$PROJECT" \
+    --expect-kind "$BACKUP_KIND" \
+    --expect-backup-id "$backup_id" >/dev/null
+
+  # Transport-level SHA-256 checksum (supplements—never replaces—AEAD authentication).
   (cd "$OUTPUT_DIR" && sha256sum "$(basename "$bundle")" > "$(basename "$bundle").sha256")
-  printf 'Created verified encrypted backup: %s\n' "$bundle"
+  printf 'Created AEAD-authenticated encrypted backup (backup_id=%s): %s\n' "$backup_id" "$bundle"
 else
   bundle_dir="${OUTPUT_DIR}/bytemoot-${PROJECT}-${ts}"
-  mv "$work_dir" "$bundle_dir"
-  trap - EXIT
-  printf 'Created verified backup bundle: %s\n' "$bundle_dir"
+  mv "$bundle_src" "$bundle_dir"
+  printf 'Created verified local backup bundle (backup_id=%s): %s\n' "$backup_id" "$bundle_dir"
 fi

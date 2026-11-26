@@ -161,3 +161,138 @@ bytemoot_record_release_state() {
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$action" "$image" "$previous" \
     >> "${state_dir}/release-history.log"
 }
+
+bytemoot_abspath() {
+  python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$1"
+}
+
+bytemoot_run_backup_crypto() {
+  local env_file="$1"
+  shift
+  local repo_root
+  repo_root="$(pwd)"
+  local script_path="${repo_root}/deploy/backup-crypto.py"
+
+  if python3 -c 'import cryptography' >/dev/null 2>&1; then
+    python3 "$script_path" "$@"
+    return $?
+  fi
+
+  local crypto_image="${BYTEMOOT_CRYPTO_IMAGE:-}"
+  if [[ -z "$crypto_image" && -f "$env_file" ]]; then
+    crypto_image="$(bytemoot_env_get "$env_file" BYTEMOOT_IMAGE "")"
+  fi
+  if [[ -z "$crypto_image" ]]; then
+    echo "ERROR: host python3 lacks 'cryptography' and no BYTEMOOT_IMAGE is available to run deploy/backup-crypto.py." >&2
+    return 2
+  fi
+
+  local docker_mounts=(-v "${script_path}:/opt/bytemoot-crypto/backup-crypto.py:ro")
+  local -A mounted_dirs=()
+  local -a container_args=()
+  local prev=""
+  local arg abs_arg parent
+  for arg in "$@"; do
+    case "$prev" in
+      --input|--output|--passphrase-file|--archive|--dest-dir)
+        abs_arg="$(bytemoot_abspath "$arg")"
+        if [[ "$prev" == "--dest-dir" ]]; then
+          mkdir -p "$abs_arg"
+          parent="$abs_arg"
+        else
+          parent="$(dirname "$abs_arg")"
+          mkdir -p "$parent"
+        fi
+        if [[ -z "${mounted_dirs[$parent]:-}" ]]; then
+          if [[ "$prev" == "--passphrase-file" ]]; then
+            docker_mounts+=(-v "${parent}:${parent}:ro")
+          else
+            docker_mounts+=(-v "${parent}:${parent}")
+          fi
+          mounted_dirs["$parent"]=1
+        fi
+        container_args+=("$abs_arg")
+        ;;
+      *)
+        container_args+=("$arg")
+        ;;
+    esac
+    prev="$arg"
+  done
+
+  docker run --rm --network none --user "$(id -u):$(id -g)" \
+    "${docker_mounts[@]}" \
+    "$crypto_image" \
+    python /opt/bytemoot-crypto/backup-crypto.py "${container_args[@]}"
+}
+
+bytemoot_run_offsite_backup() {
+  local env_file="$1"
+  shift
+  local repo_root
+  repo_root="$(pwd)"
+  local script_path="${repo_root}/deploy/offsite-backup.py"
+
+  if python3 -c 'import boto3' >/dev/null 2>&1; then
+    python3 "$script_path" "$@"
+    return $?
+  fi
+
+  local image="${BYTEMOOT_CRYPTO_IMAGE:-}"
+  if [[ -z "$image" && -f "$env_file" ]]; then
+    image="$(bytemoot_env_get "$env_file" BYTEMOOT_IMAGE "")"
+  fi
+  if [[ -z "$image" ]]; then
+    echo "ERROR: host python3 lacks 'boto3' and no BYTEMOOT_IMAGE is available to run deploy/offsite-backup.py." >&2
+    return 2
+  fi
+
+  local docker_mounts=(-v "${script_path}:/opt/bytemoot-crypto/offsite-backup.py:ro")
+  local docker_envs=()
+  local -A mounted_dirs=()
+  local -a container_args=()
+  local prev=""
+  local arg abs_arg parent
+  for arg in "$@"; do
+    case "$prev" in
+      --file)
+        abs_arg="$(bytemoot_abspath "$arg")"
+        parent="$(dirname "$abs_arg")"
+        mkdir -p "$parent"
+        if [[ -z "${mounted_dirs[$parent]:-}" ]]; then
+          docker_mounts+=(-v "${parent}:${parent}")
+          mounted_dirs["$parent"]=1
+        fi
+        container_args+=("$abs_arg")
+        ;;
+      *)
+        container_args+=("$arg")
+        ;;
+    esac
+    prev="$arg"
+  done
+
+  local var val
+  for var in BACKUP_S3_ACCESS_KEY_ID_FILE BACKUP_S3_SECRET_ACCESS_KEY_FILE; do
+    val="${!var:-}"
+    if [[ -n "$val" ]]; then
+      abs_arg="$(bytemoot_abspath "$val")"
+      parent="$(dirname "$abs_arg")"
+      if [[ -z "${mounted_dirs[$parent]:-}" ]]; then
+        docker_mounts+=(-v "${parent}:${parent}:ro")
+        mounted_dirs["$parent"]=1
+      fi
+      docker_envs+=(-e "${var}=${abs_arg}")
+    fi
+  done
+  for var in BACKUP_S3_REGION BACKUP_S3_ENDPOINT_URL BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY; do
+    if [[ -n "${!var:-}" ]]; then
+      docker_envs+=(-e "$var")
+    fi
+  done
+
+  docker run --rm --network host --user "$(id -u):$(id -g)" \
+    "${docker_mounts[@]}" "${docker_envs[@]}" \
+    "$image" \
+    python /opt/bytemoot-crypto/offsite-backup.py "${container_args[@]}"
+}

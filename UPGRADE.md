@@ -55,9 +55,16 @@ Rollback mode intentionally **preserves the database schema** and never runs rev
 migrations on populated data. For schema-level recovery, restore a verified backup or PITR
 snapshot into a clean database using `deploy/restore.sh`.
 
-## Encrypted Backup, Off-Site Upload, and Clean-Host Disaster Recovery
+## Encrypted Backup (BMENC1 AES-256-GCM AEAD), Off-Site Upload, and Disaster Recovery
 
-1. **Create a verified AES-256-CBC (PBKDF2-600000) encrypted backup bundle (+ media)**:
+ByteMoot encrypts backups, PITR bundles, and WAL segments with **`BMENC1` chunked streaming
+AES-256-GCM (AEAD)** using `cryptography.hazmat.primitives.ciphers.aead.AESGCM` and
+`PBKDF2-HMAC-SHA256` (`600,000` iterations, fresh random 16-byte salt & 12-byte base nonce,
+full 128-bit GCM tags, header/chunk-index/final-flag AAD). See
+[docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md](docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md)
+for the binary specification, key custody rules, and explicit offline legacy CBC migration.
+
+1. **Create an AEAD-authenticated encrypted backup bundle (+ media)**:
    ```bash
    bash deploy/backup.sh \
      --project bytemoot-prod \
@@ -66,33 +73,38 @@ snapshot into a clean database using `deploy/restore.sh`.
      --include-media \
      --encrypt-passphrase-file /etc/bytemoot/backup-secrets/backup_passphrase
    ```
-2. **Upload to an isolated off-site S3/R2 backup bucket (verifies size + SHA-256 metadata)**:
+   Outer `.sha256` and inner `SHA256SUMS` detect transfer corruption and inventory files only;
+   **cryptographic authenticity is enforced exclusively by `BMENC1` AES-256-GCM AEAD**.
+   Legacy unauthenticated OpenSSL CBC (`Salted__`) archives are rejected with no automatic
+   downgrade.
+2. **Upload to an isolated off-site S3/R2 backup bucket**:
    ```bash
-   docker run --rm --network host --user "$(id -u):$(id -g)" \
-     -v /opt/bytemoot/deploy/offsite-backup.py:/tmp/offsite-backup.py:ro \
-     -v /var/backups/bytemoot:/backups:ro \
-     -v /etc/bytemoot/backup-secrets/access_key_id:/run/secrets/backup_ak:ro \
-     -v /etc/bytemoot/backup-secrets/secret_access_key:/run/secrets/backup_sk:ro \
-     -e BACKUP_S3_ACCESS_KEY_ID_FILE=/run/secrets/backup_ak \
-     -e BACKUP_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/backup_sk \
-     ghcr.io/techshrr/bytemoot@sha256:<digest> \
-     python /tmp/offsite-backup.py upload \
-       --endpoint-url https://<account>.r2.cloudflarestorage.com \
-       --bucket bytemoot-backups \
-       --key prod/<bundle>.tar.gz.enc \
-       --file /backups/<bundle>.tar.gz.enc
+   BACKUP_S3_ACCESS_KEY_ID_FILE=/etc/bytemoot/backup-secrets/access_key_id \
+   BACKUP_S3_SECRET_ACCESS_KEY_FILE=/etc/bytemoot/backup-secrets/secret_access_key \
+   python3 deploy/offsite-backup.py upload \
+     --endpoint-url https://<account>.r2.cloudflarestorage.com \
+     --bucket bytemoot-backups \
+     --key prod/<bundle>.tar.gz.enc \
+     --file /var/backups/bytemoot/<bundle>.tar.gz.enc
    ```
-3. **Download and restore onto a clean recovery host**:
-   - Download via `offsite-backup.py download` (automatically aborts and deletes partial files on SHA-256 mismatch).
-   - Restore via `deploy/restore.sh` (refuses to overwrite a populated `accounts_user` table):
+   (`deploy/offsite-backup.py` verifies `BMENC1` magic before upload and refuses legacy CBC.)
+3. **Download, authenticate, and restore onto a clean recovery host**:
+   - Download via `deploy/offsite-backup.py download` (verifies transport SHA-256 and `BMENC1` header).
+   - Restore via `deploy/restore.sh` (authenticates the entire AEAD stream + metadata identity/age
+     BEFORE `safe-extract` anti-traversal/no-symlink extraction, and refuses populated databases):
    ```bash
    BYTEMOOT_RELEASE_READY=true bash deploy/restore.sh \
      --approved \
      --confirm-empty-db \
      --backup /tmp/restore/<bundle>.tar.gz.enc \
      --decrypt-passphrase-file /etc/bytemoot/backup-secrets/backup_passphrase \
+     --expect-source-project bytemoot-prod \
+     --max-backup-age-hours 24 \
      --env-file /opt/bytemoot/.env
    ```
+4. **Authenticated PITR & WAL archiving**:
+   - Per-segment WAL AEAD archive + off-site persistence: `deploy/wal-archive.sh archive` / `restore`.
+   - PITR basebackup + WAL AEAD bundle: `deploy/pitr-backup.sh package` / `extract`.
 
 ## Historical Notes (M1 -> M2a Development)
 

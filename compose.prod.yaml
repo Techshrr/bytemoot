@@ -1,10 +1,19 @@
 # Production is blocked by the release readiness gate until reviewed.
 services:
   web:
-    command: ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "${GUNICORN_WORKERS:-3}", "--access-logfile", "-", "--error-logfile", "-"]
+    command:
+      - sh
+      - -ec
+      - |
+        python manage.py collectstatic --noinput
+        exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers "${GUNICORN_WORKERS:-3}" --no-control-socket --access-logfile - --error-logfile - --access-logformat '%(m)s %(U)s %(s)s %(D)s'
+    volumes:
+      - static_data:/app/staticfiles
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.production
       DJANGO_DEBUG: "false"
+      DJANGO_ALLOW_ROBOTS_INDEXING: ${DJANGO_ALLOW_ROBOTS_INDEXING:-0}
+      DJANGO_TRUSTED_CLIENT_IP_PROXIES: ${DJANGO_TRUSTED_CLIENT_IP_PROXIES:-}
     expose: ["8000"]
   nginx:
     image: ${NGINX_IMAGE:-nginx:1.28-alpine}
@@ -16,7 +25,9 @@ services:
       - static_data:/srv/static:ro
     depends_on:
       - web
-    networks: [internal]
+    networks: [internal, ingress]
     security_opt: [no-new-privileges:true]
 volumes:
   static_data: {}
+networks:
+  ingress: {driver: bridge}

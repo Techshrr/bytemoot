@@ -1,0 +1,117 @@
+name: Application foundation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  application:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18.6-bookworm
+        env:
+          POSTGRES_USER: bytemoot
+          POSTGRES_DB: bytemoot
+          POSTGRES_PASSWORD: disposable-ci-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U bytemoot -d bytemoot"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7.4-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings.test
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_NAME: bytemoot
+      DB_USER: bytemoot
+      DB_PASSWORD: disposable-ci-only
+      REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Scan checkout for exposed credentials
+        run: |
+          docker run --rm --network none \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb \
+            dir /source --redact=100 --no-banner
+      - name: Install pinned uv and Python 3.13
+        run: |
+          python3 -m venv "$RUNNER_TEMP/uv-tools"
+          "$RUNNER_TEMP/uv-tools/bin/pip" install uv==0.13.5
+          echo "$RUNNER_TEMP/uv-tools/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/uv-tools/bin/uv" python install 3.13
+      - name: Install locked dependencies
+        run: uv sync --locked --python 3.13 --all-groups
+      - name: Audit locked runtime dependencies
+        run: |
+          uv export --locked --no-dev --no-hashes --no-emit-project \
+            --output-file "$RUNNER_TEMP/bytemoot-runtime.txt"
+          uv tool run --python 3.13 pip-audit==2.10.1 --disable-pip --no-deps \
+            -r "$RUNNER_TEMP/bytemoot-runtime.txt"
+      - name: Allow 100 simultaneous test database connections
+        run: |
+          docker exec '${{ job.services.postgres.id }}' psql -U bytemoot -d bytemoot -c 'ALTER SYSTEM SET max_connections = 150;'
+          docker restart '${{ job.services.postgres.id }}'
+          for attempt in $(seq 1 30); do
+            if docker exec '${{ job.services.postgres.id }}' pg_isready -U bytemoot -d bytemoot; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Check application and migration drift
+        run: |
+          uv run --locked ruff check .
+          uv run --locked python manage.py check
+          uv run --locked python manage.py makemigrations --check --dry-run
+      - name: Apply migrations to PostgreSQL
+        run: uv run --locked python manage.py migrate --noinput
+      - name: Run tests against PostgreSQL and Redis
+        run: uv run --locked pytest
+      - name: Build development container
+        run: docker build --target development --tag bytemoot:ci .
+      - name: Check container dependencies
+        run: docker run --rm bytemoot:ci python -c "import django, psycopg, redis; assert django.VERSION[:2] == (5, 2)"
+      - name: Verify local media filesystem in the container
+        run: |
+          docker run --rm --network none \
+            --volume /app/private/media \
+            --env DJANGO_SETTINGS_MODULE=config.settings.test \
+            bytemoot:ci python manage.py check_local_media_write
+      - name: Rehearse PostgreSQL logical restore
+        run: uv run --locked python scripts/drill_database_restore.py --image bytemoot:ci
+      - name: Rehearse PostgreSQL point-in-time recovery
+        run: uv run --locked python scripts/drill_pitr.py
+      - name: Scan production image operating-system packages
+        id: scan_production_image
+        shell: bash
+        run: |
+          evidence_dir="$RUNNER_TEMP/bytemoot-image-scan"
+          mkdir -p "$evidence_dir"
+          docker build --no-cache-filter production --target production --tag bytemoot:scan .
+          docker image inspect --format '{{.Id}}' bytemoot:scan > "$evidence_dir/image-id.txt"
+          docker save --output "$RUNNER_TEMP/bytemoot-production.tar" bytemoot:scan
+          docker run --rm \
+            --mount "type=bind,source=$RUNNER_TEMP/bytemoot-production.tar,target=/scan/image.tar,readonly" \
+            ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
+            image --input /scan/image.tar --scanners vuln --pkg-types os \
+            --severity HIGH,CRITICAL --exit-code 1 --timeout 5m \
+            2>&1 | tee "$evidence_dir/trivy-os.txt"
+      - name: Retain production image scan evidence
+        if: ${{ !cancelled() && steps.scan_production_image.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: production-image-os-scan
+          path: ${{ runner.temp }}/bytemoot-image-scan/
+          retention-days: 30

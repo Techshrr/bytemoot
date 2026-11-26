@@ -1,0 +1,28 @@
+# Optional mail worker. Apply database migrations before starting it.
+services:
+  mail-worker:
+    image: ${BYTEMOOT_IMAGE:-bytemoot:local}
+    restart: unless-stopped
+    command: ["python", "manage.py", "run_verification_worker", "--origin", "${BYTEMOOT_PUBLIC_ORIGIN:?Set the public HTTPS origin}"]
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.production
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-bytemoot}
+      DB_USER: ${POSTGRES_USER:-bytemoot}
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost}
+      SMTP_HOST: ${SMTP_HOST:?Set the SMTP host}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:?Set the SMTP user}
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:?Set the SMTP sender}
+    secrets: [db_password, django_secret_key, smtp_password]
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [internal, egress]
+    security_opt: [no-new-privileges:true]
+secrets:
+  smtp_password:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/smtp_password

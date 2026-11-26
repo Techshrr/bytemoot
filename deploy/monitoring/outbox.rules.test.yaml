@@ -1,0 +1,81 @@
+rule_files:
+  - outbox.rules.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'bytemoot_outbox_failed{worker="mail"}'
+        values: '0 1 1 1 0 0 0'
+      - series: 'bytemoot_outbox_expired_leases{worker="mail"}'
+        values: '0 2 2 2 0 0 0'
+      - series: 'bytemoot_outbox_oldest_due_age_seconds{worker="notification"}'
+        values: '0 300 360 420 0 0 0'
+      - series: 'node_textfile_mtime_seconds{file="/collector/bytemoot-outbox.prom"}'
+        values: '0 0 0 0 0 0 0 420'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ByteMootOutboxFailed
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ByteMootOutboxFailed
+        exp_alerts:
+          - exp_labels: {worker: mail, severity: warning}
+      - eval_time: 3m
+        alertname: ByteMootOutboxLeaseExpired
+        exp_alerts:
+          - exp_labels: {worker: mail, severity: warning}
+      - eval_time: 3m
+        alertname: ByteMootOutboxBacklog
+        exp_alerts:
+          - exp_labels: {worker: notification, severity: warning}
+      - eval_time: 4m
+        alertname: ByteMootOutboxFailed
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ByteMootOutboxMetricsStale
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ByteMootOutboxMetricsStale
+        exp_alerts:
+          - exp_labels: {file: /collector/bytemoot-outbox.prom, severity: warning}
+      - eval_time: 7m
+        alertname: ByteMootOutboxMetricsStale
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node",instance="forum",bytemoot_outbox="true"}'
+        values: '1 1 1 1 1'
+      - series: 'node_textfile_mtime_seconds{job="node",instance="forum",bytemoot_outbox="true",file="bytemoot-outbox.prom"}'
+        values: '0 stale _ _ 240'
+      - series: 'up{job="node",instance="other"}'
+        values: '1 1 1 1 1'
+      - series: 'up{job="node",instance="unreachable",bytemoot_outbox="true"}'
+        values: '0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ByteMootOutboxMetricsMissing
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ByteMootOutboxMetricsMissing
+        exp_alerts:
+          - exp_labels: {job: node, instance: forum, bytemoot_outbox: "true", severity: warning}
+      - eval_time: 4m
+        alertname: ByteMootOutboxMetricsMissing
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'bytemoot_outbox_retrying{worker="mail"}'
+        values: '0 1+0x10 0'
+      - series: 'bytemoot_outbox_retrying{worker="notification"}'
+        values: '0 1 1 0+0x9'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ByteMootOutboxRetriesPersist
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: ByteMootOutboxRetriesPersist
+        exp_alerts:
+          - exp_labels: {worker: mail, severity: warning}
+      - eval_time: 12m
+        alertname: ByteMootOutboxRetriesPersist
+        exp_alerts: []

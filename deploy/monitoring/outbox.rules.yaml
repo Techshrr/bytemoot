@@ -1,0 +1,36 @@
+groups:
+  - name: bytemoot-outbox
+    rules:
+      - alert: ByteMootOutboxFailed
+        expr: bytemoot_outbox_failed > 0
+        for: 2m
+        labels:
+          severity: warning
+      - alert: ByteMootOutboxLeaseExpired
+        expr: bytemoot_outbox_expired_leases > 0
+        for: 2m
+        labels:
+          severity: warning
+      - alert: ByteMootOutboxRetriesPersist
+        expr: bytemoot_outbox_retrying > 0
+        for: 10m
+        labels:
+          severity: warning
+      - alert: ByteMootOutboxBacklog
+        expr: bytemoot_outbox_oldest_due_age_seconds >= 300
+        for: 2m
+        labels:
+          severity: warning
+      - alert: ByteMootOutboxMetricsStale
+        expr: time() - node_textfile_mtime_seconds{file=~"(.*/)?bytemoot-outbox[.]prom"} > 180
+        for: 2m
+        labels:
+          severity: warning
+      - alert: ByteMootOutboxMetricsMissing
+        expr: |
+          (up{bytemoot_outbox="true"} == 1)
+          unless on (job, instance)
+          node_textfile_mtime_seconds{bytemoot_outbox="true",file=~"(.*/)?bytemoot-outbox[.]prom"}
+        for: 2m
+        labels:
+          severity: warning

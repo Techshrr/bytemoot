@@ -1,0 +1,9 @@
+services:
+  web:
+    environment:
+      GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:?Set the GitHub OAuth client ID}
+      GITHUB_OAUTH_CLIENT_SECRET_FILE: /run/secrets/github_oauth_client_secret
+    secrets: [github_oauth_client_secret]
+secrets:
+  github_oauth_client_secret:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/github_oauth_client_secret

@@ -9,10 +9,11 @@ PostgreSQL 18, and Redis 7.4. The repository contains its v1.0.1 design baseline
 M1–M4 + P5 implementation (custom `User`, unified `RegistrationService` invitation gate,
 Google OIDC / GitHub OAuth, community/moderation/search/media modules, V2EX-first SSR UI
 with progressive HTMX enhancement, guarded GHCR SHA256 release workflow, and non-destructive
-install/upgrade/auto-rollback/encrypted-backup/cross-host-restore scripts). All 76/76
-acceptance test cases in [TEST-REGISTER.csv](quality/TEST-REGISTER.csv) are verified `PASS`
-(see [VERIFICATION-REPORT.md](docs/VERIFICATION-REPORT.md)); **P6 production deployment
-remains explicitly gated on repository owner approval**.
+install/upgrade/auto-rollback/BMENC1 AES-256-GCM AEAD encrypted-backup/cross-host-restore
+scripts). All 76/76 acceptance test cases in [TEST-REGISTER.csv](quality/TEST-REGISTER.csv)
+are verified `PASS` (see [VERIFICATION-REPORT.md](docs/VERIFICATION-REPORT.md) and
+[31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md](docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md));
+**P6 production deployment remains explicitly gated on repository owner approval**.
 
 ## Implemented
 

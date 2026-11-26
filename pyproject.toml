@@ -9,6 +9,7 @@ dependencies = [
   "redis>=6,<8",
   "gunicorn>=23,<26; sys_platform != 'win32'",
   "django-allauth[socialaccount]>=65,<66",
+  "cryptography>=50,<51",
   "pillow>=13,<14",
   "boto3>=1.40,<2",
   "markdown-it-py>=4,<5",

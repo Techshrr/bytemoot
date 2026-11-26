@@ -8,6 +8,7 @@ import io
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -141,10 +142,21 @@ def test_offsite_backup_upload_and_download_verify_sha256(tmp_path, monkeypatch)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    payload = b"encrypted-backup-fixture-bytes-0123456789"
-    expected_sha = hashlib.sha256(payload).hexdigest()
+    crypto_spec = importlib.util.spec_from_file_location(
+        "backup_crypto", ROOT / "deploy/backup-crypto.py"
+    )
+    crypto_mod = importlib.util.module_from_spec(crypto_spec)
+    sys.modules[crypto_spec.name] = crypto_mod
+    crypto_spec.loader.exec_module(crypto_mod)
+
+    pass_file = tmp_path / "pass.txt"
+    pass_file.write_text("offsite-test-passphrase-2026-bytemoot\n", encoding="utf-8")
+    plain = tmp_path / "plain.tar.gz"
+    plain.write_bytes(b"encrypted-backup-fixture-bytes-0123456789")
     src = tmp_path / "backup.tar.gz.enc"
-    src.write_bytes(payload)
+    crypto_mod.encrypt_file(plain, src, passphrase_file=pass_file, project="bytemoot-staging")
+    payload = src.read_bytes()
+    expected_sha = hashlib.sha256(payload).hexdigest()
 
     store: dict[str, tuple[bytes, dict]] = {}
     fake_client = MagicMock()
@@ -166,8 +178,17 @@ def test_offsite_backup_upload_and_download_verify_sha256(tmp_path, monkeypatch)
     fake_client.get_object.side_effect = get_object
 
     with patch.object(module, "_client", return_value=fake_client):
+        # Legacy OpenSSL CBC ('Salted__') archives MUST be refused on upload.
+        legacy = tmp_path / "legacy.tar.gz.enc"
+        legacy.write_bytes(b"Salted__" + b"0" * 40)
+        with pytest.raises(SystemExit, match="legacy unauthenticated OpenSSL CBC"):
+            module.upload(
+                "https://example.r2.cloudflarestorage.com", "backups", "staging/legacy.enc", legacy
+            )
+
         module.upload("https://example.r2.cloudflarestorage.com", "backups", "staging/b1.enc", src)
         assert "staging/b1.enc" in store and "staging/b1.enc.sha256" in store
+        assert store["staging/b1.enc"][1]["aead_format"] == "BMENC1"
 
         dest = tmp_path / "restored" / "b1.enc"
         module.download(

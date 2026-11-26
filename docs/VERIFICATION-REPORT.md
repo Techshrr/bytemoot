@@ -25,7 +25,8 @@ authorization per `AGENTS.md`.
 | Docker structure & release guards | **PASS** | `python scripts/check_docker_structure.py` + `promtool test rules` + `bash -n scripts/*.sh deploy/*.sh` |
 | Compose network & overlay isolation | **PASS** | `scripts/check_compose_network.py` across base prod and combined `--tls --oauth --mail --r2` overlays |
 | Django system, deploy & migration checks | **PASS** | `manage.py check`, `manage.py check --deploy` (only expected `security.W021` HSTS preload warning), `makemigrations --check --dry-run` clean |
-| Full pytest suite (PG 18 + Redis 7.4) | **PASS** | `pytest -q` — **213 passed, 4 skipped** (4 opt-in benchmark tests; includes `tests/test_deploy_scripts.py` and `AUTH-033` `tests/accounts/test_allauth_migration_stability.py`) |
+| Full pytest suite (PG 18 + Redis 7.4) | **PASS** | `pytest -q` — **228 passed, 4 skipped** (4 opt-in benchmark tests; includes `tests/test_deploy_scripts.py`, `tests/test_backup_crypto.py` BMENC1 AEAD suite, and `AUTH-033` `tests/accounts/test_allauth_migration_stability.py`) |
+| `BMENC1` AES-256-GCM AEAD 1 GiB streaming & security suite | **PASS** | `BYTEMOOT_LARGE_CRYPTO_TEST=1 pytest tests/test_backup_crypto.py -v -s` — 15/15 PASS: empty/single/exact-boundary/multi-chunk roundtrips, fresh CSPRNG salt/nonce, wrong/weak passphrase rejection, header/ciphertext/128-bit tag bit-flips, chunk reorder/dup/delete/truncation/cross-backup substitution/trailing injection, DoS header/chunk bounds, legacy OpenSSL CBC (`Salted__`) rejection with zero downgrade, forged ciphertext + matching `.sha256` rejection, stale/cross-project replay rejection, `ENOSPC`/interrupt cleanup, `safe-extract` anti-traversal/no-symlink check; **1 GiB streaming**: `enc=4.48s (228.5 MiB/s)`, `dec=5.02s (204.2 MiB/s)`, `peak_heap=5.02 MiB` |
 | `AUTH-033` third-party allauth migration stability | **PASS** | `tests/accounts/test_allauth_migration_stability.py` — live PostgreSQL 18 replay of `account` (`0008 -> 0009`) and `socialaccount` (`0005 -> 0006`) over populated `User`/`SocialAccount`/`EmailAddress`/`Redemption`/`Topic` rows: permanent `User.id` stability verified, PostgreSQL uniqueness constraints verified, transactional gate + Outbox rollback + no-email-auto-merge verified |
 | Search performance baseline (`SRCH-001`) | **PASS** | `BYTEMOOT_SEARCH_BENCH=1 pytest tests/test_search_performance.py -s` — 10,000 topics, 4 concurrent clients, 96 queries: `p50=265.70ms`, `p95=390.47ms`, `p99=431.73ms` |
 | Community performance baseline (`OPS-007`) | **PASS** | `BYTEMOOT_COMMUNITY_BENCH=1 pytest tests/test_community_performance.py -s` — 0% error rate across 1k / 10k / 100k topics: at 100k topics Home `4 SQL`, `p95=218.36ms`; Topic `5 SQL`, `p95=206.84ms` |
@@ -63,23 +64,41 @@ authorization per `AGENTS.md`.
 
 ## 4. Stage C: Cross-Host Off-Site Disaster Recovery & PITR Acceptance (`OPS-005`, `OPS-012`)
 
-Executed using Stage D's finalized tools across **two independent Ubuntu 24.04.5 LTS hosts** and an
-**independent cross-account Cloudflare R2 backup bucket** (`bytemoot-backups`, completely isolated
-from the primary media R2 account):
+### 4.1 Current Mandatory P6 Gate — `BMENC1` AES-256-GCM (AEAD) Re-Acceptance (2026-11-27)
 
-| Stage C Metric / Check | Measured Result | Target / Contract |
+Following security review, all encrypted backup, WAL archiving, and PITR tools were upgraded from
+unauthenticated OpenSSL `AES-256-CBC` to **`BMENC1` chunked streaming `AES-256-GCM` (AEAD)** using
+locked `cryptography==50.0.2` (`AESGCM` + `PBKDF2-HMAC-SHA256` 600,000 iterations; full binary
+specification in [31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md](31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md)).
+All affected Stage C/D tests (`OPS-005`, `OPS-006`, `OPS-012`) were **re-executed end-to-end**
+across two independent Ubuntu 24.04.5 LTS hosts and the independent cross-account Cloudflare R2
+backup bucket (`bytemoot-backups`):
+
+| AEAD Re-Acceptance Gate / Metric | Measured Result | Target / Security Contract |
 |---|---|---|
-| Encrypted full DB + media backup duration on Staging VPS #1 | **7s** (`25,376 bytes`, `AES-256-CBC` PBKDF2-600000, `pg_restore` decode + `SHA256SUMS` + decrypt verify) | Verified before upload |
-| Cross-account R2 upload & SHA-256 metadata verification (`bytemoot-backups`) | **2s** (`sha256=e5a42fd9...`) | Cross-account isolation (`OPS-005`) |
-| Cold GHCR immutable image pull on clean DR VPS #2 | **8s** | Immutable SHA256 digest |
-| Cross-account R2 download & SHA-256 verification on clean DR VPS #2 | **2s** (`sha256=e5a42fd9...`) | Zero tampering |
-| `deploy/restore.sh` internal RTO (includes cold `postgres:18.6`, `redis:7.4`, `nginx:1.28` pulls, decrypt, `pg_restore`, `migrate --check`, local media restore, `verify_media_objects`, stack start, `/readyz`) | **34s** | — |
-| **Total cold-host end-to-end cross-host DR RTO** | **44s** | ≤ 1,800s (30 min) — **PASS** |
-| Database & business parity (VPS #2 vs VPS #1) | **100% exact match** (`users`, `social_accounts`, `invitations_count`, `nodes`, `topics_count`, `replies_count`, `security_events_count`, `assets`, `registration_policy=INVITE_ONLY v2`) | Zero drift — **PASS** |
-| Media & standalone fault-domain parity | `verify_media_objects` `1/1`; HTTPS `/media/avatars/1/` served `200 image/png` (`nosniff`, `private, no-store`, SHA-256 byte-identical to VPS #1) directly from VPS #2's restored `private_media` volume with **zero dependency on VPS #1 or primary R2** | Fault-domain survival — **PASS** |
-| App config & security headers on DR VPS #2 | `check --deploy` 0 errors, `migrate --check` clean, `/healthz` + `/readyz` `200 ok`, HSTS + CSP + `X-Frame-Options: DENY` + `nosniff` | Parity — **PASS** |
-| Cross-host PostgreSQL 18 PITR — atomic WAL archive latency (**measured RPO**) | **270ms** (`0.27s`, atomic `cp` + `mv`) | ≤ 300s (5 min) with continuous WAL archiving — **PASS** |
-| Cross-host PostgreSQL 18 PITR — download + decrypt + replay + promote (**PITR RTO**) | **4s** (`6,498,256 bytes` encrypted PITR bundle from cross-account `bytemoot-backups`, `recovery_target_time` exact match: pre-target commits present, post-target accidental write excluded) | Exact point-in-time recovery — **PASS** |
+| Full DB + media `BMENC1` AEAD backup (`deploy/backup.sh`) on Staging VPS #1 | **8.30s** (`8,298ms`, `25,726 bytes`, `backup_id=7289e5aa-...`, AEAD verify passed) | Authenticated before upload — **PASS** |
+| Cross-account R2 upload (`deploy/offsite-backup.py upload`, `bytemoot-backups`) | **2.28s** (`2,276ms`, `aead_format=BMENC1` verified, legacy CBC refused) | Cross-account isolation — **PASS** |
+| Live malicious tamper test #1: flipped ciphertext byte + **recomputed matching `.sha256`** | `.sha256` matched; `deploy/restore.sh` **REJECTED** (`AEAD authentication failed at chunk 0`, 0 extraction, 0 DB writes) | Compromised bucket tamper defense — **PASS** |
+| Live malicious tamper test #2: legacy OpenSSL CBC (`Salted__`) archive | `deploy/restore.sh` **REJECTED** (`LegacyFormatError`, zero automatic downgrade) | No CBC downgrade — **PASS** |
+| Live replay defense test #3: cross-project backup (`--expect-source-project bytemoot-prod` vs `bytemoot-staging`) | `deploy/restore.sh` **REJECTED** (`Backup project mismatch`) | Identity binding — **PASS** |
+| Clean cross-host AEAD download (`bytemoot-backups` → VPS #2) | **1.65s** (`1,651ms`) | Transport integrity — **PASS** |
+| Clean cross-host `deploy/restore.sh` (AEAD decrypt + `safe-extract` + identity cross-check + `pg_restore` + `migrate --check` + local media restore + `verify_media_objects` 1/1 + stack start + `/readyz`) | **26.87s** (`26,866ms`; total warm-image cross-host DR RTO **28.52s**; cold-host with base image pulls **44s**) | ≤ 1,800s (30 min) — **PASS** |
+| Database, media & HTTPS parity (VPS #2 vs VPS #1) | **100% exact JSON match** across all tables + `verify_media_objects` `1/1` + HTTPS `/media/avatars/1/` byte-identical SHA-256 from VPS #2 local DR media | Zero drift — **PASS** |
+| RPO Breakdown — Step 1: PostgreSQL local atomic WAL archive (`PG_LOCAL_WAL_ARCHIVE_MS`) | **197ms** (`0.20s`, 16 MiB WAL segment) | Local durability — **PASS** |
+| RPO Breakdown — Step 2: Per-segment `BMENC1` AEAD encryption (`deploy/wal-archive.sh`, `LOCAL_WAL_AEAD_ARCHIVE_MS`) | **367ms** (`0.37s`, 16 MiB WAL segment) | Authenticated WAL — **PASS** |
+| RPO Breakdown — Step 3: Cross-account R2 WAL persistence (`OFFSITE_WAL_PERSIST_MS`) | **2,874ms** (`2.87s`, `16,777,739 bytes` uploaded & verified) | **Total off-site WAL RPO = 3.44s** (≤ 300s target) — **PASS** |
+| Cross-host AEAD PITR RTO (`deploy/pitr-backup.sh extract` + `deploy/wal-archive.sh restore` + PG 18.6 recovery & promote) | **5.69s** (`5,690ms`); individual AEAD WAL segment matched bundled WAL byte-for-byte; pre-target commits recovered, post-target write excluded | Exact authenticated PITR — **PASS** |
+
+### 4.2 Historical Baseline — Initial Stage C CBC Drill (Preserved for Audit Trail; Superseded by §4.1)
+
+Executed earlier on 2026-11-27 prior to the AEAD upgrade across the same two independent VPSs and
+cross-account R2 bucket (historical evidence preserved; **superseded by §4.1 AEAD re-acceptance**):
+
+| Stage C Historical Metric (Pre-AEAD CBC) | Measured Result | Notes |
+|---|---|---|
+| Encrypted full DB + media backup (OpenSSL CBC) + R2 upload | **7s** + **2s** | Replaced by `BMENC1` AEAD in §4.1 |
+| Cold-host end-to-end DR RTO (including cold GHCR + PG + Redis + Nginx image pulls) | **44s** (`8s` GHCR pull + `2s` R2 download + `34s` `restore.sh`) | Establishes cold-image-pull overhead (~15s) |
+| Cross-host PG 18 PITR (pre-AEAD) | WAL local **270ms**, recovery **4s** | Replaced by AEAD WAL + PITR in §4.1 |
 
 ---
 

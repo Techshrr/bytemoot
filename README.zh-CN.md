@@ -2,7 +2,7 @@
 
 > 官方仓库：https://github.com/Techshrr/bytemoot
 
-**2026-11-27 实施与验收状态：** 已完成 M1–M4 与 P5 全部工程实现、GHCR 不可变 SHA256 镜像发行工作流、非破坏性安装/升级/自动回滚/加密异地备份/跨机灾备工具链，以及 Stage D、Stage C（跨账号 R2 加密备份 + 独立空机恢复 RTO 44s + 跨机 PG18 PITR RPO 270ms / RTO 4s）与 Stage E（`AUTH-033`、全历史 secret 扫描、权限与日志审计）验收。全部 **76/76** 验收用例在 [quality/TEST-REGISTER.csv](quality/TEST-REGISTER.csv) 中均为 `PASS`，详见 [docs/VERIFICATION-REPORT.md](docs/VERIFICATION-REPORT.md) 与 [UPGRADE.zh-CN.md](UPGRADE.zh-CN.md)。**P6 正式生产部署及测试凭证轮换/临时服务器销毁仍受所有者明确授权门禁保护。** 下文保留原始 v1.0.1 FINAL 设计基线与文档索引。
+**2026-11-27 实施与验收状态：** 已完成 M1–M4 与 P5 全部工程实现、GHCR 不可变 SHA256 镜像发行工作流、非破坏性安装/升级/自动回滚、`BMENC1` 分块流式 `AES-256-GCM`（AEAD）认证加密备份与 WAL/PITR 跨机灾备工具链（[docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md](docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md)），以及 Stage D、Stage C（跨账号 R2 AEAD 加密备份 + 篡改拒绝 + 独立空机恢复 RTO 28.52s 暖镜像 / 44s 冷镜像 + 跨机 AEAD PITR RTO 5.69s / 异地 WAL 持久化 RPO 3.44s）与 Stage E（`AUTH-033`、全历史 secret 扫描、权限与日志审计）全部验收。全部 **76/76** 验收用例在 [quality/TEST-REGISTER.csv](quality/TEST-REGISTER.csv) 中均为 `PASS`，详见 [docs/VERIFICATION-REPORT.md](docs/VERIFICATION-REPORT.md) 与 [UPGRADE.zh-CN.md](UPGRADE.zh-CN.md)。**P6 正式生产部署及测试凭证轮换/临时服务器销毁仍受所有者明确授权门禁保护。** 下文保留原始 v1.0.1 FINAL 设计基线与文档索引。
 
 > **设计基线定稿：2026-10-16。** 目标是让 ByteMoot.com 的核心架构可持续运营 **3–5 年且不必推倒重写**，同时允许并要求正常安全更新、Django 受支持版本迁移、PostgreSQL 维护升级。本文档不代表真实代码已开发、生产已部署或测试已通过。
 

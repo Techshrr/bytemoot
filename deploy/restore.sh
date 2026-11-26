@@ -8,8 +8,11 @@ source deploy/_common.sh
 usage() {
   cat >&2 <<'EOF'
 Usage:
-  Restore verified backup bundle (encrypted .tar.gz.enc or plain directory) into a clean target deployment:
-    BYTEMOOT_RELEASE_READY=true deploy/restore.sh --approved --confirm-empty-db --backup PATH [--decrypt-passphrase-file FILE] [--env-file .env] [--skip-start-web]
+  Restore AEAD-authenticated BMENC1 backup (.tar.gz.enc) or verified plain directory into a clean target deployment:
+    BYTEMOOT_RELEASE_READY=true deploy/restore.sh --approved --confirm-empty-db --backup PATH \
+      [--decrypt-passphrase-file FILE] [--env-file .env] \
+      [--expect-source-project PROJ] [--expect-kind KIND] [--expect-backup-id UUID] [--max-backup-age-hours H] \
+      [--skip-start-web]
 EOF
   exit 2
 }
@@ -19,6 +22,10 @@ CONFIRM_EMPTY=0
 BACKUP_PATH=""
 DECRYPT_PASSPHRASE_FILE=""
 ENV_FILE=".env"
+EXPECT_SOURCE_PROJECT=""
+EXPECT_KIND="full"
+EXPECT_BACKUP_ID=""
+MAX_BACKUP_AGE_HOURS=""
 SKIP_START_WEB=0
 
 while [[ $# -gt 0 ]]; do
@@ -28,6 +35,10 @@ while [[ $# -gt 0 ]]; do
     --backup) BACKUP_PATH="${2:?--backup requires a file or directory}"; shift 2 ;;
     --decrypt-passphrase-file) DECRYPT_PASSPHRASE_FILE="${2:?--decrypt-passphrase-file requires a path}"; shift 2 ;;
     --env-file) ENV_FILE="${2:?--env-file requires a path}"; shift 2 ;;
+    --expect-source-project) EXPECT_SOURCE_PROJECT="${2:?--expect-source-project requires a project}"; shift 2 ;;
+    --expect-kind) EXPECT_KIND="${2:?--expect-kind requires a backup kind}"; shift 2 ;;
+    --expect-backup-id) EXPECT_BACKUP_ID="${2:?--expect-backup-id requires a UUID}"; shift 2 ;;
+    --max-backup-age-hours) MAX_BACKUP_AGE_HOURS="${2:?--max-backup-age-hours requires a number}"; shift 2 ;;
     --skip-start-web) SKIP_START_WEB=1; shift ;;
     *) usage ;;
   esac
@@ -54,25 +65,61 @@ bytemoot_build_compose_args "$ENV_FILE"
 
 umask 077
 stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/bytemoot-restore.XXXXXXXX")"
+chmod 700 "$stage_dir"
 trap 'rm -rf -- "$stage_dir"' EXIT
+
+auth_meta_json=""
 
 if [[ -f "$BACKUP_PATH" ]]; then
   if [[ -f "${BACKUP_PATH}.sha256" ]]; then
-    echo "Verifying encrypted archive SHA-256..."
+    echo "Checking transport SHA-256 (does not replace AEAD authentication)..."
     (cd "$(dirname "$BACKUP_PATH")" && sha256sum -c "$(basename "${BACKUP_PATH}.sha256")")
   fi
-  if [[ "$BACKUP_PATH" == *.enc ]]; then
-    [[ -n "$DECRYPT_PASSPHRASE_FILE" && -s "$DECRYPT_PASSPHRASE_FILE" ]] || {
-      echo 'ERROR: --decrypt-passphrase-file is required for .enc backups.' >&2
-      exit 2
-    }
-    echo "Decrypting backup bundle..."
-    openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
-      -pass "file:${DECRYPT_PASSPHRASE_FILE}" -in "$BACKUP_PATH" | tar -C "$stage_dir" -xzf -
-  else
-    tar -C "$stage_dir" -xzf "$BACKUP_PATH"
+  if [[ "$BACKUP_PATH" != *.enc ]]; then
+    echo "REFUSED: file backups must be BMENC1 AEAD-encrypted (.enc); refusing unauthenticated archive '${BACKUP_PATH}'." >&2
+    exit 2
   fi
-  bundle_dir="$stage_dir"
+  [[ -n "$DECRYPT_PASSPHRASE_FILE" && -s "$DECRYPT_PASSPHRASE_FILE" ]] || {
+    echo 'ERROR: --decrypt-passphrase-file is required for BMENC1 .enc backups.' >&2
+    exit 2
+  }
+
+  # Pull immutable image before crypto helper if host lacks python3-cryptography.
+  if ! python3 -c 'import cryptography' >/dev/null 2>&1; then
+    echo "Pulling immutable release image ${IMAGE} for AEAD verification..."
+    docker pull "$IMAGE"
+  fi
+
+  dec_archive="${stage_dir}/authenticated-payload.tar.gz"
+  decrypt_args=(
+    decrypt
+    --input "$BACKUP_PATH"
+    --output "$dec_archive"
+    --passphrase-file "$DECRYPT_PASSPHRASE_FILE"
+    --expect-kind "$EXPECT_KIND"
+  )
+  if [[ -n "$EXPECT_SOURCE_PROJECT" ]]; then
+    decrypt_args+=(--expect-project "$EXPECT_SOURCE_PROJECT")
+  fi
+  if [[ -n "$EXPECT_BACKUP_ID" ]]; then
+    decrypt_args+=(--expect-backup-id "$EXPECT_BACKUP_ID")
+  fi
+  if [[ -n "$MAX_BACKUP_AGE_HOURS" ]]; then
+    decrypt_args+=(--max-age-hours "$MAX_BACKUP_AGE_HOURS")
+  fi
+
+  echo "Authenticating and decrypting full BMENC1 AES-256-GCM archive before extraction..."
+  auth_meta_json="$(bytemoot_run_backup_crypto "$ENV_FILE" "${decrypt_args[@]}")"
+  echo "AEAD authentication succeeded: ${auth_meta_json}"
+
+  bundle_dir="${stage_dir}/bundle"
+  mkdir -p "$bundle_dir"
+  chmod 700 "$bundle_dir"
+  echo "Validating tar members (anti-traversal / no symlinks) and extracting..."
+  bytemoot_run_backup_crypto "$ENV_FILE" safe-extract \
+    --archive "$dec_archive" \
+    --dest-dir "$bundle_dir" >/dev/null
+  rm -f "$dec_archive"
 else
   bundle_dir="$BACKUP_PATH"
 fi
@@ -83,6 +130,22 @@ fi
 }
 echo "Verifying inner backup bundle SHA256SUMS..."
 (cd "$bundle_dir" && sha256sum -c SHA256SUMS)
+
+if [[ -n "$auth_meta_json" && -f "${bundle_dir}/backup-metadata.json" ]]; then
+  echo "Cross-checking authenticated AEAD header identity against backup-metadata.json..."
+  python3 - "$auth_meta_json" "${bundle_dir}/backup-metadata.json" <<'PY'
+import json, sys
+from pathlib import Path
+auth = json.loads(sys.argv[1])["metadata"]
+inner = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+for key in ("backup_id", "project", "backup_kind", "created_at_utc"):
+    if auth.get(key) != inner.get(key):
+        raise SystemExit(
+            f"Metadata mismatch for {key}: AEAD header={auth.get(key)!r}, inner={inner.get(key)!r}"
+        )
+print(f"Verified backup identity: backup_id={auth['backup_id']} project={auth['project']} created_at={auth['created_at_utc']}")
+PY
+fi
 
 echo "Pulling immutable release image ${IMAGE}..."
 docker pull "$IMAGE"

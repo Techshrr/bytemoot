@@ -39,9 +39,11 @@ docker compose -f compose.yaml -f compose.dev.yaml down
 - `scripts/preflight.sh`：校验 Docker/Compose、`.env`、`BYTEMOOT_SECRETS_DIR` 中 5 项必需密钥及已启用 overlay（TLS/Google/GitHub/SMTP/R2）对应密钥与证书文件。
 - `deploy/install.sh`：强制 `--approved`、`BYTEMOOT_RELEASE_READY=true` 与不可变 GHCR `@sha256` 摘要；拒绝覆盖已存在 PostgreSQL 容器的项目；执行 `migrate`、`check --deploy`、`check_local_media_write`（本地模式）、启动服务、校验 `/healthz` + `/readyz` 并重载 Nginx。
 - `deploy/upgrade.sh`：强制 `--approved`、`BYTEMOOT_RELEASE_READY=true` 与不可变 GHCR `@sha256` 摘要；升级前自动执行 `deploy/backup.sh` 校验备份；切换后自动 `nginx -s reload` 与就绪检查；迁移/启动/探针失败时自动回滚并记录 `action=auto-rollback`；支持显式 `--rollback`（保留数据库前向结构）。
-- `deploy/backup.sh`：保留旧 `--staging bytemoot-staging OUTPUT.dump` 模式，并支持 `--project ... --output-dir DIR [--include-media] [--encrypt-passphrase-file FILE]`，执行 `pg_dump`、`pg_restore` 解码校验、`export_media_manifest`、`copy_media_objects`、`SHA256SUMS` 以及 OpenSSL `AES-256-CBC` PBKDF2-600000 加密与解密流校验。
-- `deploy/offsite-backup.py`：零新增依赖（复用锁定的 `boto3`），实现跨账号 S3/R2 加密备份上传/下载及 SHA-256 一致性校验（篡改自动拒绝并清理临时文件）。
-- `deploy/restore.sh`：强制 `--approved`、`--confirm-empty-db`、`BYTEMOOT_RELEASE_READY=true` 与不可变摘要；双重校验外层 `.sha256` 与内层 `SHA256SUMS`、解密、拒绝覆盖非空 `accounts_user` 数据库、执行 `pg_restore`、`migrate --check`、流式恢复本地媒体并保持非 root 属主、`verify_media_objects`、启动服务、重载 Nginx 并输出实测 `RTO`。
+- `deploy/backup-crypto.py`：零新增依赖（直接使用锁定的 `cryptography.AESGCM`），实现 `BMENC1` 分块流式 `AES-256-GCM`（PBKDF2-HMAC-SHA256 600,000 次迭代，128-bit 完整标签，文件头/块序号/结束标记 AAD 保护，禁止旧 CBC 自动降级，异常/信号安全清理）及 `safe-extract` 防路径穿越/禁符号链接解包；规范见 [31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md](31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md)。
+- `deploy/backup.sh`：保留旧 `--staging bytemoot-staging OUTPUT.dump` 模式，并支持 `--project ... --output-dir DIR [--include-media] [--encrypt-passphrase-file FILE]`，执行 `pg_dump`、`pg_restore` 解码校验、`export_media_manifest`、`copy_media_objects`、`SHA256SUMS` 以及 `BMENC1` AES-256-GCM 认证加密与全流验签（外层 `.sha256` 仅作传输核验）。
+- `deploy/wal-archive.sh` 与 `deploy/pitr-backup.sh`：提供分段 WAL 认证加密归档/恢复及 PostgreSQL 18 PITR 基础备份+WAL `BMENC1` 认证打包/提取。
+- `deploy/offsite-backup.py`：零新增依赖（复用锁定的 `boto3`），实现跨账号 S3/R2 加密备份上传/下载；上传前强制校验 `BMENC1` 头部并拒绝旧 CBC，外层 `.sha256` 仅用于传输损坏检测，不替代 AEAD 认证。
+- `deploy/restore.sh`：强制 `--approved`、`--confirm-empty-db`、`BYTEMOOT_RELEASE_READY=true` 与不可变摘要；支持 `--expect-source-project` / `--expect-backup-id` / `--max-backup-age-hours`；先全量完成 `BMENC1` AES-256-GCM 认证解密，再经 `safe-extract` 防穿越/禁符号链接解包、交叉核验 `backup-metadata.json` 与 `SHA256SUMS`、拒绝覆盖非空 `accounts_user` 数据库、执行 `pg_restore`、`migrate --check`、流式恢复本地媒体、`verify_media_objects`、启动服务、重载 Nginx 并输出实测 `RTO`。
 - `deploy/restore-drill.sh`：保留 `logical`、`archive` 与 `pitr` 隔离演练入口，供 CI 与日常本地演练持续运行。
 
 ### 生产上线前的不可豁免要求

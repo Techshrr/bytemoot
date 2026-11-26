@@ -45,6 +45,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "boto3" },
+    { name = "cryptography" },
     { name = "django" },
     { name = "django-allauth", extra = ["socialaccount"] },
     { name = "gunicorn", marker = "sys_platform != 'win32'" },
@@ -64,6 +65,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = ">=1.40,<2" },
+    { name = "cryptography", specifier = ">=50,<51" },
     { name = "django", specifier = ">=5.2.18,<5.3" },
     { name = "django-allauth", extras = ["socialaccount"], specifier = ">=65,<66" },
     { name = "gunicorn", marker = "sys_platform != 'win32'", specifier = ">=23,<26" },

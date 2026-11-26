@@ -34,10 +34,22 @@ VPS off-site PITR, and explicit owner production deployment approval remain requ
 | Production image OS scan (Trivy 0.76.2) | **PASS (with time-boxed exception)** | Fresh `--no-cache-filter production` build (Debian 13.8, 87 pkgs): **0 CRITICAL**, **0 fixable HIGH**. 13 unique upstream unfixed Debian trixie HIGH CVEs (53 subpackage rows) have owner-approved time-boxed exceptions in `.trivyignore.yaml` expiring `2027-01-15`; full unignored scan is still retained in CI artifact `production-image-os-scan`. |
 | Cross-browser E2E (Chromium / Firefox / WebKit) | **PASS** | Verified with JS enabled (login + Tab `#id_email` focus, Markdown preview sanitization, HTMX bookmark/follow swap, floor quote reply, revisions, public profile, report/hide/404/search exclusion, 320/375/1280px zero overflow, 0 console errors) and with JS disabled (full form fallback, private `no-store`, logout redirect) |
 
+## Live staging verification (Ubuntu 24.04 VPS + Cloudflare HTTPS — 2026-11-26)
+
+Executed on a clean temporary Ubuntu 24.04.5 LTS staging host behind Cloudflare TLS with real test
+credentials (no secrets, passwords, emails, or provider subjects recorded in repository files):
+
+| Staging Gate | Result | Sanitized Evidence |
+|---|---|---|
+| Public HTTPS, cookies & security headers (`OPS-001`) | **PASS** | `/healthz`, `/readyz`, `/`, `/robots.txt`, `/static/web/site.css`, `/accounts/login/` returned `200`; `/accounts/signup/` returned `404` under default `CLOSED`; HSTS, CSP, `X-Robots-Tag: noindex, nofollow`, `X-Frame-Options: DENY`, `nosniff`, `private, no-store`, and `Secure`/`HttpOnly` `csrftoken` verified through Cloudflare edge |
+| Live Google OIDC & GitHub OAuth under `INVITE_ONLY` (`OPS-001`) | **PASS** | `check_oauth_callbacks` verified; live browser flows rejected both Google and GitHub without an invite (`400` callback, 0 accounts created) and succeeded with 1-use invites (`302` callback -> signed-in); DB audit confirmed `USERS_BY_ORIGIN={'GOOGLE': 1, 'GITHUB': 1}`, `SOCIAL_PROVIDERS_LINKED={'google': 1, 'github': 1}`, `PERSISTED_SOCIAL_TOKENS=0`, `Invitation.uses == Redemption` (`1/1` each), `LOGIN_SUCCEEDED=2`, `OutboxEvent=['DONE', 'DONE']`. Caught and fixed browser `form-action` CSP blocking external OAuth 302 redirects (narrowly scoped to `oauth-start`/`oauth-connect`). |
+| Live SMTPS delivery (port 465 SSL) | **PASS** | Caught and added implicit SSL support for SMTP port 465 (`EMAIL_USE_SSL`); `mail-worker` delivered a live test email via `mail.idcli.com:465` (`send_mail` returned `1`). |
+| Live Cloudflare R2 private bucket (`STORE-002`) | **PASS** | `PrivateR2Storage` uploaded PNG avatar to private R2 bucket, `verify_media_objects` passed (`Checked 1; missing 0; mismatched 0; unreadable 0`), public HTTPS `/media/avatars/<id>/` served `image/png` with `nosniff` + `private, no-store`, and both `copy_media_objects --to-local --apply` and `--backup-directory --apply` succeeded (`1/1`, 0 failed). |
+| Staging image upgrade & rollback (`OPS-006`) | **PASS** | Upgraded `web` + `notification-worker` + `nginx -s reload` -> `/readyz` `ok`; rolled back to previous tag + `nginx -s reload` -> `/readyz` `ok`. |
+| Clean VPS backup, logical restore & PITR | **PASS** | Live `pg_dump` + `export_media_manifest` succeeded; isolated VPS restore + media verification passed in **10.90s**; PITR WAL archived in **0.24s** and recovered in **0.85s**. |
+
 ## Remaining external / owner-gated items
 
-- **Staging OAuth & HTTPS (`OPS-001`)**: Requires staging domain + live Google/GitHub test OAuth apps.
-- **External SMTP & Cloudflare R2**: Requires staging SMTP provider and live private R2 bucket.
-- **Off-site backup & clean VPS PITR (`OPS-005`, `OPS-012`)**: Requires staging/target VPS and off-site backup storage.
-- **Release rollback & future dependency upgrades (`OPS-006`, `AUTH-033`)**: Executed when staging has a prior release / on future `django-allauth` upgrades.
-- **Production release (P6)**: `deploy/install.sh` and `deploy/upgrade.sh` remain intentionally fail-closed until all release gates clear and the repository owner grants explicit approval.
+- **Off-site backup storage & second-VPS cross-host PITR (`OPS-005`, `OPS-012`)**: Local and staging-VPS PITR passed (`0.85s`), while cross-host recovery from off-site encrypted backup storage into a separate empty VPS remains pending production backup bucket setup.
+- **Future dependency upgrade check (`AUTH-033`)**: Executed when upgrading `django-allauth` beyond `65.21.0`.
+- **M4 release automation & Production release (P6)**: `deploy/install.sh`, `deploy/upgrade.sh`, `deploy/backup.sh`, and `.github/workflows/release-image.yml` remain intentionally fail-closed until all release gates clear and the repository owner grants explicit approval (after rotating all temporary staging credentials).

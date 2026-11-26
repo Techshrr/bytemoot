@@ -8,6 +8,10 @@ from apps.siteconfig.indexing import indexing_enabled
 from apps.siteconfig.models import SiteSettings
 
 PUBLIC_INDEXABLE_VIEWS = {"home", "node-directory", "node-detail", "topic-detail", "member-profile"}
+OAUTH_FORM_ACTION_ORIGINS = {
+    "google": "https://accounts.google.com",
+    "github": "https://github.com",
+}
 
 
 class SecurityHeadersMiddleware:
@@ -16,11 +20,17 @@ class SecurityHeadersMiddleware:
 
     def __call__(self, request):
         response = self.get_response(request)
+        match = request.resolver_match
+        form_action = "'self'"
+        if match is not None and match.view_name in {"oauth-start", "oauth-connect"}:
+            provider = match.kwargs.get("provider")
+            origin = OAUTH_FORM_ACTION_ORIGINS.get(provider)
+            if origin:
+                form_action = f"'self' {origin}"
         response['Content-Security-Policy'] = (
             "default-src 'self'; object-src 'none'; base-uri 'self'; "
-            "frame-ancestors 'none'; form-action 'self'"
+            f"frame-ancestors 'none'; form-action {form_action}"
         )
-        match = request.resolver_match
         if match is not None and match.view_name == "search":
             response["Referrer-Policy"] = "no-referrer"
         if (

@@ -131,7 +131,8 @@ EMAIL_HOST_PASSWORD = (
     secret('SMTP_PASSWORD') if os.environ.get('SMTP_PASSWORD')
     or os.environ.get('SMTP_PASSWORD_FILE') else ''
 )
-EMAIL_USE_TLS = True
+EMAIL_USE_SSL = EMAIL_PORT == 465 or os.environ.get('SMTP_USE_SSL') == '1'
+EMAIL_USE_TLS = not EMAIL_USE_SSL
 EMAIL_TIMEOUT = 30
 PASSWORD_RESET_TIMEOUT = 1800
 SEARCH_PROVIDER = 'apps.search.providers.PostgreSQLSearchProvider'

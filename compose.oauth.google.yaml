@@ -1,0 +1,9 @@
+services:
+  web:
+    environment:
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:?Set the Google OAuth client ID}
+      GOOGLE_OAUTH_CLIENT_SECRET_FILE: /run/secrets/google_oauth_client_secret
+    secrets: [google_oauth_client_secret]
+secrets:
+  google_oauth_client_secret:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/google_oauth_client_secret

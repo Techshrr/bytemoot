@@ -1,0 +1,72 @@
+[
+  {
+    "title": "VPS 主机配置 SSH 密钥登录",
+    "body": "禁用密码登录，检查公钥权限与远程连接。Use SSH public key authentication for a virtual private server.",
+    "zh": ["密钥登录", "禁用密码", "公钥权限", "免密远程登录"],
+    "en": ["public key", "virtual private server", "passwordless access"],
+    "tech": ["VPS", "SSH 密钥", "ＳＳＨ"]
+  },
+  {
+    "title": "IPv6 双栈服务与前缀委派",
+    "body": "配置路由公告并测试公网连通性。Dual-stack addressing uses router advertisements and prefix delegation.",
+    "zh": ["双栈服务", "路由公告", "公网连通性", "地址自动分配"],
+    "en": ["dual-stack", "prefix delegation", "configure SLAAC"],
+    "tech": ["ipv6", "IPv6 双栈", "IPV６"]
+  },
+  {
+    "title": "Cloudflare DNS 代理和证书设置",
+    "body": "为源站配置完整严格模式。The example origin is https://origin.example.test/health and uses strict TLS.",
+    "zh": ["证书设置", "完整严格模式", "源站配置", "橙色云朵"],
+    "en": ["strict TLS", "example origin", "reverse proxy certificate"],
+    "tech": ["cloudflare", "DNS 代理", "https://origin.example.test/health"]
+  },
+  {
+    "title": "PHP 8.3 升级扩展兼容性",
+    "body": "部署前确认依赖版本和运行时配置。Check extension compatibility and typed class constants before upgrading.",
+    "zh": ["扩展兼容性", "依赖版本", "运行时配置", "升级踩坑"],
+    "en": ["extension compatibility", "typed class constants", "runtime upgrade"],
+    "tech": ["PHP 8.3", "ＰＨＰ ８．３", "php 8.3 升级"]
+  },
+  {
+    "title": "Django AUTH_USER_MODEL 首次迁移",
+    "body": "迁移前声明自定义用户模型，避免循环依赖。Define the custom user model before the first migration.",
+    "zh": ["首次迁移", "自定义用户模型", "循环依赖", "用户表替换"],
+    "en": ["custom user model", "first migration", "swappable dependency"],
+    "tech": ["AUTH_USER_MODEL", "auth_user_model 首次", "AUTH_USER_MODLE"]
+  },
+  {
+    "title": "PostgreSQL 18 时间点恢复演练",
+    "body": "从基础备份和归档日志恢复隔离数据库。Restore a base backup using archived write-ahead logs.",
+    "zh": ["时间点恢复", "基础备份", "归档日志", "找回误删记录"],
+    "en": ["base backup", "write-ahead logs", "point in time recovery"],
+    "tech": ["PostgreSQL 18", "postgresql 18 时间点", "PITR"]
+  },
+  {
+    "title": "Redis 缓存失效和并发回源",
+    "body": "用过期抖动减少缓存雪崩，同时测量命中率。Randomized expiration helps prevent a cache stampede.",
+    "zh": ["缓存失效", "过期抖动", "缓存雪崩", "热点键击穿"],
+    "en": ["cache stampede", "randomized expiration", "thundering herd"],
+    "tech": ["Redis 缓存", "ＲＥＤＩＳ", "TTL jitter"]
+  },
+  {
+    "title": "C++ 线程池任务取消与关闭",
+    "body": "用停止令牌通知后台线程并等待退出。A C++23 thread pool cooperates with std::stop_token.",
+    "zh": ["线程池", "任务取消", "后台线程", "线程强制中止"],
+    "en": ["thread pool", "cooperates", "cooperative cancellation"],
+    "tech": ["c++", "std::stop_token", "C++23"]
+  },
+  {
+    "title": "Nginx 上游超时排查",
+    "body": "区分读超时与连接超时，观察网关错误。Diagnose upstream timeout using proxy_read_timeout and gateway logs.",
+    "zh": ["上游超时", "连接超时", "网关错误", "反代读超时"],
+    "en": ["upstream timeout", "gateway logs", "slow backend"],
+    "tech": ["proxy_read_timeout", "NGINX 上游", "504 Gateway Timeout"]
+  },
+  {
+    "title": "S3 预签名链接和对象上传",
+    "body": "使用短期签名，校验对象大小与内容类型。A presigned URL grants time-limited object upload access to files.example.test.",
+    "zh": ["预签名链接", "对象上传", "内容类型", "临时上传授权"],
+    "en": ["presigned URL", "object upload", "temporary upload permission"],
+    "tech": ["S3 预签名", "files.example.test", "S3 presigned URL"]
+  }
+]

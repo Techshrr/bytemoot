@@ -1,0 +1,37 @@
+[project]
+name = "bytemoot"
+version = "0.1.0"
+description = "ByteMoot community application foundation"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "Django>=5.2.18,<5.3",
+  "psycopg[binary]>=3.2,<4",
+  "redis>=6,<8",
+  "gunicorn>=23,<26; sys_platform != 'win32'",
+  "django-allauth[socialaccount]>=65,<66",
+  "pillow>=13,<14",
+  "boto3>=1.40,<2",
+  "markdown-it-py>=4,<5",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "pytest-django>=4.11,<5", "ruff>=0.14,<1"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.test"
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+exclude = ["private", "schema", "scripts/check_spec.py", "scripts/check_docker_structure.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/migrations/*.py" = ["E501"]

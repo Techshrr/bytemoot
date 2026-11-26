@@ -16,6 +16,13 @@ jobs:
         with: {persist-credentials: false}
       - name: Check infrastructure contracts
         run: python3 scripts/check_docker_structure.py
+      - name: Test Outbox alert rules
+        run: |
+          docker run --rm --network none \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/deploy/monitoring,target=/rules,readonly" \
+            --workdir /rules --entrypoint /bin/promtool \
+            prom/prometheus:v3.5.1@sha256:38c3b05c3bc744ff1b0b7b4eb82196026442845e62a1e2073795565da506d7a2 \
+            test rules outbox.rules.test.yaml
       - name: Validate bash syntax
         run: bash -n scripts/*.sh deploy/*.sh
       - name: Validate Compose service resolution (dummy secrets only)
@@ -23,7 +30,35 @@ jobs:
           mkdir -p deploy/secrets
           printf 'dummy-nonproduction-password\n' > deploy/secrets/db_password
           printf 'dummy-nonproduction-key\n' > deploy/secrets/django_secret_key
+          printf 'dummy-nonproduction-redis\n' > deploy/secrets/redis_password
+          printf 'dummy-nonproduction-invitation-code-key\n' > deploy/secrets/invitation_code_key
+          printf 'dummy-nonproduction-invitation-email-key\n' > deploy/secrets/invitation_email_key
           cp .env.example .env
           docker compose -f compose.yaml -f compose.dev.yaml config --quiet
           docker compose -f compose.yaml -f compose.prod.yaml config --quiet
+          set -o pipefail
+          docker compose --env-file deploy/env.production.example \
+            -f compose.yaml -f compose.prod.yaml config --format json \
+            | python3 scripts/check_compose_network.py
+          BYTEMOOT_TLS_CERT_FILE=./deploy/secrets/fixture.crt \
+          BYTEMOOT_TLS_KEY_FILE=./deploy/secrets/fixture.key \
+            docker compose --env-file deploy/env.production.example \
+              -f compose.yaml -f compose.prod.yaml -f compose.tls.yaml config --format json \
+            | python3 scripts/check_compose_network.py --tls
+          GOOGLE_OAUTH_CLIENT_ID=fixture-google GITHUB_OAUTH_CLIENT_ID=fixture-github \
+            docker compose --env-file deploy/env.production.example \
+              -f compose.yaml -f compose.prod.yaml \
+              -f compose.oauth.google.yaml -f compose.oauth.github.yaml config --format json \
+            | python3 scripts/check_compose_network.py --oauth
+          BYTEMOOT_TLS_CERT_FILE=./deploy/secrets/fixture.crt \
+          BYTEMOOT_TLS_KEY_FILE=./deploy/secrets/fixture.key \
+          GOOGLE_OAUTH_CLIENT_ID=fixture-google GITHUB_OAUTH_CLIENT_ID=fixture-github \
+          BYTEMOOT_PUBLIC_ORIGIN=https://forum.example.test SMTP_HOST=mail.example.test \
+          SMTP_USER=fixture SMTP_FROM_EMAIL=forum@example.test \
+          R2_ENDPOINT_URL=https://fixture.r2.cloudflarestorage.com R2_BUCKET=fixture \
+            docker compose --env-file deploy/env.production.example \
+              -f compose.yaml -f compose.prod.yaml -f compose.tls.yaml \
+              -f compose.oauth.google.yaml -f compose.oauth.github.yaml \
+              -f compose.mail.yaml -f compose.media.r2.yaml config --format json \
+            | python3 scripts/check_compose_network.py --tls --oauth --mail --r2
           rm -rf deploy/secrets .env

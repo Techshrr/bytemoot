@@ -1,0 +1,14 @@
+services:
+  web:
+    environment:
+      MEDIA_STORAGE_BACKEND: apps.media.r2.PrivateR2Storage
+      R2_ENDPOINT_URL: ${R2_ENDPOINT_URL:?Set the private R2 account endpoint}
+      R2_BUCKET: ${R2_BUCKET:?Set the private R2 bucket}
+      R2_ACCESS_KEY_ID_FILE: /run/secrets/r2_access_key_id
+      R2_SECRET_ACCESS_KEY_FILE: /run/secrets/r2_secret_access_key
+    secrets: [r2_access_key_id, r2_secret_access_key]
+secrets:
+  r2_access_key_id:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/r2_access_key_id
+  r2_secret_access_key:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/r2_secret_access_key

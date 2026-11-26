@@ -1,0 +1,8 @@
+<form id="follow-topic-control-{{ topic_id }}" class="inline-action" method="post" action="{% url 'follow-topic' topic_id %}" data-hx-target="follow-topic-control-{{ topic_id }}">
+  {% csrf_token %}
+  {% if followed %}
+    <button type="submit" name="action" value="unfollow" class="btn-secondary">取消关注</button>
+  {% else %}
+    <button type="submit" name="action" value="follow" class="btn-secondary">关注主题</button>
+  {% endif %}
+</form>

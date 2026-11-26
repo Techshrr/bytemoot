@@ -1,0 +1,18 @@
+{% extends "web/base.html" %}
+{% block title %}导出账户资料 · ByteMoot{% endblock %}
+{% block content %}
+  <h1>导出账户资料</h1>
+  <p class="meta-text">下载账户资料、可导出的发帖内容、收藏和关注记录。</p>
+  {% if last_export %}
+    <p class="status-banner">最近一次导出{% if last_export.new_values.status == "generated" %}已生成{% else %}尚无完成记录{% endif %} · {{ last_export.created_at|date:"Y-m-d H:i" }}</p>
+  {% endif %}
+  {% if status == 400 %}<p class="status-banner is-error" role="status">请检查当前密码。</p>{% endif %}
+  {% if status == 429 or status == 503 %}<p class="status-banner is-error" role="status">请稍后再试。</p>{% endif %}
+  <form method="post">
+    {% csrf_token %}
+    <label>当前密码 <input type="password" name="password" required></label>
+    <div class="form-actions">
+      <button type="submit">下载资料</button>
+    </div>
+  </form>
+{% endblock %}

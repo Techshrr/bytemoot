@@ -1,0 +1,39 @@
+{% extends "web/base.html" %}
+{% load search_text %}
+{% block title %}搜索主题 · ByteMoot{% endblock %}
+{% block content %}
+  <h1>搜索主题</h1>
+  <form method="get" action="{% url 'search' %}">
+    <label for="search-query">关键词</label>
+    <input id="search-query" type="search" name="q" value="{{ query }}" maxlength="120">
+    <div class="form-actions">
+      <button type="submit">搜索</button>
+    </div>
+  </form>
+  {% if too_long %}<p class="status-banner is-error">关键词最多为 120 个字符。</p>{% endif %}
+  {% if error %}<p class="status-banner is-error" role="alert">{{ error }}</p>{% endif %}
+  {% if query %}
+    <ul class="topic-feed">
+      {% for topic in page %}
+        <li>
+          <div class="topic-row-title">
+            <a href="{% url 'topic-detail' topic.pk %}">{% for part, hit in topic.title|search_title_segments:query %}{% if hit %}<mark>{{ part|force_escape }}</mark>{% else %}{{ part|force_escape }}{% endif %}{% endfor %}</a>
+          </div>
+          <span class="reply-count">{{ topic.reply_count }}</span>
+        </li>
+      {% empty %}
+        <li class="meta-text">未找到匹配的主题。</li>
+      {% endfor %}
+    </ul>
+    {% if page.has_previous or page.has_next %}
+      <nav class="pagination" aria-label="分页">
+        {% if page.has_previous %}
+          <a href="?q={{ query|urlencode }}&amp;page={{ page.previous_page_number }}">上一页</a>
+        {% endif %}
+        {% if page.has_next %}
+          <a href="?q={{ query|urlencode }}&amp;page={{ page.next_page_number }}">下一页</a>
+        {% endif %}
+      </nav>
+    {% endif %}
+  {% endif %}
+{% endblock %}

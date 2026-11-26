@@ -1,0 +1,34 @@
+{% extends "web/base.html" %}
+{% block title %}第三方账户 · ByteMoot{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <h1>第三方账户</h1>
+    <a class="meta-text" href="{% url 'edit-profile' %}">返回账户设置</a>
+  </div>
+  {% if message %}<p class="status-banner is-error" role="status">{{ message }}</p>{% endif %}
+  {% if has_password %}
+    <div class="form-actions">
+      {% if 'google' in providers %}<a class="btn-link btn-secondary" href="{% url 'oauth-connect' 'google' %}">绑定 Google</a>{% endif %}
+      {% if 'github' in providers %}<a class="btn-link btn-secondary" href="{% url 'oauth-connect' 'github' %}">绑定 GitHub</a>{% endif %}
+    </div>
+  {% else %}
+    <p class="status-banner">要管理绑定，请先<a href="{% url 'recover-account' %}">通过已验证邮箱设置密码</a>。</p>
+  {% endif %}
+  <ul class="plain-list">
+    {% for account in accounts %}
+      <li class="feed-item">
+        <strong>{% if account.provider == "google" %}Google{% else %}GitHub{% endif %}</strong>
+        {% if has_password %}
+          <form class="inline-action" method="post">
+            {% csrf_token %}
+            <input type="hidden" name="account_id" value="{{ account.pk }}">
+            <label>当前密码 <input name="password" type="password" required></label>
+            <button type="submit" class="btn-secondary btn-sm">解绑</button>
+          </form>
+        {% endif %}
+      </li>
+    {% empty %}
+      <li class="meta-text">尚未绑定第三方账户。</li>
+    {% endfor %}
+  </ul>
+{% endblock %}

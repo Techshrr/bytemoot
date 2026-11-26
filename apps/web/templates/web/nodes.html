@@ -1,0 +1,22 @@
+{% extends "web/base.html" %}
+{% block title %}节点 · ByteMoot{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <h1>节点导航</h1>
+    <a class="meta-text" href="{% url 'home' %}">返回首页</a>
+  </div>
+  {% for group in groups %}
+    {% if group.visible_nodes %}
+      <section>
+        <h2>{{ group.name }}</h2>
+        <div class="node-cloud">
+          {% for node in group.visible_nodes %}
+            <a class="node-tag" href="{% url 'node-detail' node.slug %}">{{ node.name }}</a>
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+  {% empty %}
+    <p class="meta-text">暂无节点。</p>
+  {% endfor %}
+{% endblock %}

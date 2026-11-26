@@ -1,0 +1,52 @@
+{% extends "web/base.html" %}
+{% block title %}{{ node.name }} · ByteMoot{% endblock %}
+{% block content %}
+  <nav class="breadcrumb" aria-label="导航路径">
+    <a href="{% url 'home' %}">首页</a>
+    <span>/</span>
+    <a href="{% url 'node-directory' %}">节点</a>
+    <span>/</span>
+    <span>{{ node.group.name }}</span>
+  </nav>
+  <div class="panel-header">
+    <div>
+      <h1>{{ node.name }}</h1>
+      {% if node.description %}<p class="meta-text">{{ node.description }}</p>{% endif %}
+      {% if node.status == "READ_ONLY" %}<p class="pill-muted">此节点为只读。</p>{% endif %}
+    </div>
+    <div class="form-actions">
+      {% if request.user.is_authenticated %}
+        {% include "web/partials/follow_node_button.html" %}
+      {% endif %}
+      {% if node.status == "ACTIVE" %}
+        <a class="btn-link" href="{% url 'new-topic' node.slug %}">发布主题</a>
+      {% endif %}
+    </div>
+  </div>
+  <ul class="topic-feed">
+    {% for topic in page %}
+      <li>
+        <div>
+          <div class="topic-row-title">
+            {% if topic.is_pinned %}<span class="pill-badge">置顶</span> {% endif %}
+            <a href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
+          </div>
+          <div class="topic-row-meta">
+            <span>{% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author.username %}">{{ topic.author.username }}</a>{% endif %}</span>
+            <span>·</span>
+            <span>{{ topic.last_activity_at|date:"Y-m-d H:i" }}</span>
+          </div>
+        </div>
+        <a class="reply-count" href="{% url 'topic-detail' topic.pk %}" aria-label="{{ topic.reply_count }} 条回复">{{ topic.reply_count }}</a>
+      </li>
+    {% empty %}
+      <li class="meta-text">暂无主题。</li>
+    {% endfor %}
+  </ul>
+  {% if page.has_previous or page.has_next %}
+    <nav class="pagination" aria-label="分页">
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">上一页</a>{% endif %}
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">下一页</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endblock %}

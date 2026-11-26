@@ -1,0 +1,16 @@
+# Apply after compose.prod.yaml when this Nginx instance terminates TLS.
+services:
+  web:
+    environment:
+      DJANGO_TRUST_PROXY: "1"
+  nginx:
+    ports: !override
+      - "${BYTEMOOT_HTTPS_BIND:-127.0.0.1}:${BYTEMOOT_HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ./deploy/nginx/tls-listener.conf:/etc/nginx/bytemoot-listeners/tls.conf:ro
+    secrets: [nginx_tls_certificate, nginx_tls_key]
+secrets:
+  nginx_tls_certificate:
+    file: ${BYTEMOOT_TLS_CERT_FILE:?Set the TLS certificate chain file}
+  nginx_tls_key:
+    file: ${BYTEMOOT_TLS_KEY_FILE:?Set the TLS private key file}

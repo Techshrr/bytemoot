@@ -1,0 +1,29 @@
+{% extends "web/base.html" %}
+{% load static %}
+{% block title %}确认邮箱 · ByteMoot{% endblock %}
+{% block shell_class %} layout-narrow{% endblock %}
+{% block content %}
+  <h1>确认邮箱</h1>
+  {% if result == "confirmed" %}
+    <p class="status-banner is-success">邮箱已确认，账户已激活。</p>
+  {% elif result == "invalid" %}
+    <p class="status-banner is-error">此确认凭据无效、已过期或已使用。</p>
+  {% else %}
+    <form method="post" action="{% url 'verify-email' %}">
+      {% csrf_token %}
+      <label for="verification-token">邮箱确认凭据</label>
+      <input id="verification-token" type="text" name="token" required maxlength="512"
+             autocomplete="off" spellcheck="false">
+      <div class="form-actions">
+        <button type="submit">确认邮箱</button>
+      </div>
+    </form>
+  {% endif %}
+  <div class="auth-footer-links">
+    <a href="{% url 'login' %}">前往登录</a>
+    <a href="{% url 'home' %}">返回首页</a>
+  </div>
+{% endblock %}
+{% block extra_scripts %}
+  {% if not result %}<script src="{% static 'web/verify_email.js' %}" defer></script>{% endif %}
+{% endblock %}

@@ -23,3 +23,5 @@ secrets/
 credentials/
 *.pem
 *.key
+.playwright-cli/
+staticfiles/

@@ -1,0 +1,22 @@
+{% extends "web/base.html" %}
+{% block title %}注册 · ByteMoot{% endblock %}
+{% block shell_class %} layout-narrow{% endblock %}
+{% block content %}
+  <h1>注册</h1>
+  {% if closed %}
+    <p class="status-banner">目前未开放注册。</p>
+  {% else %}
+    {% if message %}<p class="status-banner" role="status">{{ message }}</p>{% endif %}
+    <form method="post" action="{% url 'signup' %}">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <div class="form-actions">
+        <button type="submit">注册</button>
+      </div>
+    </form>
+  {% endif %}
+  <div class="auth-footer-links">
+    <a href="{% url 'login' %}">已有账号？登录</a>
+    <a href="{% url 'home' %}">返回首页</a>
+  </div>
+{% endblock %}

@@ -1,0 +1,70 @@
+from django.conf import settings
+from django.db import models
+
+
+class RegistrationPolicy(models.Model):
+    class Mode(models.TextChoices):
+        OPEN = "OPEN"
+        INVITE_ONLY = "INVITE_ONLY"
+        CLOSED = "CLOSED"
+
+    id = models.SmallIntegerField(primary_key=True, default=1)
+    mode = models.CharField(max_length=16, choices=Mode, default=Mode.CLOSED)
+    email_signup_enabled = models.BooleanField(default=True)
+    google_signup_enabled = models.BooleanField(default=False)
+    github_signup_enabled = models.BooleanField(default=False)
+    version = models.BigIntegerField(default=1)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "siteconfig_registration_policy"
+        constraints = [
+            models.CheckConstraint(condition=models.Q(id=1), name="policy_singleton"),
+            models.CheckConstraint(
+                condition=models.Q(mode__in=["OPEN", "INVITE_ONLY", "CLOSED"]),
+                name="policy_mode_valid",
+            ),
+        ]
+
+
+class SiteSettings(models.Model):
+    id = models.SmallIntegerField(primary_key=True, default=1)
+    site_name = models.CharField(max_length=80, default="ByteMoot")
+    site_description = models.CharField(max_length=200, default="技术讨论社区")
+    default_locale = models.CharField(max_length=16, default="zh-hans")
+    maintenance_mode = models.BooleanField(default=False)
+    robots_indexing_enabled = models.BooleanField(default=False)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "siteconfig_site_settings"
+        constraints = [models.CheckConstraint(condition=models.Q(id=1), name="site_singleton")]
+
+
+class ChangeLog(models.Model):
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    subject = models.CharField(max_length=64)
+    old_values = models.JSONField(default=dict)
+    new_values = models.JSONField(default=dict)
+    reason = models.CharField(max_length=500)
+    request_id = models.UUIDField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "siteconfig_change_log"
+        indexes = [
+            models.Index(fields=["actor", "-created_at"], name="idx_change_actor_time"),
+            models.Index(fields=["subject", "-created_at"], name="idx_change_subject_time"),
+        ]

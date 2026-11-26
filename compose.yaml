@@ -21,9 +21,10 @@ services:
   redis:
     image: ${REDIS_IMAGE:-redis:7.4-alpine}
     restart: unless-stopped
-    command: ["redis-server", "--save", "", "--appendonly", "no", "--protected-mode", "yes"]
+    command: ["sh", "-c", "exec redis-server --save '' --appendonly no --protected-mode yes --requirepass \"$$(cat /run/secrets/redis_password)\""]
+    secrets: [redis_password]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /run/secrets/redis_password) redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -32,6 +33,8 @@ services:
   web:
     image: ${BYTEMOOT_IMAGE:-bytemoot:local}
     restart: unless-stopped
+    volumes:
+      - private_media:/app/private/media
     environment:
       DJANGO_SETTINGS_MODULE: ${DJANGO_SETTINGS_MODULE:-config.settings.production}
       DB_HOST: postgres
@@ -41,20 +44,48 @@ services:
       DB_PASSWORD_FILE: /run/secrets/db_password
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
       REDIS_URL: redis://redis:6379/0
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
+      INVITATION_CODE_KEY_FILE: /run/secrets/invitation_code_key
+      INVITATION_EMAIL_KEY_FILE: /run/secrets/invitation_email_key
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost}
       DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
-    secrets: [db_password, django_secret_key]
+    secrets: [db_password, django_secret_key, redis_password, invitation_code_key, invitation_email_key]
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
     networks: [internal, egress]
+    security_opt: [no-new-privileges:true]
+  notification-worker:
+    image: ${BYTEMOOT_IMAGE:-bytemoot:local}
+    restart: unless-stopped
+    command: ["python", "manage.py", "run_notification_worker"]
+    environment:
+      DJANGO_SETTINGS_MODULE: ${DJANGO_SETTINGS_MODULE:-config.settings.production}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-bytemoot}
+      DB_USER: ${POSTGRES_USER:-bytemoot}
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost}
+    secrets: [db_password, django_secret_key]
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [internal]
     security_opt: [no-new-privileges:true]
 networks:
   internal: {driver: bridge, internal: true}
   egress: {driver: bridge}
 volumes:
   postgres_data: {}
+  private_media: {}
 secrets:
+  invitation_code_key:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/invitation_code_key
+  invitation_email_key:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/invitation_email_key
+  redis_password:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/redis_password
   db_password:
     file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/db_password
   django_secret_key:

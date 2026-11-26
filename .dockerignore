@@ -19,3 +19,8 @@ schema
 quality
 *.zip
 artifacts
+private
+secrets
+credentials
+.playwright-cli
+staticfiles

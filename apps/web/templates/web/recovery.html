@@ -1,0 +1,31 @@
+{% extends "web/base.html" %}
+{% load static %}
+{% block title %}{% if resend %}补发确认邮件{% elif reset %}设置新密码{% else %}找回密码{% endif %} · ByteMoot{% endblock %}
+{% block shell_class %} layout-narrow{% endblock %}
+{% block content %}
+  <h1>{% if resend %}补发确认邮件{% elif reset %}设置新密码{% else %}找回密码{% endif %}</h1>
+  {% if message %}<p class="status-banner" role="status">{{ message }}</p>{% endif %}
+  <form method="post">
+    {% csrf_token %}
+    {% if reset %}
+      <p><label for="verification-token">重置凭据</label>
+        <input id="verification-token" name="token" required maxlength="128"></p>
+      <p><label for="password">新密码</label>
+        <input id="password" name="password" type="password" required maxlength="256"
+               autocomplete="new-password"></p>
+      <p><label for="confirmation">重复新密码</label>
+        <input id="confirmation" name="confirmation" type="password" required maxlength="256"
+               autocomplete="new-password"></p>
+    {% else %}
+      <p><label for="email">邮箱</label>
+        <input id="email" name="email" type="email" required maxlength="254"></p>
+    {% endif %}
+    <button type="submit">{% if reset %}重置密码{% else %}发送邮件{% endif %}</button>
+  </form>
+  <div class="auth-footer-links">
+    <a href="{% url 'login' %}">返回登录</a>
+  </div>
+{% endblock %}
+{% block extra_scripts %}
+  {% if reset %}<script src="{% static 'web/verify_email.js' %}" defer></script>{% endif %}
+{% endblock %}

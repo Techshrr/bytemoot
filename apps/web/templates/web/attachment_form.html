@@ -1,0 +1,7 @@
+<form method="post" enctype="multipart/form-data" action="{{ attachment_url }}">
+  {% csrf_token %}
+  <label>附加图片
+    <input name="image" type="file" accept="image/jpeg,image/png,image/webp" required>
+  </label>
+  <button type="submit">上传</button>
+</form>

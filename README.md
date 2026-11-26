@@ -1,109 +1,208 @@
-# ByteMoot · 技术规范与开发实施蓝图（v1.0.1 FINAL）
+# ByteMoot
 
-> **设计基线定稿：2026-10-16。** 目标是让 ByteMoot.com 的核心架构可持续运营 **3–5 年且不必推倒重写**，同时允许并要求正常安全更新、Django 受支持版本迁移、PostgreSQL 维护升级。本文档不代表真实代码已开发、生产已部署或测试已通过。
+> Official repository: https://github.com/Techshrr/bytemoot
 
-## 0. 定稿决策速览
+[中文说明与设计索引](README.zh-CN.md)
 
-| 领域 | 正式设计基线 |
-|---|---|
-| 核心 | Python 3.13 / Django 5.2 LTS（撰写时补丁 5.2.18）；Modular Monolith |
-| 数据 | PostgreSQL 18（撰写时 18.6），24 张自有业务表、204 个逻辑字段 |
-| 身份 | 自有 User；django-allauth 集成邮箱密码、Google OIDC 和 GitHub OAuth |
-| 注册 | OPEN / INVITE_ONLY / CLOSED；**所有新账户包括社交自动注册都强制走统一门禁** |
-| UI | Django Templates SSR + **按需 HTMX** + 少量原生 JS；V2EX 第一参考，NodeSeek 第二参考 |
-| 缓存/任务 | Redis 缓存与限流；PG Transactional Outbox + 独立 Worker，暂不强制 Celery |
-| 检索 | SearchProvider；PG 起步，中文+英文+技术符号语料不达标时替换 |
-| 媒体 | StoragePort；生产优先 Cloudflare R2 Standard，保持 S3 可替换和异地备份 |
-| 服务与部署 | Linux LTS / Docker Compose / Nginx / Gunicorn + WSGI / Cloudflare 可替换 |
-| 运维 | staging/production 分离、PITR、加密异地备份、告警、定期恢复演练 |
+ByteMoot is a technical discussion community under development. The repository contains
+its v1.0.1 design baseline, Django foundation (M1), registration & OAuth/invitation core (M2),
+community/moderation/search/media modules (M3), local operational/recovery tooling (M4),
+and V2EX-first SSR UI with progressive enhancement (P5). Staging OAuth/SMTP/R2 integration
+and production release remain pending explicit owner approval.
 
-## 1. S0 不可妥协安全不变量
+## Implemented
 
-1. 邀请制统一管控所有新站内账号的创建：邮箱、Google、GitHub、OAuth 自动注册与未来 API，不得直接绕过 `RegistrationService` 最终事务门禁。
-2. 已有账户的合法登录（含已绑定的 Google/GitHub）不需要邀请码；已登录且重新认证后绑定 provider 不需要邀请码，但绝不自动按同邮箱合并。
-3. 数据库邀请码行锁 + 使用量约束 + 唯一核销关系 + 原子创建账号/第三方绑定 + 事务 outbox。管理员更新注册模式必须与最终注册提交竞争同一策略锁。
-4. 对象权限、用户私密内容、审核隐藏内容和搜索可见性都以服务端授权为准；Redis/CDN/HTMX/邮件/第三方身份不能成为绕过入口。
-5. 生产部署需所有者明确授权；未通过真实 OAuth 回调、安全、备份恢复、数据库一致性及浏览器测试不得宣称上线就绪。
+- Python 3.13 / Django 5.2 project with uv-locked dependencies.
+- Custom `accounts.User` and its first generated PostgreSQL migration.
+- Separate development, test, staging and production settings; secret-file support.
+- Minimal server-rendered homepage, `/healthz` liveness and `/readyz` readiness.
+- PostgreSQL 18 and authenticated Redis development services, Docker build and tests.
+- A GitHub Actions application workflow definition; remote CI execution is not yet verified.
 
-## 2. 文档索引（28 份专题规范）
+M2a adds a database registration policy, invitation issue/revoke/redemption services,
+atomic email account creation and transactional outbox records. OPEN ignores invitation
+codes; INVITE_ONLY consumes one in the account transaction. The default is CLOSED.
+See [M2a implementation and verification](docs/M2-CORE.md).
 
-| 文档 | 标题与作用 |
-|---|---|
-| [01-TECHNICAL-ARCHITECTURE](docs/01-TECHNICAL-ARCHITECTURE.md) | ByteMoot v1.0 · 技术架构与开发规范 |
-| [02-DATABASE-ERD-AND-FIELDS](docs/02-DATABASE-ERD-AND-FIELDS.md) | ByteMoot v1.0 · 数据库 ERD 与字段规范 |
-| [03-AUTHENTICATION-AND-INVITES](docs/03-AUTHENTICATION-AND-INVITES.md) | ByteMoot v1.0 · 邮箱、Google/GitHub 与邀请码规范 |
-| [04-SITE-SETTINGS-AND-ADMIN](docs/04-SITE-SETTINGS-AND-ADMIN.md) | ByteMoot v1.0 · 站点设置与后台管理 |
-| [05-SECURITY-AND-PRIVACY](docs/05-SECURITY-AND-PRIVACY.md) | ByteMoot v1.0 · 安全、隐私与威胁模型 |
-| [06-DEPLOYMENT-AND-OPERATIONS](docs/06-DEPLOYMENT-AND-OPERATIONS.md) | ByteMoot v1.0 · 部署、监控、备份及灾难恢复 |
-| [07-ENGINEERING-STANDARDS](docs/07-ENGINEERING-STANDARDS.md) | ByteMoot v1.0 · 开发工程与交付规范 |
-| [08-ROUTES-SEO-UX](docs/08-ROUTES-SEO-UX.md) | ByteMoot v1.0 · URL、SEO 与用户体验规范 |
-| [09-ACCEPTANCE-AND-TEST-MATRIX](docs/09-ACCEPTANCE-AND-TEST-MATRIX.md) | ByteMoot v1.0 · 验收与测试矩阵 |
-| [10-ARCHITECTURE-DECISIONS](docs/10-ARCHITECTURE-DECISIONS.md) | ByteMoot v1.0 · ADR 架构决策记录 |
-| [11-IMPLEMENTATION-ROADMAP](docs/11-IMPLEMENTATION-ROADMAP.md) | ByteMoot v1.0 · 里程碑、依赖关系和发布门禁 |
-| [12-INTERFACES-AND-EVENTS](docs/12-INTERFACES-AND-EVENTS.md) | ByteMoot v1.0 · 业务接口、事件与幂等契约 |
-| [13-EMAIL-AND-DELIVERY](docs/13-EMAIL-AND-DELIVERY.md) | ByteMoot v1.0 · 邮件投递与账号通知规范 |
-| [14-DJANGO-MODELS-IMPLEMENTATION](docs/14-DJANGO-MODELS-IMPLEMENTATION.md) | ByteMoot v1.0 · Django Models 实施蓝图 |
-| [15-MIGRATIONS-PLAN](docs/15-MIGRATIONS-PLAN.md) | ByteMoot v1.0 · 数据库迁移实施与回滚规范 |
-| [16-AUTH-INTEGRATION-IMPLEMENTATION](docs/16-AUTH-INTEGRATION-IMPLEMENTATION.md) | ByteMoot v1.0 · 邮箱 / Google / GitHub 认证实施计划 |
-| [17-ENVIRONMENT-IMPLEMENTATION](docs/17-ENVIRONMENT-IMPLEMENTATION.md) | ByteMoot v1.0 · 运行环境搭建与联调实施规范 |
-| [18-SSR-HTMX-AND-DESIGN-SYSTEM](docs/18-SSR-HTMX-AND-DESIGN-SYSTEM.md) | 18 · SSR、HTMX 与 ByteMoot 设计系统规范 |
-| [19-RELIABLE-JOBS-AND-OUTBOX](docs/19-RELIABLE-JOBS-AND-OUTBOX.md) | 19 · Transactional Outbox、后台任务与投递可靠性 |
-| [20-MULTILINGUAL-SEARCH-CONTRACT](docs/20-MULTILINGUAL-SEARCH-CONTRACT.md) | 20 · 中文/英文混合搜索设计与验收规范 |
-| [21-OBJECT-STORAGE-AND-UPLOADS](docs/21-OBJECT-STORAGE-AND-UPLOADS.md) | 21 · 对象存储、图片上传和数据可迁移规范 |
-| [22-ABUSE-CONTROL-AND-IDENTITY-SECURITY](docs/22-ABUSE-CONTROL-AND-IDENTITY-SECURITY.md) | 22 · 反滥用、账号防护与邀请码威胁模型 |
-| [23-FIVE-YEAR-LIFECYCLE-AND-UPGRADES](docs/23-FIVE-YEAR-LIFECYCLE-AND-UPGRADES.md) | 23 · 2026–2031 长期维护、版本升级与兼容性政策 |
-| [24-OBSERVABILITY-SLO-AND-RUNBOOKS](docs/24-OBSERVABILITY-SLO-AND-RUNBOOKS.md) | 24 · 监控、可靠性目标、告警与日常运维手册 |
-| [25-RELEASE-QUALITY-AND-SECURITY-GATES](docs/25-RELEASE-QUALITY-AND-SECURITY-GATES.md) | 25 · 研发质量门禁、测试金字塔与上线证明 |
-| [26-DATA-OWNERSHIP-RETENTION-AND-PORTABILITY](docs/26-DATA-OWNERSHIP-RETENTION-AND-PORTABILITY.md) | 26 · 数据所有权、可迁移性、保留与隐私处理 |
-| [27-CHANGE-CONTROL-AND-ADR-REVIEW](docs/27-CHANGE-CONTROL-AND-ADR-REVIEW.md) | 27 · 定稿后的变更控制与技术选型重审制度 |
-| [28-FINAL-REVIEW-AND-GAP-REGISTER](docs/28-FINAL-REVIEW-AND-GAP-REGISTER.md) | 28 · v1.0.1 FINAL 审查结论、风险登记与实施前检查表 |
+An internal email verification service can activate pending email registrations using
+a signed token valid for 24 hours. Confirmation updates the account and its primary
+email in one transaction and works even when new registrations are closed.
 
-## 3. 可机读附件与变更记录
+The email confirmation page accepts a link ending in `/accounts/verify-email/#token=<token>`
+or a manually entered token. The account is activated only after form submission.
 
-- [schema/data_dictionary.csv](schema/data_dictionary.csv)：**24 张表 / 204 字段**设计字典（不是已执行 DDL）。
-- [schema/bytemoot-er-diagram.mmd](schema/bytemoot-er-diagram.mmd)：独立 Mermaid ERD。
-- [schema/generate_schema.py](schema/generate_schema.py)：仓库内数据字典校验及派生摘要工具；不生成或改写 Django 迁移，原始离线包的同名脚本另行保存。
-- [quality/TEST-REGISTER.csv](quality/TEST-REGISTER.csv)：**76** 个去重的旧/新增测试 ID，全部 `NOT_RUN`。
-- [quality/MAINTENANCE-CALENDAR.csv](quality/MAINTENANCE-CALENDAR.csv)：2026–2031 维护窗口建议，不是已安排的日历任务。
-- [RELEASE-CHANGELOG.md](RELEASE-CHANGELOG.md)：相对于原 v1.0.1 实施蓝图的详细变更和不采纳项。
-- [FULL-SPECIFICATION.md](FULL-SPECIFICATION.md)：以下 28 份专题规范的完整汇编。
-- `RELEASE-MANIFEST.json`：仓库导入基线信息；仓库内文件完整性以 Git 对象和提交记录校验，离线发布包自带的 `SHA256SUMS.txt` 不等同于此仓库新增文件的校验和。
+The verification worker delivers confirmation emails from queued registration events.
+Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD_FILE` and
+`SMTP_FROM_EMAIL`, then run `python manage.py run_verification_worker --origin https://your-site.example`
+in an SMTP-enabled environment. The worker retries failed deliveries and recovers expired
+leases. SMTP can deliver duplicates after a process failure. Links only activate an account once.
+For Compose, add the optional `compose.mail.yaml` overlay and set
+`BYTEMOOT_PUBLIC_ORIGIN` plus the SMTP host, user and sender. The overlay mounts
+`smtp_password` from the Compose secrets directory. Start `mail-worker` after migrations.
 
-## 4. 使用顺序与交付界限
+Email signup is available at `/accounts/signup/` when the database policy enables it.
+It defaults to closed. Signup submissions require CSRF protection and a Redis rate budget.
 
-- **架构与产品设计**：读 01–13、18、20–22、23、26–28。
-- **进入开发**：按 14–17 和 11 路线构建真实代码/迁移/部署配置，按 19 和 25 实现可靠任务与测试。
-- **验收上线**：执行原 09 + 新 25 的所有关键用例，填入质量登记表并归档真实证据，复核 24 的运维手册，获得所有者明确生产授权。
-- **长期运营**：按照 23/24/27 维护、修补漏洞、进行升级和 ADR 评审。
+Active accounts can sign in with their email and password at `/accounts/login/`,
+including when signup is closed. Pending accounts must confirm their primary email first.
+Members may export selected account data or close their account. Administrators can
+preview profile identifier removal for a reviewed closed account with
+`python manage.py scrub_closed_profile USER_ID --actor OPERATOR --reason REVIEW_REFERENCE`.
+Adding `--apply` removes account and profile identifiers and retires the avatar.
+Post content, moderation records and backups require separate review.
+Preview expired account security events with `python manage.py purge_expired_security_events`.
+The `--apply` option removes one batch, controlled by `--limit`.
+Run `python manage.py check_media_orphans` to report storage objects older than 24 hours
+that have no media asset record. The command only inventories objects.
+Use `python manage.py set_account_suspension USERNAME suspend --actor OPERATOR --reason REASON`
+to suspend an ordinary account. Use `restore` to allow fresh sign-ins. Both actions require
+an active superuser and are audited.
+Preview or close expired unverified accounts (`PENDING_VERIFICATION`) with
+`python manage.py purge_expired_pending_accounts --actor OPERATOR --reason REASON --older-than-hours 72`.
+Add `--apply` to close the batch without releasing or replaying consumed invitation redemptions.
 
-## 5. 唯一规范来源与优先顺序
+The community includes node browsing, topics, replies with floor citations, editing with
+revision history (`/topics/<id>/revisions/`), server-side Markdown preview (`/markdown/preview/`),
+bookmarks, profiles, V2EX-first responsive templates with CSRF-protected progressive partial
+updates (`HX-Request` with full no-JS form fallback), and node operations. Use `python manage.py configure_node --help` to create or
+update groups and nodes by their stable slugs with an audit reason.
+To rename an existing node, pass its current slug to `configure_node node` and
+add `--rename-to NEW_SLUG` alongside the required node settings and audit reason.
+Apply migrations first. Previous public node links redirect to the current slug,
+and historical slugs stay reserved.
+Scoped report review, basic search and topic follows are available. Run
+`python manage.py run_notification_worker` to populate inboxes from new reply events.
+Run `python manage.py check_outbox --max-due-age 300` to report queue health as JSON.
+The output includes separate counters for the mail and notification workers.
+Use `--format prometheus` for Prometheus text exposition. Metrics are still
+written to stdout when the command exits with an alert.
+To publish a snapshot for a local textfile collector, use
+`--format prometheus --output-file /collector/bytemoot-outbox.prom`.
+Schedule the snapshot every minute and configure node_exporter to read its directory.
+Load `deploy/monitoring/outbox.rules.yaml` in Prometheus to alert on failed jobs,
+expired leases, overdue jobs, and a snapshot whose modification time stops advancing.
+Set the Prometheus target label `bytemoot_outbox: "true"` on node_exporter targets
+expected to publish this snapshot to enable the missing-file alert. Monitor scrape
+failures separately using the target's `up` metric.
+The file is replaced atomically, including when its metrics trigger an alert.
+The command exits with an error when it finds failed events, expired worker leases,
+or a due event at least 300 seconds old.
+After approval and recovery, requeue a failed event by ID with
+`python manage.py retry_outbox EVENT_UUID --reason "INCIDENT-ID"`. The action
+records the event ID and reason in the change log. Retrying mail can produce a
+duplicate if SMTP already accepted the message.
+In Compose, apply database migrations first, then start the `notification-worker` service
+with the same application image as web.
 
-S0 安全不变量 > 03/16/22 认证门禁 > 02/字段字典的逻辑结构 > 10/27 ADR > 01 与各专题实施规范 > README。若真实框架版本与规范不兼容，不能静默跳过安全控制，而必须提出 ADR、修订测试/文档并实施验证。
+Search engine indexing defaults to disabled. After SEO review, production can set
+`DJANGO_ALLOW_ROBOTS_INDEXING=1` and use `python manage.py set_robots_indexing allow`
+with an operator and reason. Both settings are required for public pages to be indexable.
+Use `python manage.py set_maintenance on|off --actor OPERATOR --reason REASON`
+for planned maintenance. Maintenance returns HTTP 503 for application requests while
+leaving health probes and robots.txt available. Registration policy is managed separately.
 
-第三方 Django/allauth 自带表不计入 24 张自有业务表，真实 DDL 和外键约束以锁定版本的 `makemigrations/migrate` 实测结果核实。
+Behind Nginx, set `DJANGO_TRUSTED_CLIENT_IP_PROXIES` to the dedicated proxy IP or
+isolated proxy CIDR so rate limits can use its overwritten `X-Real-IP` header. Keep
+this setting empty for direct connections. Do not include client or shared network ranges.
 
-## 6. 状态
+Avatars and post image attachments are validated and re-encoded before they are served.
+The development backend stores objects under `private/media`. To preview unreferenced
+retired avatar files, run `python manage.py purge_retired_avatars --older-than-days 30`.
+Adjust the cutoff to the site's retention policy. Add `--apply` to delete eligible objects
+while preserving their database records.
+Run `python manage.py check_local_media_write` as the application user on the mounted
+media volume to verify write access, hard-link support, and checksum readback.
+Use `python manage.py export_media_manifest` to write a versioned media inventory
+as NDJSON. Store it with the private backup because it contains object keys and references.
+Run `python manage.py verify_media_objects` to check the size and SHA-256 of active file
+objects against PostgreSQL. The command is read-only and exits with a failure status
+if any object is missing, unreadable or differs from its metadata.
 
-**已完成**：设计、补充专题规范、文件结构/字段字典/测试 ID 的静态验证与打包。  
-**未执行**：Django Models、迁移、OAuth 实际联调、真实邮件、Docker 运行、浏览器 E2E、负载压测、恢复演练。所有正式测试记录为 `NOT_RUN`。  
-**禁止误解**：定稿版是“可以用于启动开发的架构与实现规范”，不是“系统开发已完成”或“5 年免维护保证”。
+The optional private R2 backend uses
+`MEDIA_STORAGE_BACKEND=apps.media.r2.PrivateR2Storage`, `R2_ENDPOINT_URL`, `R2_BUCKET`,
+`R2_ACCESS_KEY_ID_FILE` and `R2_SECRET_ACCESS_KEY_FILE`. For Compose, apply
+`compose.media.r2.yaml` and place `r2_access_key_id` and `r2_secret_access_key`
+in the configured secrets directory. Use a private bucket. Existing
+files must be copied and verified before switching backends. Real R2 integration is
+pending. Production release is also pending.
 
-## 7. 经核对的上游官方资料
+Google and GitHub web sign-in are optional. Set `GOOGLE_OAUTH_CLIENT_ID` and
+`GOOGLE_OAUTH_CLIENT_SECRET_FILE`, or the corresponding `GITHUB_OAUTH_*` variables.
+For Compose deployments, apply `compose.oauth.google.yaml`, `compose.oauth.github.yaml`,
+or both. Set the corresponding client IDs and place the secret files
+`google_oauth_client_secret` and `github_oauth_client_secret` in the Compose secrets directory
+for the providers you enable.
+Register the matching callback path `/accounts/google/login/callback/` or
+`/accounts/github/login/callback/` on the configured HTTPS site origin.
+Run `python manage.py check_oauth_callbacks https://staging.example google github`
+with the providers enabled in that deployment to check local configuration and print
+the callback URLs to register.
+Provider signup flags default to off. Members with a local password can connect a
+provider from account settings after verifying that password. Disconnecting also
+requires a verified primary email for password login. Real provider callbacks
+still require staging verification.
+Members who registered through a provider can use their verified primary email
+to set their first local password through the password recovery page.
 
-- Django 支持计划：https://www.djangoproject.com/download/
-- Django 年度版本政策：https://www.djangoproject.com/weblog/2026/aug/10/annual-release-cycle/
-- Django 自有用户模型：https://docs.djangoproject.com/en/5.2/topics/auth/customizing/
-- PostgreSQL 版本生命周期：https://www.postgresql.org/support/versioning/
-- django-allauth 社交账号配置：https://docs.allauth.org/en/latest/socialaccount/configuration.html
-- django-allauth 社交账号适配器：https://docs.allauth.org/en/latest/socialaccount/advanced.html
-- HTMX CSRF 与安全：https://htmx.org/attributes/hx-headers/
-- R2 费用：https://developers.cloudflare.com/r2/pricing/
-- Django 上线检查：https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
+For a local-to-R2 migration, stop media writes for the final copy. Keep the local backend
+selected and run `python manage.py copy_media_objects` to verify the source. With the
+destination credentials configured, add `--apply` to copy and verify objects in R2.
+With Compose, mount the R2 credentials while keeping the copy process on local storage.
 
-## M0 长期 Docker 工程（开发/发行共用）
+```sh
+docker compose -f compose.yaml -f compose.prod.yaml -f compose.media.r2.yaml run --rm \
+  -e MEDIA_STORAGE_BACKEND=apps.media.storage.PrivateLocalStorage \
+  web python manage.py copy_media_objects --apply
+```
 
-- [Docker 交付规范与安全门禁](docs/29-DOCKER-DELIVERY-AND-OPERATIONS.md)
-- [后续 M1–M4 实施清单](docs/30-DOCKER-IMPLEMENTATION-BACKLOG.md)
-- 开发环境：`compose.yaml` + `compose.dev.yaml`；生产发行：`compose.yaml` + `compose.prod.yaml`。
-- `Dockerfile` 是长期共用的多阶段构建基础，当前仍缺少 Django 真实工程与 `uv.lock`，**不能宣称已可一键安装**；install/upgrade/backup/restore 脚本在未通过 M4 验证前明确阻断。
-- 规范静态校验与 Docker 静态校验通过，不等于容器运行、OAuth、迁移或灾备通过。
+The command keeps local objects and rejects conflicting destination content. Run
+`verify_media_objects` again after switching the application to R2.
+To move back to local storage, keep the R2 backend selected and use
+`copy_media_objects --to-local` to verify the source. Add `--apply` to copy
+into the private media directory, then verify again after switching the backend.
+For a separate copy of active media, run
+`python manage.py copy_media_objects --backup-directory PATH --apply`.
+Pause media writes when pairing this export with a PostgreSQL backup. Keep the
+media export with the corresponding database archive for restore testing.
+To validate the pair in an isolated container, run
+`python scripts/drill_database_restore.py --archive DUMP --image IMAGE --media-directory PATH`.
+The media directory is mounted read-only for the size and checksum checks.
+
+## Development
+
+To rehearse a logical PostgreSQL restore with synthetic data, build a local application
+image and run `python scripts/drill_database_restore.py --image IMAGE`. The drill
+uses a disposable PostgreSQL container with no published ports or persistent volumes.
+It measures restore and verification time for the synthetic dataset.
+Run `python scripts/drill_pitr.py` to rehearse recovery from a base backup and
+archived WAL in a separate disposable container. The drill checks that a write
+before the named restore point survives and a later write is excluded.
+The application CI workflow runs both drills. Off-site retention and recovery
+using staging backups require separate verification.
+
+For a staging instance where the bundled Nginx terminates TLS, apply
+`compose.tls.yaml` after `compose.yaml` and `compose.prod.yaml`.
+Set `BYTEMOOT_TLS_CERT_FILE` and `BYTEMOOT_TLS_KEY_FILE` to the certificate chain
+and private key files. The overlay publishes only HTTPS on `127.0.0.1:8443`
+by default. Set the staging host in `DJANGO_ALLOWED_HOSTS` and the full HTTPS
+origin, including any non-default port, in `DJANGO_CSRF_TRUSTED_ORIGINS`.
+
+Follow [M1 development instructions](docs/M1-DEVELOPMENT.md) for Docker and host Python
+commands, local secrets, tests and migration boundaries. See
+[M1 verification evidence](docs/M1-VERIFICATION.md) for executed checks and limitations.
+
+## Design references
+
+- [Development entry point](docs/DEVELOPMENT-START-HERE.md)
+- [Architecture](docs/01-TECHNICAL-ARCHITECTURE.md)
+- [Canonical data dictionary](schema/data_dictionary.csv): 24 planned tables / 204 fields;
+  these are not all implemented by M1.
+- [Authentication and invitation contracts](docs/03-AUTHENTICATION-AND-INVITES.md)
+- [Implementation roadmap](docs/11-IMPLEMENTATION-ROADMAP.md)
+- [Full specification](FULL-SPECIFICATION.md)
+- [Design test register](quality/TEST-REGISTER.csv): planned acceptance cases, separate
+  from the current M1 pytest suite.
+- [Security reporting](SECURITY.md)
+
+M1 is a development foundation, not a production release. Deployment, real OAuth,
+backup/restore and full community acceptance require later milestones and evidence.

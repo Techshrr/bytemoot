@@ -1,0 +1,24 @@
+{% extends "web/base.html" %}
+{% block title %}登录 · ByteMoot{% endblock %}
+{% block topbar %}{% endblock %}
+{% block shell_class %} layout-narrow{% endblock %}
+{% block content %}
+  <h1>登录 · ByteMoot</h1>
+  {% if message %}<p class="status-banner is-error" role="status">{{ message }}</p>{% endif %}
+  <form method="post" action="{% url 'login' %}">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="form-actions">
+      <button type="submit">登录</button>
+    </div>
+  </form>
+  <div class="auth-footer-links">
+    <a href="{% url 'recover-account' %}">忘记密码</a>
+    <a href="{% url 'resend-verification' %}">补发确认邮件</a>
+    {% if 'google' in providers %}<a href="{% url 'oauth-start' 'google' %}">使用 Google</a>{% endif %}
+    {% if 'github' in providers %}<a href="{% url 'oauth-start' 'github' %}">使用 GitHub</a>{% endif %}
+    <a href="{% url 'signup' %}">注册</a>
+    <a href="{% url 'home' %}">返回首页</a>
+  </div>
+{% endblock %}
+{% block footer %}{% endblock %}

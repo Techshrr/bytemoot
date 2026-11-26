@@ -8,7 +8,9 @@ python3 - <<'PY'
 from pathlib import Path
 import secrets
 root=Path('deploy/secrets')
-for filename, token in [('db_password',secrets.token_urlsafe(48)),('django_secret_key',secrets.token_urlsafe(64))]:
+for filename in ['db_password', 'django_secret_key', 'redis_password',
+                 'invitation_code_key', 'invitation_email_key']:
+    token = secrets.token_urlsafe(64)
     p=root/filename
     if not p.exists():
         with p.open('x') as f: f.write(token+'\n')

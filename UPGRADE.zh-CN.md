@@ -1,17 +1,77 @@
-# 升级说明
-
-## M1 升级到 M2a（仅开发环境）
-
-保留数据卷与已有密钥。重新运行 `bash scripts/init-local-secrets.sh`，仅补充独立的
-`invitation_code_key` 与 `invitation_email_key`。重新构建 web，使用新镜像执行
-`python manage.py migrate --noinput`，再重建 web 容器。详见 [M2a 说明](docs/M2-CORE.md)。
-本次新增 allauth 邮箱相关表、五张业务表及默认 CLOSED 策略；已有策略不会被种子迁移覆盖。
-应用回滚时保留新增表，不对已有数据执行反向删表。尚未批准生产升级。
+# 升级、备份与灾难恢复说明
 
 官方仓库：https://github.com/Techshrr/bytemoot
 
-M1 为原设计规范增加可执行源码，目前没有已发布应用版本需要升级。请使用新的开发数据库，按 [M1 开发说明](docs/M1-DEVELOPMENT.md) 运行，保留已有凭据文件与数据卷。
+## 不可变 GHCR 镜像发行
 
-Redis 新增独立密码文件 `deploy/secrets/redis_password`。重新运行本地秘密初始化脚本只补充缺失文件，然后重建开发服务即可；不要直接覆盖已有数据库密码。
+预发布与生产部署**必须**使用 `.github/workflows/release-image.yml` 产出的不可变 GHCR
+SHA256 摘要（`ghcr.io/techshrr/bytemoot@sha256:<64位十六进制>`）。`deploy/install.sh`、
+`deploy/upgrade.sh` 与 `deploy/restore.sh` 均强制拒绝可变标签（如 `:latest`、`:main`、`:v1.0.0`）。
 
-生产安装、升级和发布脚本仍处于阻断状态。撤销首次用户迁移会删除用户数据，仅允许在可丢弃测试库中验证。后续升级前应先备份数据。
+部署主机需使用仅授予 `read:packages` 权限的只读凭据登录 `ghcr.io`，禁止在 Git 或 `.env` 中保存令牌。
+
+## 首次安装
+
+```bash
+bash scripts/preflight.sh .env
+BYTEMOOT_RELEASE_READY=true bash deploy/install.sh --approved --env-file .env
+```
+
+`deploy/install.sh` 检测到同名项目的 PostgreSQL 容器已存在时会直接拒绝覆盖；通过后依次执行迁移、
+`manage.py check --deploy`、本地媒体写校验（未启用 R2 时）、启动应用并校验 `/healthz` 与 `/readyz`、
+自动重载 Nginx。
+
+## 标准升级（升级前强制验证备份 + 异常自动回滚）
+
+```bash
+BYTEMOOT_RELEASE_READY=true bash deploy/upgrade.sh \
+  --approved \
+  --image ghcr.io/techshrr/bytemoot@sha256:<目标摘要> \
+  --env-file .env \
+  [--encrypt-passphrase-file /etc/bytemoot/backup-secrets/backup_passphrase]
+```
+
+升级流程：
+1. 执行 `scripts/preflight.sh`，校验不可变摘要与项目名。
+2. 强制调用 `deploy/backup.sh` 创建并校验升级前备份（`pg_dump` + `pg_restore` 解码校验 + `export_media_manifest` + `SHA256SUMS`，可选 AES-256-CBC 加密）。
+3. 拉取不可变镜像、原子更新 `.env`（保持 `0600` 权限）、执行前向迁移（`migrate --noinput`）。
+4. 重建服务容器、执行 `nginx -s reload` 刷新上游解析、轮询 `/healthz` 与 `/readyz`。
+5. **失败自动回滚**：迁移、容器重建或就绪探针失败时，自动恢复旧 `BYTEMOOT_IMAGE`、重建服务、重载 Nginx、校验 `/healthz` + `/readyz` 并记录 `action=auto-rollback`。
+
+## 显式应用回滚
+
+```bash
+BYTEMOOT_RELEASE_READY=true bash deploy/upgrade.sh \
+  --approved \
+  --rollback \
+  --image ghcr.io/techshrr/bytemoot@sha256:<上一版本摘要> \
+  --env-file .env
+```
+
+回滚模式**保留数据库前向结构，不自动执行反向删表迁移**。如需恢复数据库结构或时间点状态，请使用验证过的加密备份或 PITR 快照在空库执行 `deploy/restore.sh`。
+
+## 加密异地备份与空机灾难恢复
+
+1. **生成经过校验的 AES-256-CBC（PBKDF2-600000）加密备份包（含数据库与媒体）**：
+   ```bash
+   bash deploy/backup.sh \
+     --project bytemoot-prod \
+     --output-dir /var/backups/bytemoot \
+     --env-file .env \
+     --include-media \
+     --encrypt-passphrase-file /etc/bytemoot/backup-secrets/backup_passphrase
+   ```
+2. **上传至跨账号隔离的异地 S3/R2 备份桶**（`deploy/offsite-backup.py upload`，自动核验远端字节数与 SHA-256 元数据）。
+3. **在全新空机下载校验并恢复**（`deploy/offsite-backup.py download` 遇校验和不符会拒绝并清理临时文件；`deploy/restore.sh` 遇非空 `accounts_user` 表会拒绝覆盖）：
+   ```bash
+   BYTEMOOT_RELEASE_READY=true bash deploy/restore.sh \
+     --approved \
+     --confirm-empty-db \
+     --backup /tmp/restore/<bundle>.tar.gz.enc \
+     --decrypt-passphrase-file /etc/bytemoot/backup-secrets/backup_passphrase \
+     --env-file /opt/bytemoot/.env
+   ```
+
+## 早期开发迁移说明（M1 -> M2a）
+
+开发环境中保留既有数据卷与密钥文件，重新运行 `bash scripts/init-local-secrets.sh` 仅补充缺失的 `redis_password`、`invitation_code_key` 与 `invitation_email_key`，再执行 `migrate --noinput`。撤销 `accounts.0001_initial` 会清空用户数据，仅允许在可丢弃测试库中进行。

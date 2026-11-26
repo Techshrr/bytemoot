@@ -4,11 +4,15 @@
 
 [中文说明与设计索引](README.zh-CN.md)
 
-ByteMoot is a technical discussion community under development. The repository contains
-its v1.0.1 design baseline, Django foundation (M1), registration & OAuth/invitation core (M2),
-community/moderation/search/media modules (M3), local operational/recovery tooling (M4),
-and V2EX-first SSR UI with progressive enhancement (P5). Staging OAuth/SMTP/R2 integration
-and production release remain pending explicit owner approval.
+ByteMoot is a technical discussion community built on Python 3.13, Django 5.2 LTS,
+PostgreSQL 18, and Redis 7.4. The repository contains its v1.0.1 design baseline, full
+M1–M4 + P5 implementation (custom `User`, unified `RegistrationService` invitation gate,
+Google OIDC / GitHub OAuth, community/moderation/search/media modules, V2EX-first SSR UI
+with progressive HTMX enhancement, guarded GHCR SHA256 release workflow, and non-destructive
+install/upgrade/auto-rollback/encrypted-backup/cross-host-restore scripts). All 76/76
+acceptance test cases in [TEST-REGISTER.csv](quality/TEST-REGISTER.csv) are verified `PASS`
+(see [VERIFICATION-REPORT.md](docs/VERIFICATION-REPORT.md)); **P6 production deployment
+remains explicitly gated on repository owner approval**.
 
 ## Implemented
 

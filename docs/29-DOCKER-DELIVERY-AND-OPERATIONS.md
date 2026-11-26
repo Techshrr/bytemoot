@@ -1,6 +1,6 @@
-# 29 · Docker 工程与长期发行规范（M0）
+# 29 · Docker 工程与长期发行规范（M0–M4 已实施，P6 待所有者授权）
 
-**状态：已制定并提交文件骨架；尚无真实 Django 应用、迁移、OAuth 联调、Docker build/up、GHCR 镜像或真实安装/备份/恢复证明。** 本文是 v1.0.1 FINAL 的后续实施补充，**不修改**原始 28 篇规范或 24 表/204 字段的设计基线。
+**2026-11-27 状态更新：** M1–M4 与 P5 全部工程、GHCR 不可变 SHA256 镜像发行工作流（`v1.0.0-rc.1`）、非破坏性安装/升级/自动回滚/加密备份/异地跨机恢复工具链及 Stage C/D/E 实机验收均已完成并记录于 [VERIFICATION-REPORT.md](VERIFICATION-REPORT.md) 与 [TEST-REGISTER.csv](../quality/TEST-REGISTER.csv)（**76/76 PASS**）。**正式生产部署（P6）仍处于人工门禁保护下，须在轮换测试凭证并获得所有者明确授权后方可执行。** 本文保留原始 v1.0.1 FINAL 架构基线，不修改原始 28 篇规范或 24 表/204 字段设计字典。
 
 ## 基线
 
@@ -33,23 +33,16 @@ docker compose -f compose.yaml -f compose.dev.yaml down
 
 这些命令目前**并不能启动完整 Django 服务**，因为 M1 工程与锁文件尚未实现。开发密码本地生成且不提交。若 Django 移动到生产环境，必须使用外部托管密钥/Secrets 并记录权限控制。
 
-### 安装、升级及恢复保护
+### 安装、升级、备份与异地恢复工具链（Stage D / Stage C 已实机验收）
 
-- `deploy/install.sh`：当前仅有显式批准与 digest 检查，**不实际安装**。
-- `deploy/upgrade.sh`：当前拒绝升级，待落实可逆迁移、备份与健康检查。
-- `deploy/backup.sh --staging bytemoot-staging OUTPUT.dump`：导出指定预发布项目的
-  PostgreSQL 自定义格式备份。脚本验证归档目录，不覆盖已有文件。目标目录需要
-  支持硬链接。异地备份和生产备份仍须完成单独验收。
-- `deploy/restore-drill.sh logical IMAGE`：对本地 ByteMoot 镜像执行隔离逻辑备份恢复。
-  可运行 `python scripts/drill_database_restore.py --image IMAGE --rollback-image OLD_IMAGE`，
-  验证旧镜像能否在保留新迁移的合成恢复库中读取主题和发布回复，并由新版核对
-  楼层、版本、计数和 Outbox 事件。
-- `deploy/restore-drill.sh archive OUTPUT.dump [IMAGE [MEDIA_DIRECTORY]]` 将已有归档恢复到临时容器。
-  同时提供镜像与配套媒体目录时，对照恢复库校验媒体大小和 SHA-256。
-  指定 ByteMoot 镜像时，还会运行 `migrate --check`，检查该镜像是否有待应用的迁移。
-  恢复成功后仍需核对业务数据。
-- `deploy/restore-drill.sh pitr`：对合成数据执行基础备份验证及 WAL 恢复。两项演练均使用临时 PostgreSQL 容器。
-- 新增 GitHub Actions 仅检查 Docker Compose 静态结构与 Shell 语法；`release-image.yml` 必须人工解锁且仍故意失败，防止在功能不完整时向 GHCR 发布伪安装镜像。
+- `.github/workflows/release-image.yml`：受 `BYTEMOOT_RELEASE_ENABLED=true` 与 `production-release` 环境保护的手动发版工作流；校验 `vX.Y.Z` / `vX.Y.Z-rc.N` 标签、运行 `gitleaks` / `pip-audit` / 生产镜像运行时与本地媒体写入校验 / Trivy 全量+门禁扫描 / SPDX SBOM，推送至 GHCR 并留存 90 天不可变 `@sha256` `release-manifest.json` 与 `SHA256SUMS`。
+- `scripts/preflight.sh`：校验 Docker/Compose、`.env`、`BYTEMOOT_SECRETS_DIR` 中 5 项必需密钥及已启用 overlay（TLS/Google/GitHub/SMTP/R2）对应密钥与证书文件。
+- `deploy/install.sh`：强制 `--approved`、`BYTEMOOT_RELEASE_READY=true` 与不可变 GHCR `@sha256` 摘要；拒绝覆盖已存在 PostgreSQL 容器的项目；执行 `migrate`、`check --deploy`、`check_local_media_write`（本地模式）、启动服务、校验 `/healthz` + `/readyz` 并重载 Nginx。
+- `deploy/upgrade.sh`：强制 `--approved`、`BYTEMOOT_RELEASE_READY=true` 与不可变 GHCR `@sha256` 摘要；升级前自动执行 `deploy/backup.sh` 校验备份；切换后自动 `nginx -s reload` 与就绪检查；迁移/启动/探针失败时自动回滚并记录 `action=auto-rollback`；支持显式 `--rollback`（保留数据库前向结构）。
+- `deploy/backup.sh`：保留旧 `--staging bytemoot-staging OUTPUT.dump` 模式，并支持 `--project ... --output-dir DIR [--include-media] [--encrypt-passphrase-file FILE]`，执行 `pg_dump`、`pg_restore` 解码校验、`export_media_manifest`、`copy_media_objects`、`SHA256SUMS` 以及 OpenSSL `AES-256-CBC` PBKDF2-600000 加密与解密流校验。
+- `deploy/offsite-backup.py`：零新增依赖（复用锁定的 `boto3`），实现跨账号 S3/R2 加密备份上传/下载及 SHA-256 一致性校验（篡改自动拒绝并清理临时文件）。
+- `deploy/restore.sh`：强制 `--approved`、`--confirm-empty-db`、`BYTEMOOT_RELEASE_READY=true` 与不可变摘要；双重校验外层 `.sha256` 与内层 `SHA256SUMS`、解密、拒绝覆盖非空 `accounts_user` 数据库、执行 `pg_restore`、`migrate --check`、流式恢复本地媒体并保持非 root 属主、`verify_media_objects`、启动服务、重载 Nginx 并输出实测 `RTO`。
+- `deploy/restore-drill.sh`：保留 `logical`、`archive` 与 `pitr` 隔离演练入口，供 CI 与日常本地演练持续运行。
 
 ### 生产上线前的不可豁免要求
 

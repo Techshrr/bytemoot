@@ -16,7 +16,7 @@ Usage:
 
   Authenticate and decrypt a BMENC1 WAL segment for PostgreSQL restore_command:
     deploy/wal-archive.sh restore --input PATH.enc --output PATH \
-      --project PROJECT --passphrase-file FILE [--env-file .env]
+      --project PROJECT --passphrase-file FILE [--wal-name NAME] [--env-file .env]
 EOF
   exit 2
 }
@@ -68,7 +68,8 @@ if [[ "$CMD" == "archive" ]]; then
     --output "$dest" \
     --passphrase-file "$PASSPHRASE_FILE" \
     --project "$PROJECT" \
-    --backup-kind wal >/dev/null
+    --backup-kind wal \
+    --wal-name "$WAL_NAME" >/dev/null
   (cd "$OUTPUT_DIR" && sha256sum "$(basename "$dest")" > "$(basename "$dest").sha256")
   t1_ms="$(date +%s%3N)"
   echo "LOCAL_WAL_AEAD_ARCHIVE_MS=$((t1_ms - t0_ms)) file=${dest}"
@@ -87,10 +88,12 @@ if [[ "$CMD" == "archive" ]]; then
 elif [[ "$CMD" == "restore" ]]; then
   INPUT_FILE=""
   OUTPUT_FILE=""
+  WAL_NAME=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --input) INPUT_FILE="${2:?}"; shift 2 ;;
       --output) OUTPUT_FILE="${2:?}"; shift 2 ;;
+      --wal-name) WAL_NAME="${2:?}"; shift 2 ;;
       --project) PROJECT="${2:?}"; shift 2 ;;
       --passphrase-file) PASSPHRASE_FILE="${2:?}"; shift 2 ;;
       --env-file) ENV_FILE="${2:?}"; shift 2 ;;
@@ -99,12 +102,18 @@ elif [[ "$CMD" == "restore" ]]; then
   done
   [[ -f "$INPUT_FILE" && -n "$OUTPUT_FILE" && -n "$PROJECT" && -s "$PASSPHRASE_FILE" ]] || usage
   bytemoot_validate_project "$PROJECT"
+  if [[ -z "$WAL_NAME" ]]; then
+    base_name="$(basename "$INPUT_FILE")"
+    WAL_NAME="${base_name%.enc}"
+  fi
   bytemoot_run_backup_crypto "$ENV_FILE" decrypt \
     --input "$INPUT_FILE" \
     --output "$OUTPUT_FILE" \
     --passphrase-file "$PASSPHRASE_FILE" \
     --expect-project "$PROJECT" \
-    --expect-kind wal >/dev/null
+    --expect-kind wal \
+    --expect-wal-name "$WAL_NAME" \
+    --historical-restore >/dev/null
 else
   usage
 fi

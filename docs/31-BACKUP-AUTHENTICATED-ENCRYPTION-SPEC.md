@@ -33,20 +33,23 @@
 | 7 | 1 | uint8 | `kdf_id` | 必须为 `0x01`（PBKDF2-HMAC-SHA256） |
 | 8 | 4 | uint32 | `iterations` | 默认 `600,000`；解密强制限制 `[600_000, 5_000_000]`（防降级与 CPU DoS） |
 | 12 | 16 | bytes | `salt` | 每次加密由 `os.urandom(16)` 生成；禁止全零 |
-| 28 | 12 | bytes | `base_nonce` | 每次加密由 `os.urandom(12)` 生成 |
+| 28 | 12 | bytes | `base_nonce` | 每次加密由 `os.urandom(12)` 生成；禁止全零 |
 | 40 | 4 | uint32 | `chunk_size` | 默认 `1,048,576`（1 MiB）；解密强制限制 `[4_096, 16_777_216]`（防内存 DoS） |
-| 44 | 2 | uint16 | `meta_len` | `0 <= meta_len <= 4096` |
-| 46 | `meta_len` | UTF-8 JSON | `meta_bytes` | 规范 JSON 对象：`backup_id`（UUIDv4）、`backup_kind`（`full`/`pitr`/`wal`）、`created_at_utc`（ISO-8601 UTC）、`project`、可选 `image` |
+| 44 | 2 | uint16 | `meta_len` | `1 <= meta_len <= 4096`（禁止空元数据） |
+| 46 | `meta_len` | UTF-8 JSON | `meta_bytes` | 规范 JSON 对象：必填 `backup_id`（UUIDv4）、`backup_kind`（`full`/`pitr`/`wal`）、`created_at_utc`（ISO-8601 UTC，禁止异常未来时间）、`project`；WAL 归档必填 `wal_name`；可选 `image` |
 
 完整 `header_bytes = fixed_header || meta_bytes` 作为每块 GCM AAD 的前缀受到密码学认证。
 
 ### 2.2 密钥派生、Nonce 与分块帧结构
 
 - **密钥派生**：`key = PBKDF2-HMAC-SHA256(passphrase, salt, iterations, dklen=32)`。口令仅允许通过文件（`--passphrase-file`）读取，剥离末尾 `\r\n` 后长度不得少于 16 字节，严禁通过命令行参数传入。
-- **分块计数上限**：`0 <= chunk_index < 2^32 - 1`（按 1 MiB/块最大支持约 4 PiB，从数学上杜绝整数溢出与 Nonce 回绕）。
+- **分块计数与单密钥数据量上限**：
+  - 计数器上限：`0 <= chunk_index < 2^32 - 1`，从算术层面杜绝 32 位溢出与 Nonce 回绕；
+  - **单密钥明文硬上限（64 GiB）**：尽管 32 位分块计数器在 1 MiB 块下可编址更大体积，但参考 NIST SP 800-38D 对单把 AES-GCM 密钥下总块加密调用次数与 GHASH 多消息认证安全裕量的保守工程约束，每份独立 Salt 派生密钥的单文件明文硬上限限定为 **64 GiB（约 $2^{32}$ 个 128-bit AES blocks）**；该值系保守工程安全裕量而非普适理论阈值。若未来单体备份超过 64 GiB，必须拆分为多份归档以各自使用全新随机 Salt 派生独立密钥。
 - **唯一 Nonce**：`nonce_i = base_nonce XOR (0x00000000 || uint64_be(chunk_index))`。同一密钥下每块 Nonce 严格唯一；不同备份拥有独立随机 `salt` 与 `base_nonce`。
 - **分块 AAD**：`AAD_i = header_bytes || uint64_be(chunk_index) || uint8(flag)`，其中 `flag ∈ {0x00 (CONTINUATION), 0x01 (FINAL)}`。
 - **分块线格式**：`uint8(flag) || uint32_be(ct_len) || ciphertext_with_16B_tag`，其中强制 `16 <= ct_len <= chunk_size + 16`，完整保留 **128-bit GCM 认证标签**，不允许截短。
+- **向后兼容声明（RC.3 → RC.4）**：`BMENC1` v1 二进制线格式与既有 RC.3 加密归档完全兼容（RC.3 全量/PITR 归档已完整包含必填 4 字段），可在不降级的前提下直接通过 RC.4 `backup-crypto.py` / `restore.sh` 认证恢复；针对超过常规新鲜度窗口的历史合法归档，须显式传入 `--historical-restore`（豁免年龄上限但仍强制全块 AEAD、非未来时间与项目/类型身份认证）。
 
 ### 2.3 空文件、整块边界、结束块与 EOF 规则
 

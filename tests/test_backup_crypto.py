@@ -250,6 +250,220 @@ def test_bmenc1_rejects_malformed_header_parameters_and_dos_bounds(tmp_path):
     with pytest.raises(CRYPTO.BackupCryptoError):
         CRYPTO.verify_file(p, passphrase_file=pf)
 
+    # Zero meta_len, zero base_nonce, truncated header/meta, invalid UTF-8, non-dict JSON.
+    extra_malformed = [
+        ("zero_meta_len", pack(magic, ver, kdf, iters, salt, nonce, csize, 0)),
+        ("zero_base_nonce", pack(magic, ver, kdf, iters, salt, b"\x00" * 12, csize, mlen) + meta),
+        ("truncated_fixed_header", hdr[:20]),
+        ("truncated_meta", hdr[:-3]),
+        (
+            "invalid_utf8_meta",
+            pack(magic, ver, kdf, iters, salt, nonce, csize, 4) + b"\xff\xfe\xfd\xfc",
+        ),
+        (
+            "non_object_json_meta",
+            pack(magic, ver, kdf, iters, salt, nonce, csize, 2) + b"[]",
+        ),
+    ]
+    for name, raw_bad in extra_malformed:
+        p = tmp_path / f"{name}.enc"
+        p.write_bytes(raw_bad)
+        with pytest.raises(CRYPTO.BackupCryptoError):
+            CRYPTO.verify_file(p, passphrase_file=pf)
+
+
+def test_bmenc1_rejects_empty_continuation_chunk_and_plaintext_ceiling(tmp_path):
+    pf = _passphrase_file(tmp_path)
+    # Build a cryptographically valid BMENC1 stream whose chunk 0 is FLAG_CONTINUATION with b"".
+    salt = os.urandom(CRYPTO.SALT_LEN)
+    base_nonce = os.urandom(CRYPTO.NONCE_LEN)
+    meta_bytes = (
+        b'{"backup_id":"b-empty-cont","backup_kind":"full",'
+        b'"created_at_utc":"2026-10-16T00:00:00Z","project":"bytemoot-staging"}'
+    )
+    fixed = CRYPTO.FIXED_HEADER_STRUCT.pack(
+        CRYPTO.MAGIC,
+        CRYPTO.VERSION,
+        CRYPTO.KDF_PBKDF2_SHA256,
+        CRYPTO.DEFAULT_ITERATIONS,
+        salt,
+        base_nonce,
+        4096,
+        len(meta_bytes),
+    )
+    header = fixed + meta_bytes
+    key = CRYPTO._derive_key(CRYPTO._read_passphrase_file(pf), salt, CRYPTO.DEFAULT_ITERATIONS)
+    aead = CRYPTO.AESGCM(key)
+    ct0 = aead.encrypt(
+        CRYPTO._chunk_nonce(base_nonce, 0),
+        b"",
+        CRYPTO._chunk_aad(header, 0, CRYPTO.FLAG_CONTINUATION),
+    )
+    ct1 = aead.encrypt(
+        CRYPTO._chunk_nonce(base_nonce, 1),
+        b"end",
+        CRYPTO._chunk_aad(header, 1, CRYPTO.FLAG_FINAL),
+    )
+    bad_stream = _reassemble(
+        header,
+        [(CRYPTO.FLAG_CONTINUATION, len(ct0), ct0), (CRYPTO.FLAG_FINAL, len(ct1), ct1)],
+    )
+    p = tmp_path / "empty_cont.enc"
+    p.write_bytes(bad_stream)
+    with pytest.raises(CRYPTO.BackupCryptoError, match="Empty non-final chunk"):
+        CRYPTO.verify_file(p, passphrase_file=pf)
+
+    # Conservative per-key AES-GCM plaintext ceiling enforced on both encrypt and decrypt.
+    src = tmp_path / "over_limit.bin"
+    src.write_bytes(b"A" * 5000)
+    enc = tmp_path / "over_limit.enc"
+    with pytest.raises(CRYPTO.BackupCryptoError, match="per-key AES-GCM safety limit"):
+        CRYPTO.encrypt_file(
+            src,
+            enc,
+            passphrase_file=pf,
+            project="bytemoot-staging",
+            chunk_size=4096,
+            max_plaintext_bytes=4096,
+        )
+    CRYPTO.encrypt_file(src, enc, passphrase_file=pf, project="bytemoot-staging", chunk_size=4096)
+    with pytest.raises(CRYPTO.BackupCryptoError, match="per-key plaintext limit"):
+        CRYPTO.verify_file(enc, passphrase_file=pf, max_plaintext_bytes=4096)
+
+
+def test_bmenc1_wal_binding_future_timestamp_historical_restore_and_cli_exit_codes(tmp_path):
+    pf = _passphrase_file(tmp_path)
+    src = tmp_path / "000000010000000000000005"
+    src.write_bytes(b"WAL-SEGMENT-PAYLOAD")
+    enc = tmp_path / "wal.enc"
+
+    # backup_kind='wal' requires wal_name.
+    with pytest.raises(CRYPTO.BackupCryptoError, match="wal_name is required"):
+        CRYPTO.encrypt_file(
+            src, enc, passphrase_file=pf, project="bytemoot-prod", backup_kind="wal"
+        )
+
+    CRYPTO.encrypt_file(
+        src,
+        enc,
+        passphrase_file=pf,
+        project="bytemoot-prod",
+        backup_kind="wal",
+        wal_name="000000010000000000000005",
+    )
+    with pytest.raises(CRYPTO.AuthenticationError, match="WAL segment name mismatch"):
+        CRYPTO.verify_file(
+            enc,
+            passphrase_file=pf,
+            expect_project="bytemoot-prod",
+            expect_kind="wal",
+            expect_wal_name="000000010000000000000006",
+        )
+    ok = CRYPTO.verify_file(
+        enc,
+        passphrase_file=pf,
+        expect_project="bytemoot-prod",
+        expect_kind="wal",
+        expect_wal_name="000000010000000000000005",
+    )
+    assert ok["metadata"]["wal_name"] == "000000010000000000000005"
+
+    # Future timestamps (> +5 min) MUST be rejected even without max_age_hours or with historical.
+    future_ts = (datetime.now(UTC) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    future_enc = tmp_path / "future.enc"
+    CRYPTO.encrypt_file(
+        src,
+        future_enc,
+        passphrase_file=pf,
+        project="bytemoot-prod",
+        created_at_utc=future_ts,
+    )
+    with pytest.raises(CRYPTO.AuthenticationError, match="suspiciously in the future"):
+        CRYPTO.verify_file(future_enc, passphrase_file=pf)
+    with pytest.raises(CRYPTO.AuthenticationError, match="suspiciously in the future"):
+        CRYPTO.verify_file(future_enc, passphrase_file=pf, historical_restore=True)
+
+    # Historical restore allows expired legitimate archive while still enforcing project & AEAD.
+    old_ts = (datetime.now(UTC) - timedelta(days=45)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    old_enc = tmp_path / "old.enc"
+    CRYPTO.encrypt_file(
+        src,
+        old_enc,
+        passphrase_file=pf,
+        project="bytemoot-prod",
+        created_at_utc=old_ts,
+    )
+    with pytest.raises(CRYPTO.AuthenticationError, match="exceeds max age"):
+        CRYPTO.verify_file(
+            old_enc, passphrase_file=pf, expect_project="bytemoot-prod", max_age_hours=24
+        )
+    verified = CRYPTO.verify_file(
+        old_enc,
+        passphrase_file=pf,
+        expect_project="bytemoot-prod",
+        max_age_hours=24,
+        historical_restore=True,
+    )
+    assert verified["metadata"]["project"] == "bytemoot-prod"
+    with pytest.raises(CRYPTO.AuthenticationError, match="project mismatch"):
+        CRYPTO.verify_file(
+            old_enc,
+            passphrase_file=pf,
+            expect_project="bytemoot-staging",
+            historical_restore=True,
+        )
+
+    # CLI exit codes: 0 on success, 2 on failure.
+    cli_enc = tmp_path / "cli.enc"
+    cli_dec = tmp_path / "cli.dec"
+    assert (
+        CRYPTO.main(
+            [
+                "encrypt",
+                "--input",
+                str(src),
+                "--output",
+                str(cli_enc),
+                "--passphrase-file",
+                str(pf),
+                "--project",
+                "bytemoot-prod",
+            ]
+        )
+        == 0
+    )
+    assert (
+        CRYPTO.main(
+            [
+                "verify",
+                "--input",
+                str(cli_enc),
+                "--passphrase-file",
+                str(pf),
+                "--expect-project",
+                "bytemoot-prod",
+            ]
+        )
+        == 0
+    )
+    assert (
+        CRYPTO.main(
+            [
+                "decrypt",
+                "--input",
+                str(cli_enc),
+                "--output",
+                str(cli_dec),
+                "--passphrase-file",
+                str(pf),
+                "--expect-project",
+                "wrong-project",
+            ]
+        )
+        == 2
+    )
+    assert not cli_dec.exists()
+
 
 def test_bmenc1_rejects_legacy_cbc_without_automatic_downgrade(tmp_path):
     pf = _passphrase_file(tmp_path)
@@ -429,6 +643,41 @@ def test_safe_extract_tar_rejects_traversal_symlinks_hardlinks_before_extracting
     files = CRYPTO.safe_extract_tar(_make_tar("ok.tar.gz", build_clean), dest_ok)
     assert files == ["database.dump"]
     assert (dest_ok / "database.dump").read_bytes() == b"PGDMP"
+
+    # 5. Special file (FIFO), NUL byte, Windows drive prefix, max_members & max_total_bytes.
+    def build_fifo(tf: tarfile.TarFile):
+        fifo = tarfile.TarInfo("pipe")
+        fifo.type = tarfile.FIFOTYPE
+        tf.addfile(fifo)
+
+    with pytest.raises(CRYPTO.BackupCryptoError, match="special file"):
+        CRYPTO.safe_extract_tar(_make_tar("fifo.tar.gz", build_fifo), tmp_path / "out_fifo")
+
+    with pytest.raises(CRYPTO.BackupCryptoError, match="NUL byte"):
+        CRYPTO._validate_tar_member_name("good\x00evil.txt")
+
+    def build_drive(tf: tarfile.TarFile):
+        bad = tarfile.TarInfo("C:/escape.txt")
+        bad.size = 2
+        tf.addfile(bad, io.BytesIO(b"no"))
+
+    with pytest.raises(CRYPTO.BackupCryptoError, match="absolute/drive path"):
+        CRYPTO.safe_extract_tar(_make_tar("drive.tar.gz", build_drive), tmp_path / "out_drive")
+
+    def build_two_files(tf: tarfile.TarFile):
+        for name in ("a.txt", "b.txt"):
+            info = tarfile.TarInfo(name)
+            info.size = 10
+            tf.addfile(info, io.BytesIO(b"0123456789"))
+
+    two_tar = _make_tar("two.tar.gz", build_two_files)
+    with pytest.raises(CRYPTO.BackupCryptoError, match="member count"):
+        CRYPTO.safe_extract_tar(two_tar, tmp_path / "out_max_m", max_members=1)
+    assert not (tmp_path / "out_max_m" / "a.txt").exists()
+
+    with pytest.raises(CRYPTO.BackupCryptoError, match="expanded size exceeds limit"):
+        CRYPTO.safe_extract_tar(two_tar, tmp_path / "out_max_b", max_total_bytes=15)
+    assert not (tmp_path / "out_max_b" / "a.txt").exists()
 
 
 def test_bmenc1_streaming_memory_ceiling_and_throughput(tmp_path):

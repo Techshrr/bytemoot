@@ -200,10 +200,10 @@ def test_f03_password_reset_checks_token_before_row_lock_and_rate_limits():
             {"token": "bad", "password": "new-password-123!"},
         )
         assert r1.status_code == 429 and "Retry-After" in r1
-        r2 = c.get(reverse("verify-email"), {"token": "bad"})
+        r2 = c.post(reverse("verify-email"), {"token": "bad"})
         assert r2.status_code == 429 and "Retry-After" in r2
     with patch("apps.web.views._auth_budget", side_effect=RedisError("down")):
-        assert c.get(reverse("verify-email"), {"token": "bad"}).status_code == 503
+        assert c.post(reverse("verify-email"), {"token": "bad"}).status_code == 503
 
 
 def test_f04_real_redis_rate_limit_ipv6_64_bucketing_and_multi_dimension(rf):

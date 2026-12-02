@@ -49,7 +49,7 @@ def test_topic_publish_read_and_visibility(client):
     with patch("apps.web.views._auth_budget", return_value=True):
         response = client.post(url, data)
     topic = Topic.objects.get()
-    assert response.url == f"/topics/{topic.pk}/"
+    assert response.url == f"/t/{topic.pk}"
     assert b"&lt;strong&gt;" in client.get(response.url).content
     node.status = Node.Status.READ_ONLY
     node.save()
@@ -121,8 +121,8 @@ def test_topic_edit_preserves_revision_and_rejects_stale_submission(client):
     author = User.objects.create_superuser("author", "author@example.com", "test-password!")
     other = User.objects.create_superuser("other", "other@example.com", "test-password!")
     topic = Topic.objects.create(node=node, author=author, title="Old title", body_md="Old body")
-    detail = f"/topics/{topic.pk}/"
-    url = detail + "edit/"
+    detail = f"/t/{topic.pk}"
+    url = f"/topics/{topic.pk}/edit/"
     assert b"<p>Old body</p>" in client.get(detail).content
     data = {"version": 1, "title": "New title", "body_md": "New body", "reason": "Correction"}
     client.force_login(other)

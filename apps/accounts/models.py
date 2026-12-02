@@ -179,3 +179,4 @@ class Profile(models.Model):
 
     class Meta:
         db_table = "accounts_profile"
+        indexes = [models.Index(fields=["display_name"], name="idx_profile_display")]

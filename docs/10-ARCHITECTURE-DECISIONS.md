@@ -43,10 +43,13 @@
 | ADR-019 | Django 5.2 LTS + PostgreSQL 18 属于随维护周期滚动升级的长期架构 | Accepted | 生命周期与高危漏洞 |
 | ADR-020 | WSGI/Gunicorn 继续作为 v1 默认，ASGI 条件引入 | Accepted for prototype | WebSocket/长连接与实测收益 |
 | ADR-021 | 架构重大变更必须有 ADR、备份/迁移/回滚、所有者审批 | Accepted | 不可豁免 |
+| ADR-022 | 新增 `nodes_node_slug_alias` 保存历史节点 slug 并做权限安全 301 重定向 | Accepted | 节点 URL 规则变更或清理历史别名策略 |
+| ADR-023 | 新增 `accounts_user.session_revision` UUID 列支持主动会话吊销（封禁/解绑/全设备登出） | Accepted | 会话架构迁移至服务端集中存储时 |
+| ADR-024 | 新增 `idx_topics_public_feed` 部分索引加速首页公开话题流（`status='PUBLISHED'`） | Accepted | 首页排序逻辑变更或 PostgreSQL 索引维护成本过高 |
 
 细节见 [18](18-SSR-HTMX-AND-DESIGN-SYSTEM.md)–[28](28-FINAL-REVIEW-AND-GAP-REGISTER.md)。
 
-## 节点历史 slug
+## ADR-022：节点历史 slug（`nodes_node_slug_alias`）
 
 为落实 08 文档的旧节点链接跳转要求，新增由 nodes 模块管理的
 `nodes_node_slug_alias`。历史 slug 以主键保留，关联稳定的节点 ID。旧链接在每次
@@ -61,10 +64,17 @@
 新应用。应用回滚时保留该表及其数据，并暂停旧版的节点配置操作。反向迁移会
 丢失旧链接记录，应先备份并审阅。
 
-## 账号停用与会话版本
+## ADR-023：账号停用与会话版本（`accounts_user.session_revision`）
 
-账号停用与恢复在事务内修改状态并写入审计。新增可空 UUID 字段
+账号停用、恢复、第三方身份解绑与用户主动全设备登出均在事务内修改 `session_revision` 并写入审计。新增可空 UUID 字段
 `accounts_user.session_revision`，用于让旧会话校验值失效。迁移无默认值及回填，
 现有账号在状态变更前继续使用原会话校验。
 回退到忽略该字段的版本前，应按运维审批使旧会话失效，否则已恢复账号的旧会话
 可能重新生效。
+
+## ADR-024：公开主题流部分索引（`idx_topics_public_feed`）
+
+为保证 10 万级主题规模下首页与公开列表查询维持稳定低延迟，在 `discussions_topic` 上通过
+`AddIndexConcurrently`（`apps/discussions/migrations/0004_public_feed_index.py`）新增条件部分索引
+`idx_topics_public_feed(-is_pinned, -last_activity_at, -id) WHERE status = 'PUBLISHED'`。
+该迁移无锁表阻塞，反向迁移直接删除索引不影响业务数据。

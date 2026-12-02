@@ -63,7 +63,7 @@ def test_reply_image_requires_owner_and_stops_serving_when_hidden(client, settin
     assert response["Content-Type"] == "image/png"
     original = b"".join(response.streaming_content)
     assert original.startswith(b"\x89PNG")
-    assert image_url.encode() in client.get(f"/topics/{topic.pk}/").content
+    assert image_url.encode() in client.get(f"/t/{topic.pk}").content
     source = PrivateLocalStorage()
     settings.PRIVATE_MEDIA_ROOT = tmp_path / "destination"
     destination = PrivateLocalStorage()

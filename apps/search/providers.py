@@ -20,7 +20,7 @@ class PostgreSQLSearchProvider:
 
     def search(self, topics, query):
         words = query.split()
-        terms = dict.fromkeys(words)
+        terms = list(dict.fromkeys(words))[:8]
         phrase = " ".join(words)
         for term in terms:
             topics = topics.filter(self.term_filter(term))

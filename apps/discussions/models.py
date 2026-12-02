@@ -64,6 +64,7 @@ class Reply(models.Model):
 
     class Meta:
         db_table = "discussions_reply"
+        indexes = [models.Index(fields=["author", "-created_at"], name="idx_reply_author")]
         constraints = [
             models.UniqueConstraint(fields=["topic", "floor_no"], name="reply_unique_floor"),
             models.CheckConstraint(condition=models.Q(floor_no__gte=1), name="reply_floor_valid"),

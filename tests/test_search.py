@@ -144,3 +144,31 @@ def test_search_pages_are_stable_for_tied_rank_and_activity(client):
     assert b'href="?q=C%2B%2B&amp;page=1"' in second.content
     assert list(first.context["page"]) == topics[:0:-1]
     assert list(second.context["page"]) == topics[:1]
+
+
+@pytest.mark.django_db
+def test_search_renders_reply_count_without_n_plus_one_queries(
+    client, django_assert_max_num_queries,
+):
+    group = Group.objects.create(slug="tech", name="Tech")
+    node = Node.objects.create(group=group, slug="python", name="Python")
+    author = User.objects.create_superuser("member", "member@example.test", "test-password!")
+    Topic.objects.bulk_create([
+        Topic(node=node, author=author, title=f"Python topic {i}", body_md="Notes", reply_count=i)
+        for i in range(25)
+    ])
+    with (
+        patch("apps.web.views._request_budget", return_value=True),
+        django_assert_max_num_queries(4),
+    ):
+        response = client.get("/search/", {"q": "Python"})
+    assert response.status_code == 200
+    assert b"Python topic 24" in response.content
+
+
+def test_search_rejects_excessive_term_count(client):
+    too_many = " ".join(f"w{i}" for i in range(9))
+    with patch("apps.web.views._request_budget") as budget:
+        response = client.get("/search/", {"q": too_many})
+    assert response.status_code == 400
+    budget.assert_not_called()

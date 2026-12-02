@@ -73,7 +73,7 @@
         <div class="reply-header">
           <span>
             <span class="pill-muted">{{ reply.floor_no }} 楼</span>
-            {% if reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' reply.author.username %}">{{ reply.author.username }}</a>{% endif %}
+            {% if reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' reply.author_id %}">{{ reply.author.username }}</a>{% endif %}
             · {{ reply.created_at|date:"Y-m-d H:i" }}
             {% if reply.edited_at %} · 已编辑{% endif %}
           </span>

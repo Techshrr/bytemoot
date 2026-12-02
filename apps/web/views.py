@@ -75,7 +75,13 @@ from apps.moderation.services import (
 from apps.nodes.models import Group, Node
 from apps.nodes.selectors import public_alias_target, public_groups, public_nodes
 from apps.notifications.inbox import visible_notifications
-from apps.search.services import MAX_QUERY_LENGTH, normalize_query, search_topics
+from apps.search.services import (
+    MAX_QUERY_LENGTH,
+    MAX_QUERY_TERMS,
+    normalize_query,
+    query_terms,
+    search_topics,
+)
 from apps.siteconfig.indexing import indexing_enabled
 from apps.siteconfig.models import RegistrationPolicy, SiteSettings
 from apps.siteconfig.services import PolicyConflict, update_registration_policy
@@ -297,7 +303,7 @@ def upload_avatar(request):
         replace_avatar(user_id=request.user.pk, upload=upload)
     except ValidationError as exc:
         return JsonResponse({"error": exc.messages[0]}, status=400)
-    return redirect("member-profile", username=request.user.username)
+    return redirect("member-profile", user_id=request.user.pk)
 
 
 @require_http_methods(["GET", "HEAD", "POST"])
@@ -490,6 +496,13 @@ def search(request):
         return render(
             request, "web/search.html", {"error": "关键词包含无效字符。"}, status=400,
         )
+    if len(query_terms(query)) > MAX_QUERY_TERMS:
+        return render(
+            request,
+            "web/search.html",
+            {"error": f"关键词过多，请精简至 {MAX_QUERY_TERMS} 个词以内。"},
+            status=400,
+        )
     if query:
         subjects = [f"ip:{client_network_key(client_address(request))}"]
         if request.user.is_authenticated:
@@ -623,9 +636,9 @@ def report_post(request, topic_id, reply_id=None):
 
 @require_safe
 @never_cache
-def member_profile(request, username):
+def member_profile(request, user_id):
     user = get_object_or_404(
-        User.objects.select_related("profile"), username=username, status=User.Status.ACTIVE,
+        User.objects.select_related("profile"), pk=user_id, status=User.Status.ACTIVE,
     )
     recent_topics = list(
         public_topics()
@@ -653,8 +666,54 @@ def member_profile(request, username):
     return render(
         request,
         "web/profile.html",
-        {"member": user, "recent_topics": recent_topics, "recent_replies": recent_replies},
+        {
+            "member": user,
+            "recent_topics": recent_topics,
+            "recent_replies": recent_replies,
+            "canonical_url": request.build_absolute_uri(reverse("member-profile", args=[user.pk])),
+        },
     )
+
+
+@require_safe
+@never_cache
+def legacy_nodes_redirect(request):
+    return redirect("node-directory", permanent=True)
+
+
+@require_safe
+@never_cache
+def legacy_node_redirect(request, slug):
+    node = public_nodes().filter(slug=slug).only("slug").first()
+    target = node.slug if node is not None else public_alias_target(slug)
+    if target is None:
+        raise Http404()
+    return redirect("node-detail", slug=target, permanent=True)
+
+
+@require_safe
+@never_cache
+def legacy_topic_redirect(request, topic_id):
+    if not public_topics().filter(pk=topic_id).exists():
+        raise Http404()
+    return redirect("topic-detail", topic_id=topic_id, permanent=True)
+
+
+@require_safe
+@never_cache
+def legacy_user_redirect(request, user_id):
+    if not User.objects.filter(pk=user_id, status=User.Status.ACTIVE).exists():
+        raise Http404()
+    return redirect("member-profile", user_id=user_id, permanent=True)
+
+
+@require_safe
+@never_cache
+def legacy_member_redirect(request, username):
+    user = User.objects.filter(username=username, status=User.Status.ACTIVE).only("pk").first()
+    if user is None:
+        raise Http404()
+    return redirect("member-profile", user_id=user.pk, permanent=True)
 
 
 @require_http_methods(["GET", "HEAD", "POST"])
@@ -687,7 +746,7 @@ def edit_profile(request):
             except ValidationError as exc:
                 form.add_error(None, exc)
             else:
-                return redirect("member-profile", username=request.user.username)
+                return redirect("member-profile", user_id=request.user.pk)
     response = render(request, "web/profile.html", {"form": form}, status=status)
     if status == 429:
         response["Retry-After"] = "60"
@@ -696,7 +755,14 @@ def edit_profile(request):
 
 @require_safe
 def node_directory(request):
-    return render(request, "web/nodes.html", {"groups": public_groups()})
+    return render(
+        request,
+        "web/nodes.html",
+        {
+            "groups": public_groups(),
+            "canonical_url": request.build_absolute_uri(reverse("node-directory")),
+        },
+    )
 
 
 @require_safe
@@ -723,7 +789,14 @@ def node_detail(request, slug):
         request.user.pk,
     ).filter(node=node).exists()
     return render(
-        request, "web/node_detail.html", {"node": node, "page": page, "followed": followed},
+        request,
+        "web/node_detail.html",
+        {
+            "node": node,
+            "page": page,
+            "followed": followed,
+            "canonical_url": request.build_absolute_uri(reverse("node-detail", args=[node.slug])),
+        },
     )
 
 
@@ -1336,6 +1409,7 @@ def home(request):
         "page": page,
         "site": site,
         "sidebar_nodes": sidebar_nodes,
+        "canonical_url": request.build_absolute_uri(reverse("home")),
     })
 
 
@@ -1344,7 +1418,9 @@ def home(request):
 def robots(request):
     body = "User-agent: *\nDisallow: /\n"
     if indexing_enabled():
-        body += "".join(f"Allow: {path}\n" for path in ("/$", "/nodes/", "/topics/", "/members/"))
+        body += "".join(
+            f"Allow: {path}\n" for path in ("/$", "/nodes$", "/go/", "/t/", "/u/")
+        )
         for action in (
             "new", "edit", "revisions", "report", "moderate", "bookmark", "follow", "attachments",
         ):

@@ -169,19 +169,35 @@ async function runEngine(engineName) {
         const hasGlobalLogout = await page.locator('header form[action="/accounts/logout/"]').count();
         assert(hasGlobalLogout >= 1, "Missing global logout form in site header on /t/1");
 
-        // Progressive bookmark toggle & revert.
+        // Progressive bookmark toggle & revert (wait for DOM replacement after response).
         const bmSelector = 'form[action*="/bookmark/"] button[type="submit"]';
         const beforeText = (await page.locator(bmSelector).first().innerText()).trim();
         await Promise.all([
           page.waitForResponse((r) => r.url().includes("/bookmark/") && r.status() === 200),
           page.locator(bmSelector).first().click(),
         ]);
+        await page.waitForFunction(
+          ({ sel, prev }) => {
+            const el = document.querySelector(sel);
+            return Boolean(el && el.textContent.trim() !== prev);
+          },
+          { sel: bmSelector, prev: beforeText },
+          { timeout: 5000 }
+        );
         const afterText = (await page.locator(bmSelector).first().innerText()).trim();
         assert(afterText !== beforeText, `Bookmark label did not toggle (${beforeText})`);
         await Promise.all([
           page.waitForResponse((r) => r.url().includes("/bookmark/") && r.status() === 200),
           page.locator(bmSelector).first().click(),
         ]);
+        await page.waitForFunction(
+          ({ sel, expected }) => {
+            const el = document.querySelector(sel);
+            return Boolean(el && el.textContent.trim() === expected);
+          },
+          { sel: bmSelector, expected: beforeText },
+          { timeout: 5000 }
+        );
 
         // XSS-safe Markdown preview.
         const previewBtn = page.locator("button[data-preview-url]").first();

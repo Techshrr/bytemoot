@@ -5,24 +5,37 @@
 [中文说明与设计索引](README.zh-CN.md)
 
 ByteMoot is a technical discussion community built on Python 3.13, Django 5.2 LTS,
-PostgreSQL 18, and Redis 7.4. The repository contains its v1.0.1 design baseline, full
-M1–M4 + P5 implementation (custom `User`, unified `RegistrationService` invitation gate,
-Google OIDC / GitHub OAuth, community/moderation/search/media modules, V2EX-first SSR UI
-with progressive HTMX enhancement, guarded GHCR SHA256 release workflow, and non-destructive
-install/upgrade/auto-rollback/BMENC1 AES-256-GCM AEAD encrypted-backup/cross-host-restore
-scripts). All 76/76 acceptance test cases in [TEST-REGISTER.csv](quality/TEST-REGISTER.csv)
-are verified `PASS` (see [VERIFICATION-REPORT.md](docs/VERIFICATION-REPORT.md) and
-[31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md](docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md));
-**P6 production deployment remains explicitly gated on repository owner approval**.
+PostgreSQL 18, and Redis 7.4. The repository contains its v1.0.1 design baseline and full
+modular-monolith implementation: custom `User`, unified `RegistrationService` invitation gate,
+Google OIDC / GitHub OAuth, community/moderation/search/media modules, canonical ADR-009 URLs
+(`/nodes`, `/go/<slug>`, `/t/<id>`, `/u/<id>`), V2EX-first SSR UI with progressive HTMX
+enhancement, guarded GHCR SHA256 release workflow, continuous BMENC1 AES-256-GCM WAL archiving
+(`compose.pitr.yaml`), scheduled encrypted off-site R2 backups, and non-destructive
+install/upgrade/restore scripts.
+
+> **Release status:** Following the independent RC.3 engineering audit (`AUDIT-REPORT-RC3.md`),
+> targeted remediation for the approved RC.4 scope is under review on `fix/rc4-audit-remediation`.
+> Automated CI/security/E2E gates are tracked in [VERIFICATION-REPORT.md](docs/VERIFICATION-REPORT.md)
+> and [TEST-REGISTER.csv](quality/TEST-REGISTER.csv); live-host / third-party re-verification rows
+> remain explicitly marked `BLOCKED`/`NOT_RUN` until temporary verification hosts are provisioned.
+> **P6 production deployment remains strictly gated on repository owner approval.**
 
 ## Implemented
 
-- Python 3.13 / Django 5.2 project with uv-locked dependencies.
-- Custom `accounts.User` and its first generated PostgreSQL migration.
-- Separate development, test, staging and production settings; secret-file support.
-- Minimal server-rendered homepage, `/healthz` liveness and `/readyz` readiness.
-- PostgreSQL 18 and authenticated Redis development services, Docker build and tests.
-- A GitHub Actions application workflow definition; remote CI execution is not yet verified.
+- Python 3.13 / Django 5.2 LTS project with uv-locked dependencies and pinned upstream image digests.
+- Custom `accounts.User` and PostgreSQL 18 schema covering 25 domain tables / 207 fields
+  (24 canonical tables + ADR-022 `nodes_node_slug_alias` + ADR-023 `accounts_user.session_revision`).
+- Separate development, test, staging, and production settings with secret-file support,
+  trusted reverse-proxy chain validation (`DJANGO_TRUSTED_CLIENT_IP_PROXIES`), and pooled
+  multi-dimensional Redis rate limiting (IPv6 `/64`, account, email).
+- Server-rendered V2EX-first UI, canonical ADR-009 routes (`/nodes`, `/go/<slug>`, `/t/<id>`, `/u/<id>`),
+  `/healthz` liveness, `/readyz` readiness, and committed 3-engine Playwright E2E regression tests.
+- Continuous production WAL archiving (`compose.pitr.yaml`, `deploy/wal-archiver-daemon.py`),
+  scheduled BMENC1 AES-256-GCM encrypted R2 backup/pruning (`deploy/scheduled-backup.sh`),
+  and Prometheus alert rules (`deploy/monitoring/outbox.rules.yaml`, `deploy/monitoring/backup.rules.yaml`).
+- Hardened GitHub Actions CI (`spec-check`, `docker-structure`, `application` incl. 100-way
+  email+OAuth concurrency, restore/PITR drills, `gitleaks git`, Trivy `os,library`, and
+  3-engine Playwright E2E) plus guarded GHCR release workflow (`release-image.yml`).
 
 M2a adds a database registration policy, invitation issue/revoke/redemption services,
 atomic email account creation and transactional outbox records. OPEN ignores invitation
@@ -200,14 +213,16 @@ commands, local secrets, tests and migration boundaries. See
 
 - [Development entry point](docs/DEVELOPMENT-START-HERE.md)
 - [Architecture](docs/01-TECHNICAL-ARCHITECTURE.md)
-- [Canonical data dictionary](schema/data_dictionary.csv): 24 planned tables / 204 fields;
-  these are not all implemented by M1.
+- [Canonical data dictionary](schema/data_dictionary.csv): 25 tables / 207 fields
+  (24 v1.0.1 canonical tables + ADR-022/ADR-023 additions).
 - [Authentication and invitation contracts](docs/03-AUTHENTICATION-AND-INVITES.md)
 - [Implementation roadmap](docs/11-IMPLEMENTATION-ROADMAP.md)
 - [Full specification](FULL-SPECIFICATION.md)
-- [Design test register](quality/TEST-REGISTER.csv): planned acceptance cases, separate
-  from the current M1 pytest suite.
+- [Acceptance test register](quality/TEST-REGISTER.csv): 76 tracked acceptance cases with
+  explicit `PASS`, `BLOCKED`, and `NOT_RUN` evidence status.
+- [Backup AEAD specification](docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md)
 - [Security reporting](SECURITY.md)
 
-M1 is a development foundation, not a production release. Deployment, real OAuth,
-backup/restore and full community acceptance require later milestones and evidence.
+Production cutover (`P6`) remains explicitly gated on owner review, live re-verification of
+host/third-party checks (`OPS-001`, `OPS-005`, `OPS-006`, `OPS-012`, `STORE-002`), and
+fresh production credential rotation.

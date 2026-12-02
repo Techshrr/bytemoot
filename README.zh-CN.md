@@ -2,9 +2,9 @@
 
 > 官方仓库：https://github.com/Techshrr/bytemoot
 
-**2026-11-27 实施与验收状态：** 已完成 M1–M4 与 P5 全部工程实现、GHCR 不可变 SHA256 镜像发行工作流、非破坏性安装/升级/自动回滚、`BMENC1` 分块流式 `AES-256-GCM`（AEAD）认证加密备份与 WAL/PITR 跨机灾备工具链（[docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md](docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md)），以及 Stage D、Stage C（跨账号 R2 AEAD 加密备份 + 篡改拒绝 + 独立空机恢复 RTO 28.52s 暖镜像 / 44s 冷镜像 + 跨机 AEAD PITR RTO 5.69s / 异地 WAL 持久化 RPO 3.44s）与 Stage E（`AUTH-033`、全历史 secret 扫描、权限与日志审计）全部验收。全部 **76/76** 验收用例在 [quality/TEST-REGISTER.csv](quality/TEST-REGISTER.csv) 中均为 `PASS`，详见 [docs/VERIFICATION-REPORT.md](docs/VERIFICATION-REPORT.md) 与 [UPGRADE.zh-CN.md](UPGRADE.zh-CN.md)。**P6 正式生产部署及测试凭证轮换/临时服务器销毁仍受所有者明确授权门禁保护。** 下文保留原始 v1.0.1 FINAL 设计基线与文档索引。
+**当前实施与审计修复状态（RC.4 准备阶段）：** 已完成核心模块化单体系统、ADR-009 公开路由（`/nodes`、`/go/<slug>`、`/t/<id>`、`/u/<id>`）、多维连接池限流与可信代理链校验、`BMENC1` 分块流式 `AES-256-GCM`（AEAD）认证加密备份、生产持续 WAL 归档与定时加密异地备份编排（`compose.pitr.yaml`、`deploy/wal-archiver-daemon.py`、`deploy/scheduled-backup.sh`、`deploy/monitoring/backup.rules.yaml`）、受门禁保护的 GHCR 不可变镜像发行流以及入库的三引擎 Playwright E2E 回归套件。在 `v1.0.0-rc.3` 独立工程审计（`NO-GO`）后，已批准的阻断项与上线前修复项正在 `fix/rc4-audit-remediation` 分支完成修复与 CI 回归；实机/第三方联调类用例在重新实测前于 [quality/TEST-REGISTER.csv](quality/TEST-REGISTER.csv) 中如实标注为 `BLOCKED`/`NOT_RUN`，**绝不将旧版本通过结论自动结转，P6 正式生产部署仍须待独立复审、实机复测与所有者明确授权。**
 
-> **设计基线定稿：2026-10-16。** 目标是让 ByteMoot.com 的核心架构可持续运营 **3–5 年且不必推倒重写**，同时允许并要求正常安全更新、Django 受支持版本迁移、PostgreSQL 维护升级。本文档不代表真实代码已开发、生产已部署或测试已通过。
+> **设计基线定稿：2026-10-16。** 下文保留 v1.0.1 FINAL 设计基线与文档索引，并同步 ADR-022/023/024 后的最新数据结构统计（25 张表 / 207 个逻辑字段）。
 
 ## 0. 定稿决策速览
 
@@ -64,14 +64,14 @@
 
 ## 3. 可机读附件与变更记录
 
-- [schema/data_dictionary.csv](schema/data_dictionary.csv)：**24 张表 / 204 字段**设计字典（不是已执行 DDL）。
+- [schema/data_dictionary.csv](schema/data_dictionary.csv)：**25 张表 / 207 字段**数据字典（原 24 表 / 204 字段 + ADR-022 `nodes_node_slug_alias` + ADR-023 `accounts_user.session_revision`）。
 - [schema/bytemoot-er-diagram.mmd](schema/bytemoot-er-diagram.mmd)：独立 Mermaid ERD。
-- [schema/generate_schema.py](schema/generate_schema.py)：仓库内数据字典校验及派生摘要工具；不生成或改写 Django 迁移，原始离线包的同名脚本另行保存。
-- [quality/TEST-REGISTER.csv](quality/TEST-REGISTER.csv)：**76** 个去重的旧/新增测试 ID，全部 `NOT_RUN`。
+- [schema/generate_schema.py](schema/generate_schema.py)：仓库内数据字典校验及派生摘要工具；不生成或改写 Django 迁移。
+- [quality/TEST-REGISTER.csv](quality/TEST-REGISTER.csv)：**76** 个去重验收测试 ID 及当前真实 `PASS` / `BLOCKED` / `NOT_RUN` 状态。
 - [quality/MAINTENANCE-CALENDAR.csv](quality/MAINTENANCE-CALENDAR.csv)：2026–2031 维护窗口建议，不是已安排的日历任务。
 - [RELEASE-CHANGELOG.md](RELEASE-CHANGELOG.md)：相对于原 v1.0.1 实施蓝图的详细变更和不采纳项。
 - [FULL-SPECIFICATION.md](FULL-SPECIFICATION.md)：以下 28 份专题规范的完整汇编。
-- `RELEASE-MANIFEST.json`：仓库导入基线信息；仓库内文件完整性以 Git 对象和提交记录校验，离线发布包自带的 `SHA256SUMS.txt` 不等同于此仓库新增文件的校验和。
+- `RELEASE-MANIFEST.json`：仓库导入基线信息；仓库内文件完整性以 Git 对象和提交记录校验。
 
 ## 4. 使用顺序与交付界限
 
@@ -86,11 +86,10 @@ S0 安全不变量 > 03/16/22 认证门禁 > 02/字段字典的逻辑结构 > 10
 
 第三方 Django/allauth 自带表不计入 24 张自有业务表，真实 DDL 和外键约束以锁定版本的 `makemigrations/migrate` 实测结果核实。
 
-## 6. 状态
+## 6. 当前验收与发布边界
 
-**已完成**：设计、补充专题规范、文件结构/字段字典/测试 ID 的静态验证与打包。  
-**未执行**：Django Models、迁移、OAuth 实际联调、真实邮件、Docker 运行、浏览器 E2E、负载压测、恢复演练。所有正式测试记录为 `NOT_RUN`。  
-**禁止误解**：定稿版是“可以用于启动开发的架构与实现规范”，不是“系统开发已完成”或“5 年免维护保证”。
+- **已完成并由 CI 持续验证**：Django 5.2 模块化单体实现、PostgreSQL 18 迁移与 100 路并发/约束测试、BMENC1 AEAD 加密与边界测试、持续 WAL 归档守护进程与告警规则测试、`gitleaks git` / `pip-audit` / Trivy `os,library` 扫描、以及 Chromium/Firefox/WebKit 三引擎 Playwright E2E 回归测试。
+- **待实机复测与人工门禁**：真实新主机上的跨机全量恢复与低流量持续 WAL 归档端到端 RPO/RTO 实测、真实 Google/GitHub OAuth 与 SMTPS/R2 联调、测试凭据轮换，以及所有者最终签字授权的 P6 生产部署。详见 [docs/VERIFICATION-REPORT.md](docs/VERIFICATION-REPORT.md) 与 [RELEASE-READINESS-RC4.md](RELEASE-READINESS-RC4.md)。
 
 ## 7. 经核对的上游官方资料
 
@@ -104,10 +103,9 @@ S0 安全不变量 > 03/16/22 认证门禁 > 02/字段字典的逻辑结构 > 10
 - R2 费用：https://developers.cloudflare.com/r2/pricing/
 - Django 上线检查：https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
-## M0 长期 Docker 工程（开发/发行共用）
+## Docker 工程与长期运维入口
 
 - [Docker 交付规范与安全门禁](docs/29-DOCKER-DELIVERY-AND-OPERATIONS.md)
-- [后续 M1–M4 实施清单](docs/30-DOCKER-IMPLEMENTATION-BACKLOG.md)
-- 开发环境：`compose.yaml` + `compose.dev.yaml`；生产发行：`compose.yaml` + `compose.prod.yaml`。
-- `Dockerfile` 是长期共用的多阶段构建基础，当前仍缺少 Django 真实工程与 `uv.lock`，**不能宣称已可一键安装**；install/upgrade/backup/restore 脚本在未通过 M4 验证前明确阻断。
-- 规范静态校验与 Docker 静态校验通过，不等于容器运行、OAuth、迁移或灾备通过。
+- [BMENC1 备份认证加密规范](docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md)
+- 开发环境：`compose.yaml` + `compose.dev.yaml`；生产发行：`compose.yaml` + `compose.prod.yaml`（启用 `BYTEMOOT_PITR_ENABLED=1` 时自动叠加 `compose.pitr.yaml` 开启 `archive_timeout=180` 持续 WAL 归档与 `wal-archiver`）。
+- 生产部署、镜像发行与灾备操作全部受不可变 `@sha256` 摘要校验与显式门禁保护，详见 `deploy/` 脚本与 [docs/29-DOCKER-DELIVERY-AND-OPERATIONS.md](docs/29-DOCKER-DELIVERY-AND-OPERATIONS.md)。

@@ -1,17 +1,61 @@
-# ByteMoot Verification, Security Audit, and Release Readiness Report — 2026-11-27
+# ByteMoot Verification, Security Audit, and Release Readiness Report
 
 Official repository: https://github.com/Techshrr/bytemoot
 
+## 0. RC.4 Audit Remediation Verification (`fix/rc4-audit-remediation` @ `f6ad216`, PR #7 — 2026-12-02)
+
+Following the independent RC.3 engineering audit (`AUDIT-REPORT-RC3.md`, `NO-GO`), all 6
+blockers (`F-01`–`F-06`), 12 pre-release fixes (`F-07`–`F-09`, `F-11`–`F-19`), 5 approved
+related items (`F-20`, `F-23`–`F-26`), and scoped sub-items (`F-10` shared rate-limit/IP
+module, `F-22` SQL/perf assertions) were implemented on branch `fix/rc4-audit-remediation`
+(Draft PR [#7](https://github.com/Techshrr/bytemoot/pull/7), held for independent diff audit;
+NOT merged, NOT tagged `v1.0.0-rc.4`, NOT deployed to production).
+
+### 0.1 Verified Automated & CI Gates on Commit `f6ad216`
+
+| Gate | Result | Exact Run / Measured Evidence |
+|---|---|---|
+| Specification baseline check (`scripts/check_spec.py`, `schema/generate_schema.py`) | **PASS** | Run `46958671367` (`13s`) — 28 docs; 25 tables (24+ADR-022); 207 fields (204+ADR-022/023); 76 tracked test cases |
+| Docker infrastructure, `promtool`, & PITR network isolation | **PASS** | Run `46958671400` (`22s`) — `check_docker_structure.py`, `promtool test rules outbox.rules.test.yaml backup.rules.test.yaml`, `bash -n scripts/*.sh deploy/*.sh`, `check_compose_network.py --tls --oauth --mail --r2 --pitr` |
+| Secret scan (`gitleaks:v8.30.1 dir` + `git` full history) | **PASS** | Run `46958671410` (job `143740123728`) — `dir /source`: **no leaks found**; `git /source`: **no leaks found** |
+| Python runtime dependency audit (`pip-audit==2.10.1`) | **PASS** | Run `46958671410` — **No known vulnerabilities found** |
+| Django lint, system check & migration drift check | **PASS** | Run `46958671410` — `ruff check .`, `manage.py check`, `makemigrations --check --dry-run` clean |
+| Full pytest suite on PostgreSQL 18 + Redis 7.4 | **PASS** | Run `46958671410` — **252 passed, 4 skipped in 24.37s** (includes 100-way email & OAuth invite/policy concurrency, real Redis IPv6 `/64` multi-dim rate limits, `SEC-003`, `AUTH-022..025/029`, `SEC-009` avatar+attachment, `BMENC1` boundary/CLI suite, WAL archiver daemon, and SQL query count ceilings) |
+| Isolated PostgreSQL logical restore & PITR drills | **PASS** | Run `46958671410` — Logical restore drill **PASS (`6.86s`)**; PITR drill **PASS (`0.36s`)** |
+| Production image Trivy 0.76.2 scan (`--pkg-types os,library`) | **PASS (OS time-boxed exception)** | Run `46958671410` — Python libraries: **0 HIGH / 0 CRITICAL** (unused base-image `pip`/`setuptools`/`ensurepip` stripped in `Dockerfile`); OS packages: **0 CRITICAL / 0 fixable HIGH** (same 13 upstream unfixed Debian trixie HIGH CVEs in `.trivyignore.yaml`, unchanged expiry `2027-01-15`) |
+| Committed 3-engine Playwright E2E (`tests/e2e/run_playwright_e2e.cjs`) | **PASS** | Run `46958671410` (job `143740123355`, `2m32s`) — **Chromium, Firefox, WebKit ALL PASS** across 1280 Light/Dark, 375px, 320px, dark primary button contrast >= 4.5:1, zero console/CSP/HTTP errors, zero overflow, ADR-009 routes + 301 redirects, JS-enabled & JS-disabled flows |
+| Local non-DB verification (Windows host, Docker Desktop stopped) | **PASS** | `pytest tests/test_client_address.py tests/test_backup_crypto.py tests/test_wal_archiver.py tests/test_deploy_scripts.py tests/test_discussion_markdown.py` all passed; `ruff check .`, `check_spec.py`, `generate_schema.py`, `check_docker_structure.py` passed |
+
+### 0.2 Test Register Summary (`quality/TEST-REGISTER.csv`, 76 cases — No Silent Carryover)
+
+- **`PASS` (69/76)**: Directly verified on `f6ad216@fix/rc4-audit-remediation` via GitHub Actions CI (`46958671367`, `46958671400`, `46958671410`).
+- **`BLOCKED` (5/76 — `OPS-001`, `OPS-005`, `OPS-006`, `OPS-012`, `STORE-002`)**: Previous temporary staging/DR VPS instances were destroyed by the owner; live HTTPS/OAuth/SMTPS/R2, live continuous WAL (`compose.pitr.yaml` `archive_timeout=180`), and cross-host DR re-verification must be re-executed on fresh temporary hosts before P6 production cutover.
+- **`NOT_RUN` (2/76 — `OPS-007`, `SRCH-001`)**: Opt-in 10k/100k synthetic benchmark suites were not re-run on `f6ad216` (regular SQL query-count regression ceilings passed in CI).
+
+### 0.3 Immutable Historical Release Archive (Preserved Unmodified)
+
+- `v1.0.0-rc.1`: `ghcr.io/techshrr/bytemoot@sha256:700d8533000d4841596aa430192295213e296aea45edc05d3c36f4ce05fa9e90`
+- `v1.0.0-rc.2`: `ghcr.io/techshrr/bytemoot@sha256:fe293a1d356e17911ef9b13a73514702f7a0e29209f5e6f8c0929a21f459d65d` (Stage C pre-AEAD historical candidate)
+- `v1.0.0-rc.3` (frozen commit `b386ceb96bf53dd16e0bc8bb5d9deafd286eca9c`, audited `NO-GO` in `AUDIT-REPORT-RC3.md`): `ghcr.io/techshrr/bytemoot@sha256:9b33989ed0f2fc1c7e3ebdac2b0f55c39e997ae0b98d861bc6688e71cfeb982f`
+
+---
+
+## Historical Baseline — Pre-Audit RC.1–RC.3 Evidence (2026-11-27, Preserved for Audit Trail)
+
+> **Audit note (`F-09`):** The sections below preserve the historical 2026-11-27 verification log
+> executed prior to the RC.3 independent audit (where staging SMTP hostname was redacted and
+> 4 missing schema indexes + production continuous WAL archiving gaps were subsequently identified
+> and remediated in RC.4 above). They do **not** substitute for RC.4 live re-verification.
+
 ## Scope and honesty boundary
 
-This report records actual commands, CI runs, GHCR image builds, live staging integrations,
-cross-host off-site disaster recovery drills, and security audits executed against ByteMoot
+This historical section records commands, CI runs, GHCR image builds, live staging integrations,
+cross-host off-site disaster recovery drills, and security audits executed against RC.1–RC.3
 (Python 3.13.17, Django 5.2.18, PostgreSQL 18.6, Redis 7.4, Nginx 1.28, `django-allauth` 65.21.0).
-All 76/76 test cases in `quality/TEST-REGISTER.csv` are **PASS** (`0 FAIL / 0 BLOCKED / 0 NOT_RUN`).
 
-**Production release gate (P6):** No production deployment, credential revocation, or temporary
-server destruction has been executed. Those actions remain explicitly gated on repository owner
-authorization per `AGENTS.md`.
+**Production release gate (P6):** No production deployment has been executed. Temporary test VPS
+instances were subsequently destroyed by the owner; production cutover remains explicitly gated
+on repository owner authorization per `AGENTS.md`.
 
 ---
 
@@ -44,7 +88,7 @@ authorization per `AGENTS.md`.
 |---|---|---|
 | Public HTTPS, cookies & security headers (`OPS-001`) | **PASS** | `/healthz`, `/readyz`, `/`, `/robots.txt`, `/static/web/site.css`, `/accounts/login/` returned `200`; `/accounts/signup/` returned `404` under default `CLOSED`; HSTS, CSP, `X-Robots-Tag: noindex, nofollow`, `X-Frame-Options: DENY`, `nosniff`, `private, no-store`, and `Secure`/`HttpOnly` cookies verified through Cloudflare edge |
 | Live Google OIDC & GitHub OAuth under `INVITE_ONLY` (`OPS-001`) | **PASS** | `check_oauth_callbacks` verified; live browser flows rejected both providers without an invite (`400`, 0 accounts) and succeeded with 1-use invites (`302` -> signed-in); DB audit confirmed `USERS_BY_ORIGIN={'GOOGLE': 1, 'GITHUB': 1}`, `SOCIAL_PROVIDERS_LINKED={'google': 1, 'github': 1}`, `PERSISTED_SOCIAL_TOKENS=0`, `Invitation.uses == Redemption` (`1/1` each), `OutboxEvent=['DONE', 'DONE']` |
-| Live SMTPS delivery (port 465 implicit SSL) | **PASS** | `mail-worker` delivered live test email via `mail.idcli.com:465` (`EMAIL_USE_SSL`, `send_mail` returned `1`) |
+| Live SMTPS delivery (port 465 implicit SSL) | **PASS (historical RC.1 staging)** | `mail-worker` delivered live test email via `<redacted-staging-smtp-host>:465` (`EMAIL_USE_SSL`, `send_mail` returned `1`) |
 | Live Cloudflare R2 private bucket (`STORE-002`) | **PASS** | `PrivateR2Storage` uploaded PNG avatar, `verify_media_objects` `1/1`, public HTTPS `/media/avatars/<id>/` served `200 image/png` with `nosniff` + `private, no-store`, `copy_media_objects --to-local --apply` and `--backup-directory --apply` succeeded (`1/1`, 0 failed) |
 
 ---

@@ -15,7 +15,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH=/opt/venv/bin:$PATH UV_PRO
 WORKDIR /app
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -rf /usr/local/lib/python3.13/site-packages/pip* \
+       /usr/local/lib/python3.13/site-packages/setuptools* \
+       /usr/local/lib/python3.13/ensurepip \
+       /usr/local/bin/pip*
 RUN addgroup --system bytemoot && adduser --system --ingroup bytemoot --home /app bytemoot
 COPY --from=builder /opt/venv /opt/venv
 COPY --chown=bytemoot:bytemoot . /app

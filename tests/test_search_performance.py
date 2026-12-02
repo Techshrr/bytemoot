@@ -90,6 +90,10 @@ def _benchmark(variant):
         "variant": variant, "topics": TOPICS, "clients": WORKERS, "queries": len(samples),
     }
     print(json.dumps(dimensions | percentiles))
+    max_p95_ms = float(os.environ.get("BYTEMOOT_SEARCH_MAX_P95_MS", "2000"))
+    assert percentiles["p95_ms"] <= max_p95_ms, (
+        f"Search {variant} p95={percentiles['p95_ms']}ms exceeded {max_p95_ms}ms"
+    )
     for query in QUERIES:
         timings = sorted(value for sampled, value in measurements if sampled == query)
         print(json.dumps({

@@ -11,6 +11,8 @@ on:
 permissions:
   contents: read
   packages: write
+  actions: read
+  checks: read
 
 jobs:
   release:
@@ -34,13 +36,27 @@ jobs:
           fetch-depth: 0
           ref: ${{ inputs.release_ref }}
 
-      - name: Verify immutable git tag target
+      - name: Verify immutable git tag target, main ancestry, and passed CI
         id: meta
         env:
           RELEASE_REF: ${{ inputs.release_ref }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git rev-parse --verify "refs/tags/${RELEASE_REF}" >/dev/null
           commit_sha="$(git rev-parse HEAD)"
+          # F-06: Enforce that the tagged commit is an ancestor of (or identical to) main.
+          compare_status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${commit_sha}" --jq '.status')"
+          if [[ "$compare_status" != "identical" && "$compare_status" != "behind" ]]; then
+            echo "REFUSED: tag ${RELEASE_REF} (${commit_sha}) is not on main (compare status: ${compare_status})." >&2
+            exit 2
+          fi
+          # F-06: Enforce that Application foundation CI succeeded for this exact commit SHA.
+          passed_runs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/application.yml/runs?head_sha=${commit_sha}&status=completed&per_page=20" \
+            --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')"
+          if [[ "${passed_runs:-0}" -lt 1 ]]; then
+            echo "REFUSED: commit ${commit_sha} has no passing 'Application foundation' CI run." >&2
+            exit 2
+          fi
           repo_lower="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           echo "commit_sha=${commit_sha}" >> "$GITHUB_OUTPUT"
@@ -54,12 +70,16 @@ jobs:
           python3 scripts/check_docker_structure.py
           bash -n scripts/*.sh deploy/*.sh
 
-      - name: Scan release checkout for exposed credentials
+      - name: Scan release checkout and git history for exposed credentials
         run: |
           docker run --rm --network none \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" \
             ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb \
             dir /source --redact=100 --no-banner
+          docker run --rm --network none \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb \
+            git /source --redact=100 --no-banner
 
       - name: Audit locked Python runtime dependencies
         run: |
@@ -97,13 +117,13 @@ jobs:
           IMAGE_TAG: ${{ steps.build.outputs.image_tag }}
         run: |
           docker run --rm --network none "${IMAGE_TAG}" \
-            python -c "import django, psycopg, redis, boto3, PIL; assert django.VERSION[:2] == (5, 2)"
+            python -c "import django, psycopg, redis, boto3, PIL, cryptography; assert django.VERSION[:2] == (5, 2)"
           docker run --rm --network none \
             --volume /app/private/media \
             --env DJANGO_SETTINGS_MODULE=config.settings.test \
             "${IMAGE_TAG}" python manage.py check_local_media_write
 
-      - name: Scan production OCI image and generate SBOM
+      - name: Scan production OCI image (OS + Python libraries) and generate SBOM
         env:
           IMAGE_TAG: ${{ steps.build.outputs.image_tag }}
         run: |
@@ -113,14 +133,14 @@ jobs:
           docker run --rm \
             --mount "type=bind,source=$RUNNER_TEMP/bytemoot-release.tar,target=/scan/image.tar,readonly" \
             ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
-            image --input /scan/image.tar --scanners vuln --pkg-types os \
+            image --input /scan/image.tar --scanners vuln --pkg-types os,library \
             --severity HIGH,CRITICAL --exit-code 0 --timeout 5m \
             2>&1 | tee "$evidence_dir/trivy-os-full.txt"
           docker run --rm \
             --mount "type=bind,source=$RUNNER_TEMP/bytemoot-release.tar,target=/scan/image.tar,readonly" \
             --mount "type=bind,source=$GITHUB_WORKSPACE/.trivyignore.yaml,target=/scan/.trivyignore.yaml,readonly" \
             ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
-            image --input /scan/image.tar --scanners vuln --pkg-types os \
+            image --input /scan/image.tar --scanners vuln --pkg-types os,library \
             --ignorefile /scan/.trivyignore.yaml \
             --severity HIGH,CRITICAL --exit-code 1 --timeout 5m \
             2>&1 | tee "$evidence_dir/trivy-os-gated.txt"

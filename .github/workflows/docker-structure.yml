@@ -16,13 +16,13 @@ jobs:
         with: {persist-credentials: false}
       - name: Check infrastructure contracts
         run: python3 scripts/check_docker_structure.py
-      - name: Test Outbox alert rules
+      - name: Test Outbox and Backup/PITR alert rules
         run: |
           docker run --rm --network none \
             --mount "type=bind,source=$GITHUB_WORKSPACE/deploy/monitoring,target=/rules,readonly" \
             --workdir /rules --entrypoint /bin/promtool \
             prom/prometheus:v3.5.1@sha256:38c3b05c3bc744ff1b0b7b4eb82196026442845e62a1e2073795565da506d7a2 \
-            test rules outbox.rules.test.yaml
+            test rules outbox.rules.test.yaml backup.rules.test.yaml
       - name: Validate bash syntax
         run: bash -n scripts/*.sh deploy/*.sh
       - name: Validate Compose service resolution (dummy secrets only)
@@ -33,6 +33,9 @@ jobs:
           printf 'dummy-nonproduction-redis\n' > deploy/secrets/redis_password
           printf 'dummy-nonproduction-invitation-code-key\n' > deploy/secrets/invitation_code_key
           printf 'dummy-nonproduction-invitation-email-key\n' > deploy/secrets/invitation_email_key
+          printf 'dummy-nonproduction-backup-passphrase-2026\n' > deploy/secrets/backup_passphrase
+          printf 'dummy-nonproduction-backup-s3-id\n' > deploy/secrets/backup_s3_access_key_id
+          printf 'dummy-nonproduction-backup-s3-secret\n' > deploy/secrets/backup_s3_secret_access_key
           cp .env.example .env
           docker compose -f compose.yaml -f compose.dev.yaml config --quiet
           docker compose -f compose.yaml -f compose.prod.yaml config --quiet
@@ -56,9 +59,10 @@ jobs:
           BYTEMOOT_PUBLIC_ORIGIN=https://forum.example.test SMTP_HOST=mail.example.test \
           SMTP_USER=fixture SMTP_FROM_EMAIL=forum@example.test \
           R2_ENDPOINT_URL=https://fixture.r2.cloudflarestorage.com R2_BUCKET=fixture \
+          BACKUP_S3_ENDPOINT_URL=https://fixture.r2.cloudflarestorage.com BACKUP_S3_BUCKET=fixture-backups \
             docker compose --env-file deploy/env.production.example \
               -f compose.yaml -f compose.prod.yaml -f compose.tls.yaml \
               -f compose.oauth.google.yaml -f compose.oauth.github.yaml \
-              -f compose.mail.yaml -f compose.media.r2.yaml config --format json \
-            | python3 scripts/check_compose_network.py --tls --oauth --mail --r2
+              -f compose.mail.yaml -f compose.media.r2.yaml -f compose.pitr.yaml config --format json \
+            | python3 scripts/check_compose_network.py --tls --oauth --mail --r2 --pitr
           rm -rf deploy/secrets .env

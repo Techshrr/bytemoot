@@ -17,7 +17,7 @@ services:
       DJANGO_TRUSTED_EDGE_PROXIES: ${DJANGO_TRUSTED_EDGE_PROXIES:-}
     expose: ["8000"]
   nginx:
-    image: ${NGINX_IMAGE:-nginx:1.28-alpine}
+    image: ${NGINX_IMAGE:-nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236}
     restart: unless-stopped
     ports:
       - "${BYTEMOOT_HTTP_BIND:-127.0.0.1}:${BYTEMOOT_HTTP_PORT:-8080}:8080"

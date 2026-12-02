@@ -17,7 +17,7 @@ def check_secret_file(services, consumer, variable):
     } == {consumer}
 
 
-def check(config, *, tls=False, mail=False, r2=False, oauth=False):
+def check(config, *, tls=False, mail=False, r2=False, oauth=False, pitr=False):
     services = config["services"]
     assert config["networks"]["internal"]["internal"] is True
     for name in ("postgres", "redis"):
@@ -70,6 +70,20 @@ def check(config, *, tls=False, mail=False, r2=False, oauth=False):
         for provider in ("GOOGLE", "GITHUB"):
             assert web["environment"][f"{provider}_OAUTH_CLIENT_ID"]
             check_secret_file(services, "web", f"{provider}_OAUTH_CLIENT_SECRET")
+    if pitr:
+        archiver = services["wal-archiver"]
+        assert set(archiver["networks"]) == {"internal", "egress"}
+        assert archiver.get("user") not in (None, "0", "0:0", "root")
+        assert archiver["environment"]["BACKUP_S3_ENDPOINT_URL"].startswith("https://")
+        assert archiver["environment"]["BACKUP_S3_BUCKET"]
+        assert "no-new-privileges:true" in archiver.get("security_opt", [])
+        check_secret_file(services, "wal-archiver", "BACKUP_S3_ACCESS_KEY_ID")
+        check_secret_file(services, "wal-archiver", "BACKUP_S3_SECRET_ACCESS_KEY")
+        assert archiver["environment"]["BYTEMOOT_BACKUP_PASSPHRASE_FILE"] == (
+            "/run/secrets/backup_passphrase"
+        )
+        pg_cmd = " ".join(services["postgres"].get("command", []))
+        assert "archive_mode=on" in pg_cmd and "archive_timeout=180" in pg_cmd
 
 
 if __name__ == "__main__":
@@ -78,6 +92,14 @@ if __name__ == "__main__":
     parser.add_argument("--mail", action="store_true", help="Check the mail worker overlay.")
     parser.add_argument("--r2", action="store_true", help="Check the private R2 overlay.")
     parser.add_argument("--oauth", action="store_true", help="Check both OAuth overlays.")
+    parser.add_argument("--pitr", action="store_true", help="Check the PITR WAL archiver overlay.")
     args = parser.parse_args()
-    check(json.load(sys.stdin), tls=args.tls, mail=args.mail, r2=args.r2, oauth=args.oauth)
+    check(
+        json.load(sys.stdin),
+        tls=args.tls,
+        mail=args.mail,
+        r2=args.r2,
+        oauth=args.oauth,
+        pitr=args.pitr,
+    )
     print("Production Compose network checks passed.")

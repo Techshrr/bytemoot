@@ -4,16 +4,17 @@ from datetime import timedelta
 from urllib.parse import urlencode
 
 from django.contrib.auth.tokens import default_token_generator
-from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.accounts.models import User
 from apps.accounts.recovery import can_recover_password, eligible_users
 from apps.accounts.verification import EmailVerificationError, issue_email_verification
 
 from .event_types import MAIL_EVENTS
+from .mail import MailService
 from .models import OutboxEvent
 from .retry import MAX_ATTEMPTS, retry_at
 
@@ -50,6 +51,14 @@ def _claim():
     return event
 
 
+def _active_recipient_email(user_id):
+    return (
+        User.objects.filter(pk=user_id, is_active=True)
+        .values_list("email", flat=True)
+        .first()
+    )
+
+
 def _deliver(event, origin):
     if event.event_type == "account.password_reset_requested.v1":
         user = eligible_users().filter(pk=event.aggregate_id).first()
@@ -58,24 +67,36 @@ def _deliver(event, origin):
         token = default_token_generator.make_token(user)
         path = reverse("reset-password", args=[user.pk])
         link = origin + path + "#" + urlencode({"token": token})
-        if send_mail("重置 ByteMoot 密码", link, None, [user.email]) != 1:
-            raise RuntimeError("Password reset email was not accepted")
+        MailService.send_password_reset(user.email, link)
+        return
+    if event.event_type == "account.provider_linked.v1":
+        recipient = _active_recipient_email(event.aggregate_id)
+        if recipient:
+            MailService.send_provider_linked(recipient, event.payload.get("provider", ""))
+        return
+    if event.event_type == "account.provider_unlinked.v1":
+        recipient = _active_recipient_email(event.aggregate_id)
+        if recipient:
+            MailService.send_provider_unlinked(recipient, event.payload.get("provider", ""))
+        return
+    if event.event_type == "moderation.content_hidden.v1":
+        user_id = event.payload.get("author_id")
+        recipient = _active_recipient_email(user_id) if user_id else None
+        if recipient:
+            MailService.send_moderation_hidden(
+                recipient, target_kind=event.payload.get("target_kind", "topic"),
+            )
         return
     try:
         recipient, token = issue_email_verification(event.aggregate_id)
     except EmailVerificationError:
         return
     link = origin + reverse("verify-email") + "#" + urlencode({"token": token})
-    if send_mail(
-        "确认你的 ByteMoot 邮箱",
-        f"请在 24 小时内打开此链接并提交确认：\n{link}\n",
-        None, [recipient],
-    ) != 1:
-        raise RuntimeError("Verification email was not accepted")
+    MailService.send_verification(recipient, link)
 
 
 def process_next_registration(origin):
-    """Process one due registration event. SMTP delivery is at least once."""
+    """Process one due mail event. SMTP delivery is at least once."""
     event = _claim()
     if event is None:
         return False
@@ -86,7 +107,7 @@ def process_next_registration(origin):
     try:
         _deliver(event, origin)
     except Exception:
-        logger.warning("Verification delivery failed for event %s", event.pk)
+        logger.warning("Mail delivery failed for event %s", event.pk)
         if event.attempts >= MAX_ATTEMPTS:
             update["status"] = state.FAILED
         else:

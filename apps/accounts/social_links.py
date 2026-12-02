@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from allauth.account.models import EmailAddress
 from allauth.socialaccount.models import SocialAccount
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -5,6 +7,7 @@ from django.db import IntegrityError, transaction
 from django.utils.crypto import constant_time_compare
 from django.views.decorators.debug import sensitive_variables
 
+from apps.notifications.models import OutboxEvent
 from apps.siteconfig.models import ChangeLog
 
 from .models import SecurityEvent, User
@@ -46,6 +49,13 @@ def link_identity(*, user_id, identity, auth_hash, address=None):
         reason="User connected a provider",
     )
     record_security_event(user.pk, SecurityEvent.Kind.SOCIAL_LINKED, address=address)
+    OutboxEvent.objects.create(
+        event_type="account.provider_linked.v1",
+        aggregate_type="user",
+        aggregate_id=user.pk,
+        payload={"provider": identity.provider},
+        idempotency_key=f"provider-linked:{user.pk}:{identity.provider}:{uuid4().hex}",
+    )
 
 
 @sensitive_variables("password")
@@ -75,6 +85,13 @@ def unlink_identity(*, user_id, account_id, password, address=None):
         reason="User disconnected a provider",
     )
     record_security_event(user.pk, SecurityEvent.Kind.SOCIAL_UNLINKED, address=address)
+    OutboxEvent.objects.create(
+        event_type="account.provider_unlinked.v1",
+        aggregate_type="user",
+        aggregate_id=user.pk,
+        payload={"provider": provider},
+        idempotency_key=f"provider-unlinked:{user.pk}:{provider}:{uuid4().hex}",
+    )
     return user
 
 

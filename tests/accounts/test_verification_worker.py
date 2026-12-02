@@ -272,15 +272,18 @@ def test_password_recovery_is_private_and_single_use(client, channel):
     assert process_next_registration(ORIGIN)
     assert not process_next_registration(ORIGIN)
     message, = mail.outbox
-    url = urlsplit(message.body.strip())
+    assert "30 分钟" in message.body and "忽略" in message.body
+    reset_line = next(line.strip() for line in message.body.splitlines() if line.startswith(ORIGIN))
+    url = urlsplit(reset_line)
     data = {
         "token": parse_qs(url.fragment)["token"][0],
         "password": "replacement-test-password-382!",
         "confirmation": "replacement-test-password-382!",
     }
     assert client.get(url.path).status_code == 200
-    assert client.post(url.path, data).status_code == 302
-    assert client.post(url.path, data).status_code == 400
+    with patch("apps.web.views._auth_budget", return_value=True):
+        assert client.post(url.path, data).status_code == 302
+        assert client.post(url.path, data).status_code == 400
     registered_user.refresh_from_db()
     assert registered_user.check_password(data["password"])
     assert ChangeLog.objects.filter(actor=registered_user, subject="password_recovered").exists()

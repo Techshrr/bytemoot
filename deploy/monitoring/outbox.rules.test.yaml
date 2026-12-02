@@ -12,6 +12,8 @@ tests:
         values: '0 300 360 420 0 0 0'
       - series: 'node_textfile_mtime_seconds{file="/collector/bytemoot-outbox.prom"}'
         values: '0 0 0 0 0 0 0 420'
+      - series: 'bytemoot_outbox_unknown_pending'
+        values: '0 1 1 1 0 0 0'
     alert_rule_test:
       - eval_time: 2m
         alertname: ByteMootOutboxFailed
@@ -40,6 +42,13 @@ tests:
           - exp_labels: {file: /collector/bytemoot-outbox.prom, severity: warning}
       - eval_time: 7m
         alertname: ByteMootOutboxMetricsStale
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ByteMootOutboxUnknownPending
+        exp_alerts:
+          - exp_labels: {severity: warning}
+      - eval_time: 4m
+        alertname: ByteMootOutboxUnknownPending
         exp_alerts: []
   - interval: 1m
     input_series:

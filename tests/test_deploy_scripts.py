@@ -173,6 +173,20 @@ def test_deploy_scripts_bash_syntax_and_fail_closed_guards(tmp_path):
     res = _run_bash(["scripts/preflight.sh", _to_bash_path(bad_proxy_env)])
     assert res.returncode != 0 and "DJANGO_TRUSTED_CLIENT_IP_PROXIES" in res.stderr
 
+    # scripts/preflight.sh refuses BYTEMOOT_PITR_ENABLED=1 without R2 config/secrets (F-01).
+    bad_pitr_env = tmp_path / "bad-pitr.env"
+    bad_pitr_env.write_text(
+        f"COMPOSE_PROJECT_NAME=bytemoot-prod\n"
+        f"BYTEMOOT_IMAGE=ghcr.io/techshrr/bytemoot@sha256:{'a' * 64}\n"
+        f"BYTEMOOT_SECRETS_DIR={_to_bash_path(secrets_dir)}\n"
+        f"DJANGO_TRUST_PROXY=1\n"
+        f"DJANGO_TRUSTED_CLIENT_IP_PROXIES=172.16.0.0/12\n"
+        f"BYTEMOOT_PITR_ENABLED=1\n",
+        encoding="utf-8",
+    )
+    res = _run_bash(["scripts/preflight.sh", _to_bash_path(bad_pitr_env)])
+    assert res.returncode != 0 and "BACKUP_S3_ENDPOINT_URL" in res.stderr
+
 
 def test_offsite_backup_upload_download_list_and_safe_prune(tmp_path, monkeypatch):
     script_path = ROOT / "deploy/offsite-backup.py"

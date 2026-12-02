@@ -92,6 +92,10 @@ bytemoot_build_compose_args() {
   if [[ -n "$(bytemoot_env_get "$env_file" R2_BUCKET)" ]]; then
     BYTEMOOT_COMPOSE_ARGS+=(-f compose.media.r2.yaml)
   fi
+  if [[ "$(bytemoot_env_get "$env_file" BYTEMOOT_PITR_ENABLED "0")" == "1" ]]; then
+    BYTEMOOT_COMPOSE_ARGS+=(-f compose.pitr.yaml)
+    BYTEMOOT_SERVICES+=(wal-archiver)
+  fi
 }
 
 bytemoot_wait_db_redis() {

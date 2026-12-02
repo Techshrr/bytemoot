@@ -1,0 +1,67 @@
+rule_files:
+  - backup.rules.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'bytemoot_wal_archive_consecutive_failures'
+        values: '0 1 2 2 0 0 0 0'
+      - series: 'bytemoot_wal_archive_pending_segments'
+        values: '0 5 6 7 0 0 0 0'
+      - series: 'bytemoot_wal_archive_spool_free_percent'
+        values: '50 12 10 9 50 50 50 50'
+      - series: 'bytemoot_wal_archive_last_success_timestamp_seconds'
+        values: '100 100 100 100 100 100 100 100 100 100 100 100'
+      - series: 'node_textfile_mtime_seconds{file="/collector/bytemoot-wal-archive.prom"}'
+        values: '0 0 0 0 0 0 0 420'
+      - series: 'bytemoot_backup_last_exit_code'
+        values: '0 1 1 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ByteMootWalArchiveFailing
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ByteMootWalArchiveFailing
+        exp_alerts:
+          - exp_labels: {severity: critical}
+      - eval_time: 3m
+        alertname: ByteMootWalArchiveBacklog
+        exp_alerts:
+          - exp_labels: {severity: warning}
+      - eval_time: 3m
+        alertname: ByteMootWalSpoolLowDisk
+        exp_alerts:
+          - exp_labels: {severity: critical}
+      - eval_time: 2m
+        alertname: ByteMootBackupFailed
+        exp_alerts:
+          - exp_labels: {severity: critical}
+      - eval_time: 3m
+        alertname: ByteMootBackupFailed
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ByteMootWalArchiveMetricsStale
+        exp_alerts:
+          - exp_labels: {file: /collector/bytemoot-wal-archive.prom, severity: critical}
+      - eval_time: 10m
+        alertname: ByteMootWalArchiveStale
+        exp_alerts:
+          - exp_labels: {severity: critical}
+  - interval: 1h
+    input_series:
+      - series: 'bytemoot_backup_last_success_timestamp_seconds'
+        values: '0x28'
+      - series: 'node_textfile_mtime_seconds{file="/collector/bytemoot-backup.prom"}'
+        values: '0x28'
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: ByteMootBackupOverdue
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: ByteMootBackupOverdue
+        exp_alerts:
+          - exp_labels: {severity: critical}
+      - eval_time: 27h
+        alertname: ByteMootBackupMetricsStale
+        exp_alerts:
+          - exp_labels: {file: /collector/bytemoot-backup.prom, severity: warning}

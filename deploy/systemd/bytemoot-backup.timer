@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily ByteMoot Encrypted Off-Site Backup Timer
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+RandomizedDelaySec=900
+Persistent=true
+Unit=bytemoot-backup.service
+
+[Install]
+WantedBy=timers.target

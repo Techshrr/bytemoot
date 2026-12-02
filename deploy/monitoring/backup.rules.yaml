@@ -1,0 +1,43 @@
+groups:
+  - name: bytemoot-backup-pitr
+    rules:
+      - alert: ByteMootWalArchiveFailing
+        expr: bytemoot_wal_archive_consecutive_failures > 0
+        for: 2m
+        labels:
+          severity: critical
+      - alert: ByteMootWalArchiveBacklog
+        expr: bytemoot_wal_archive_pending_segments >= 5
+        for: 2m
+        labels:
+          severity: warning
+      - alert: ByteMootWalArchiveStale
+        expr: bytemoot_wal_archive_last_success_timestamp_seconds > 0 and (time() - bytemoot_wal_archive_last_success_timestamp_seconds > 360)
+        for: 2m
+        labels:
+          severity: critical
+      - alert: ByteMootWalSpoolLowDisk
+        expr: bytemoot_wal_archive_spool_free_percent < 15
+        for: 2m
+        labels:
+          severity: critical
+      - alert: ByteMootWalArchiveMetricsStale
+        expr: time() - node_textfile_mtime_seconds{file=~"(.*/)?bytemoot-wal-archive[.]prom"} > 180
+        for: 2m
+        labels:
+          severity: critical
+      - alert: ByteMootBackupFailed
+        expr: bytemoot_backup_last_exit_code != 0
+        for: 1m
+        labels:
+          severity: critical
+      - alert: ByteMootBackupOverdue
+        expr: time() - bytemoot_backup_last_success_timestamp_seconds > 93600
+        for: 5m
+        labels:
+          severity: critical
+      - alert: ByteMootBackupMetricsStale
+        expr: time() - node_textfile_mtime_seconds{file=~"(.*/)?bytemoot-backup[.]prom"} > 93600
+        for: 5m
+        labels:
+          severity: warning

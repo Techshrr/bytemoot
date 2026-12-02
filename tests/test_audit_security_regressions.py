@@ -27,8 +27,8 @@ from apps.accounts.models import SecurityEvent, User
 from apps.accounts.recovery import reset_password
 from apps.accounts.services import RegistrationService, VerifiedSocialIdentity
 from apps.discussions.models import Reply, Topic
-from apps.moderation.services import review_report, submit_report
-from apps.nodes.models import Group, Node, NodeModerator
+from apps.moderation.services import review_report, set_node_moderator, submit_report
+from apps.nodes.models import Group, Node
 from apps.notifications.models import OutboxEvent
 from apps.notifications.worker import process_next_registration
 from apps.siteconfig.models import RegistrationPolicy, SiteSettings
@@ -63,9 +63,10 @@ def _make_animated_gif() -> bytes:
 def test_sec003_regular_user_and_node_moderator_get_403_on_manage_endpoints():
     group = Group.objects.create(slug="sec-g", name="Sec")
     node = Node.objects.create(group=group, slug="sec-n", name="Sec Node")
+    admin = User.objects.create_superuser("secadmin", "secadmin@example.test", PASSWORD)
     member = _create_active_user("regmember", "regmember@example.test")
     moderator = _create_active_user("nodemod", "nodemod@example.test")
-    NodeModerator.objects.create(node=node, user=moderator)
+    set_node_moderator(actor_id=admin.pk, user_id=moderator.pk, node_id=node.pk, enabled=True)
 
     for user in (member, moderator):
         c = Client()

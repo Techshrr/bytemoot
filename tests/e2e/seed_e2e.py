@@ -31,7 +31,6 @@ def main() -> None:
         pk=1,
         defaults={
             "site_name": "ByteMoot",
-            "site_tagline": "Calm developer discussions",
         },
     )
     RegistrationPolicy.objects.update_or_create(

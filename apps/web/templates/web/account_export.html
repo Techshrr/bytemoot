@@ -1,5 +1,5 @@
 {% extends "web/base.html" %}
-{% block title %}导出账户资料 · ByteMoot{% endblock %}
+{% block title %}导出账户资料 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <h1>导出账户资料</h1>
   <p class="meta-text">下载账户资料、可导出的发帖内容、收藏和关注记录。</p>
@@ -8,11 +8,15 @@
   {% endif %}
   {% if status == 400 %}<p class="status-banner is-error" role="status">请检查当前密码。</p>{% endif %}
   {% if status == 429 or status == 503 %}<p class="status-banner is-error" role="status">请稍后再试。</p>{% endif %}
-  <form method="post">
-    {% csrf_token %}
-    <label>当前密码 <input type="password" name="password" required></label>
-    <div class="form-actions">
-      <button type="submit">下载资料</button>
-    </div>
-  </form>
+  {% if not has_password %}
+    <p class="status-banner">你当前尚未设置本地密码。请先通过<a href="{% url 'recover-account' %}">忘记密码 / 设置密码</a>向已验证主邮箱发送重置邮件，完成设密后再导出账户资料。</p>
+  {% else %}
+    <form method="post">
+      {% csrf_token %}
+      <label>当前密码 <input type="password" name="password" autocomplete="current-password" required></label>
+      <div class="form-actions">
+        <button type="submit">下载资料</button>
+      </div>
+    </form>
+  {% endif %}
 {% endblock %}

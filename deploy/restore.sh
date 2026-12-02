@@ -11,8 +11,9 @@ Usage:
   Restore AEAD-authenticated BMENC1 backup (.tar.gz.enc) or verified plain directory into a clean target deployment:
     BYTEMOOT_RELEASE_READY=true deploy/restore.sh --approved --confirm-empty-db --backup PATH \
       [--decrypt-passphrase-file FILE] [--env-file .env] \
-      [--expect-source-project PROJ] [--expect-kind KIND] [--expect-backup-id UUID] [--max-backup-age-hours H] \
-      [--skip-start-web]
+      [--expect-source-project PROJ] [--expect-kind KIND] [--expect-backup-id UUID] \
+      [--max-backup-age-hours H | --historical-restore] \
+      [--restore-media-to-r2] [--skip-start-web]
 EOF
   exit 2
 }
@@ -25,7 +26,9 @@ ENV_FILE=".env"
 EXPECT_SOURCE_PROJECT=""
 EXPECT_KIND="full"
 EXPECT_BACKUP_ID=""
-MAX_BACKUP_AGE_HOURS=""
+MAX_BACKUP_AGE_HOURS="168"
+HISTORICAL_RESTORE=0
+RESTORE_MEDIA_TO_R2=0
 SKIP_START_WEB=0
 
 while [[ $# -gt 0 ]]; do
@@ -39,6 +42,8 @@ while [[ $# -gt 0 ]]; do
     --expect-kind) EXPECT_KIND="${2:?--expect-kind requires a backup kind}"; shift 2 ;;
     --expect-backup-id) EXPECT_BACKUP_ID="${2:?--expect-backup-id requires a UUID}"; shift 2 ;;
     --max-backup-age-hours) MAX_BACKUP_AGE_HOURS="${2:?--max-backup-age-hours requires a number}"; shift 2 ;;
+    --historical-restore) HISTORICAL_RESTORE=1; shift ;;
+    --restore-media-to-r2) RESTORE_MEDIA_TO_R2=1; shift ;;
     --skip-start-web) SKIP_START_WEB=1; shift ;;
     *) usage ;;
   esac
@@ -63,6 +68,11 @@ bytemoot_validate_digest "$IMAGE"
 bytemoot_validate_project "$PROJECT"
 bytemoot_build_compose_args "$ENV_FILE"
 
+# Default expected source project to target project to prevent silent cross-environment replay.
+if [[ -z "$EXPECT_SOURCE_PROJECT" ]]; then
+  EXPECT_SOURCE_PROJECT="$PROJECT"
+fi
+
 umask 077
 stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/bytemoot-restore.XXXXXXXX")"
 chmod 700 "$stage_dir"
@@ -84,7 +94,6 @@ if [[ -f "$BACKUP_PATH" ]]; then
     exit 2
   }
 
-  # Pull immutable image before crypto helper if host lacks python3-cryptography.
   if ! python3 -c 'import cryptography' >/dev/null 2>&1; then
     echo "Pulling immutable release image ${IMAGE} for AEAD verification..."
     docker pull "$IMAGE"
@@ -96,15 +105,16 @@ if [[ -f "$BACKUP_PATH" ]]; then
     --input "$BACKUP_PATH"
     --output "$dec_archive"
     --passphrase-file "$DECRYPT_PASSPHRASE_FILE"
+    --expect-project "$EXPECT_SOURCE_PROJECT"
     --expect-kind "$EXPECT_KIND"
   )
-  if [[ -n "$EXPECT_SOURCE_PROJECT" ]]; then
-    decrypt_args+=(--expect-project "$EXPECT_SOURCE_PROJECT")
-  fi
   if [[ -n "$EXPECT_BACKUP_ID" ]]; then
     decrypt_args+=(--expect-backup-id "$EXPECT_BACKUP_ID")
   fi
-  if [[ -n "$MAX_BACKUP_AGE_HOURS" ]]; then
+  if [[ "$HISTORICAL_RESTORE" -eq 1 ]]; then
+    echo "Authorized historical restore mode: freshness ceiling bypassed; full AEAD/identity verification still enforced."
+    decrypt_args+=(--historical-restore)
+  else
     decrypt_args+=(--max-age-hours "$MAX_BACKUP_AGE_HOURS")
   fi
 
@@ -156,7 +166,6 @@ bytemoot_wait_db_redis 90
 
 pg_cid="$(docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" ps -q postgres)"
 
-# Refuse to overwrite a populated ByteMoot database automatically.
 existing_users="$(docker exec --user postgres "$pg_cid" sh -ec '
   psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -tAc "SELECT count(*) FROM accounts_user" 2>/dev/null || echo 0
 ' | tr -d '[:space:]')"
@@ -174,10 +183,22 @@ docker exec -i --user postgres "$pg_cid" sh -ec '
 echo "Checking migration consistency with ${IMAGE}..."
 docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" run --rm web python manage.py migrate --check
 
-if [[ -d "${bundle_dir}/media" ]] && [[ -z "$(bytemoot_env_get "$ENV_FILE" R2_BUCKET)" ]]; then
-  echo "Restoring local media objects into private_media volume..."
-  tar -C "${bundle_dir}/media" -cf - . \
-    | docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" run --rm -T --no-deps web tar -C /app/private/media -xf -
+target_r2_bucket="$(bytemoot_env_get "$ENV_FILE" R2_BUCKET "")"
+if [[ -d "${bundle_dir}/media" ]]; then
+  if [[ -z "$target_r2_bucket" ]]; then
+    echo "Restoring local media objects into private_media volume..."
+    tar -C "${bundle_dir}/media" -cf - . \
+      | docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" run --rm -T --no-deps web tar -C /app/private/media -xf -
+  elif [[ "$RESTORE_MEDIA_TO_R2" -eq 1 ]]; then
+    echo "Restoring media objects from backup bundle into target R2 bucket '${target_r2_bucket}'..."
+    tar -C "${bundle_dir}/media" -cf - . \
+      | docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" run --rm -T --no-deps web tar -C /app/private/media -xf -
+    docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" run --rm \
+      -e MEDIA_STORAGE_BACKEND=apps.media.storage.PrivateLocalStorage \
+      web python manage.py copy_media_objects --apply
+  else
+    echo "Note: R2_BUCKET='${target_r2_bucket}' is configured; verifying existing R2 objects (pass --restore-media-to-r2 to hydrate a fresh R2 bucket from the backup bundle)."
+  fi
 fi
 
 echo "Verifying active media objects against restored PostgreSQL..."

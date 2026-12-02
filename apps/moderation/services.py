@@ -7,6 +7,7 @@ from apps.discussions.models import Reply, Topic
 from apps.discussions.selectors import public_topics
 from apps.discussions.services import refresh_reply_summary
 from apps.nodes.models import Node
+from apps.notifications.models import OutboxEvent
 
 from .models import Action, Report, RoleGrant
 from .permissions import accessible_reports, can_moderate_node
@@ -163,12 +164,15 @@ def review_report(*, actor_id, report_id, decision, reason):
         "affected_user_id": report.user_id,
     }
     action = "REJECT_REPORT"
+    hidden_author_id = None
+    hidden_kind = None
     if decision == "hide":
         if report.topic_id:
             topic = Topic.objects.select_for_update().get(pk=report.topic_id)
             if topic.status == Topic.Status.PUBLISHED:
                 topic.status = Topic.Status.HIDDEN
                 topic.save(update_fields=["status", "updated_at"])
+                hidden_author_id, hidden_kind = topic.author_id, "topic"
             action = "HIDE_TOPIC"
         elif report.reply_id:
             reply_topic_id = Reply.objects.values_list("topic_id", flat=True).get(
@@ -180,10 +184,21 @@ def review_report(*, actor_id, report_id, decision, reason):
                 reply.status = Topic.Status.HIDDEN
                 reply.save(update_fields=["status"])
                 refresh_reply_summary(topic)
+                hidden_author_id, hidden_kind = reply.author_id, "reply"
             action = "HIDE_REPLY"
         else:
             raise ValidationError("This report cannot hide content.")
     report.status = Report.Status.RESOLVED if decision == "hide" else Report.Status.REJECTED
     report.resolved_at = timezone.now()
     report.save(update_fields=["status", "resolved_at"])
-    Action.objects.create(actor_id=actor_id, report=report, action=action, reason=reason, **target)
+    mod_action = Action.objects.create(
+        actor_id=actor_id, report=report, action=action, reason=reason, **target,
+    )
+    if hidden_author_id is not None and hidden_kind is not None:
+        OutboxEvent.objects.create(
+            event_type="moderation.content_hidden.v1",
+            aggregate_type="moderation_action",
+            aggregate_id=mod_action.pk,
+            payload={"author_id": hidden_author_id, "target_kind": hidden_kind},
+            idempotency_key=f"moderation-hidden:{mod_action.pk}",
+        )

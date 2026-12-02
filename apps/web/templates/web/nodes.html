@@ -1,5 +1,6 @@
 {% extends "web/base.html" %}
-{% block title %}节点 · ByteMoot{% endblock %}
+{% block head_meta %}{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}{% endblock %}
+{% block title %}节点 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">
     <h1>节点导航</h1>

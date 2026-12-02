@@ -56,8 +56,15 @@ class Command(BaseCommand):
             age = int((now - oldest).total_seconds()) if oldest else 0
             workers[name] = {**row, "oldest_due_age_seconds": age}
         age = max(worker["oldest_due_age_seconds"] for worker in workers.values())
+        unknown_pending = OutboxEvent.objects.exclude(
+            event_type__in=WORKER_EVENTS,
+        ).filter(status__in=[states.PENDING, states.PROCESSING, states.FAILED]).count()
         summary = {name: sum(worker[name] for worker in workers.values()) for name in counters}
-        summary.update(oldest_due_age_seconds=age, workers=workers)
+        summary.update(
+            oldest_due_age_seconds=age,
+            unknown_pending=unknown_pending,
+            workers=workers,
+        )
         if options["format"] == "prometheus":
             lines = []
             for metric in (*counters, "oldest_due_age_seconds"):
@@ -65,6 +72,8 @@ class Command(BaseCommand):
                 lines.append(f"# TYPE {metric_name} gauge")
                 for worker_name, values in workers.items():
                     lines.append(f'{metric_name}{{worker="{worker_name}"}} {values[metric]}')
+            lines.append("# TYPE bytemoot_outbox_unknown_pending gauge")
+            lines.append(f"bytemoot_outbox_unknown_pending {unknown_pending}")
             metrics = "\n".join(lines) + "\n"
             if output_file is None:
                 self.stdout.write(metrics)
@@ -72,7 +81,7 @@ class Command(BaseCommand):
                 self._write_snapshot(output_file, metrics)
         else:
             self.stdout.write(json.dumps(summary, sort_keys=True))
-        if summary["failed"] or summary["expired_leases"] or age >= age_limit:
+        if summary["failed"] or summary["expired_leases"] or unknown_pending or age >= age_limit:
             raise CommandError("Outbox requires attention.")
 
     def _write_snapshot(self, path, metrics):

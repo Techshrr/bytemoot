@@ -1,0 +1,15 @@
+[Unit]
+Description=ByteMoot Scheduled Encrypted Off-Site Backup
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/bytemoot
+ExecStart=/usr/bin/env bash /opt/bytemoot/deploy/scheduled-backup.sh /opt/bytemoot/.env
+Nice=10
+IOSchedulingClass=best-effort
+NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=journal
+StandardError=journal

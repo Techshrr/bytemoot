@@ -1,0 +1,93 @@
+# Continuous PostgreSQL WAL archiving & encrypted off-site PITR overlay (F-01).
+# Activated automatically by deploy/_common.sh when BYTEMOOT_PITR_ENABLED=1.
+#
+# RPO budget (target <= 300s / 5 minutes even on low-traffic sites):
+#   - archive_timeout=180s forces PostgreSQL to switch and archive active WAL
+#     at least every 3 minutes whenever any transaction has occurred.
+#   - Remaining <=120s budget covers BMENC1 AES-256-GCM encryption, spool scan,
+#     Cloudflare R2 upload, and transient retry margin.
+services:
+  postgres:
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=180
+      - -c
+      - >-
+        archive_command=sh -ec '
+        umask 077;
+        mkdir -p /var/lib/bytemoot-wal-spool/pending /var/lib/bytemoot-wal-spool/staging /var/lib/bytemoot-wal-spool/encrypted;
+        free_pct=$(df -P /var/lib/bytemoot-wal-spool | awk "NR==2 {gsub(/%/, \"\", \$5); print 100 - \$5}");
+        [ "${free_pct:-0}" -ge 10 ] || { echo "WAL spool disk headroom below 10%" >&2; exit 1; };
+        dst="/var/lib/bytemoot-wal-spool/pending/$1";
+        tmp="/var/lib/bytemoot-wal-spool/staging/$1.$$";
+        if [ -f "$dst" ]; then
+          cmp -s "$2" "$dst" && exit 0 || exit 1;
+        fi;
+        cp "$2" "$tmp" && mv -f "$tmp" "$dst"
+        ' -- "%f" "%p"
+    volumes:
+      - wal_spool:/var/lib/bytemoot-wal-spool
+
+  wal-archiver:
+    image: ${BYTEMOOT_IMAGE:?Set BYTEMOOT_IMAGE to an immutable GHCR digest}
+    restart: unless-stopped
+    # Match postgres:18.6-bookworm UID/GID (999:999) so wal-archiver runs non-root
+    # while keeping plaintext WAL spool files mode 0600/0700 private to UID 999.
+    user: "999:999"
+    entrypoint: ["python", "/opt/bytemoot-backup/wal-archiver-daemon.py"]
+    environment:
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-bytemoot-prod}
+      BACKUP_S3_ENDPOINT_URL: ${BACKUP_S3_ENDPOINT_URL:?Set BACKUP_S3_ENDPOINT_URL}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:?Set BACKUP_S3_BUCKET}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-auto}
+      BACKUP_S3_ACCESS_KEY_ID_FILE: /run/secrets/backup_s3_access_key_id
+      BACKUP_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/backup_s3_secret_access_key
+      BACKUP_WAL_PREFIX: ${BACKUP_WAL_PREFIX:-}
+      BYTEMOOT_BACKUP_PASSPHRASE_FILE: /run/secrets/backup_passphrase
+      BYTEMOOT_WAL_SPOOL_DIR: /var/lib/bytemoot-wal-spool
+      BYTEMOOT_WAL_METRICS_FILE: /var/lib/bytemoot-metrics/bytemoot-wal-archive.prom
+      BYTEMOOT_WAL_POLL_SECONDS: ${BYTEMOOT_WAL_POLL_SECONDS:-5}
+      BYTEMOOT_WAL_MIN_FREE_PERCENT: ${BYTEMOOT_WAL_MIN_FREE_PERCENT:-10}
+    volumes:
+      - wal_spool:/var/lib/bytemoot-wal-spool
+      - ${BYTEMOOT_METRICS_DIR:-./deploy/metrics}:/var/lib/bytemoot-metrics
+      - ./deploy/wal-archiver-daemon.py:/opt/bytemoot-backup/wal-archiver-daemon.py:ro
+      - ./deploy/backup-crypto.py:/opt/bytemoot-backup/backup-crypto.py:ro
+      - ./deploy/offsite-backup.py:/opt/bytemoot-backup/offsite-backup.py:ro
+    secrets:
+      - backup_passphrase
+      - backup_s3_access_key_id
+      - backup_s3_secret_access_key
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [internal, egress]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os, time; p='/var/lib/bytemoot-metrics/bytemoot-wal-archive.prom'; assert os.path.isfile(p) and (time.time() - os.path.getmtime(p)) < 120",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  wal_spool: {}
+
+secrets:
+  backup_passphrase:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/backup_passphrase
+  backup_s3_access_key_id:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/backup_s3_access_key_id
+  backup_s3_secret_access_key:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/backup_s3_secret_access_key

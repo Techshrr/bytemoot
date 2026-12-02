@@ -1,9 +1,9 @@
 {% extends "web/base.html" %}
-{% block title %}登录 · ByteMoot{% endblock %}
+{% block title %}登录 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block topbar %}{% endblock %}
 {% block shell_class %} layout-narrow{% endblock %}
 {% block content %}
-  <h1>登录 · ByteMoot</h1>
+  <h1>登录 · {{ site.site_name|default:"ByteMoot" }}</h1>
   {% if message %}<p class="status-banner is-error" role="status">{{ message }}</p>{% endif %}
   <form method="post" action="{% url 'login' %}">
     {% csrf_token %}

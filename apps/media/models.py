@@ -14,7 +14,7 @@ class Asset(models.Model):
         DELETED = "DELETED"
 
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.RESTRICT)
-    purpose = models.CharField(max_length=24, choices=Purpose)
+    purpose = models.CharField(max_length=24, choices=Purpose, default=Purpose.ATTACHMENT)
     storage_key = models.CharField(max_length=512, unique=True)
     mime_type = models.CharField(max_length=128)
     size_bytes = models.PositiveBigIntegerField()

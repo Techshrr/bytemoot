@@ -16,7 +16,6 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from apps.accounts.models import User
-from apps.notifications.models import OutboxEvent
 from apps.siteconfig.models import ChangeLog
 
 from .errors import InvitationError
@@ -76,13 +75,6 @@ def _audit(actor, invitation, action, old_values):
         new_values=values,
         reason=f"Invitation {action}",
         request_id=uuid.uuid4(),
-    )
-    OutboxEvent.objects.create(
-        event_type=f"invitation.{action}.v1",
-        aggregate_type="invitation",
-        aggregate_id=invitation.pk,
-        payload={"invitation_id": invitation.pk, "actor_id": actor.pk},
-        idempotency_key=f"invitation-{action}:{invitation.pk}",
     )
 
 

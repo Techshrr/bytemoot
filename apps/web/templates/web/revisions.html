@@ -1,6 +1,6 @@
 {% extends "web/base.html" %}
 {% load discussion_text %}
-{% block title %}修订历史 · {{ topic.title }} · ByteMoot{% endblock %}
+{% block title %}修订历史 · {{ topic.title }} · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <nav class="breadcrumb" aria-label="导航路径">
     <a href="{% url 'home' %}">首页</a>

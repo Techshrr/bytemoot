@@ -37,23 +37,38 @@ def test_sitemap_and_canonical_follow_public_visibility(client, settings, monkey
 
     origin = "http://testserver"
     assert origin + "/sitemap-topics.xml?p=2" in locations("/sitemap.xml")
-    assert locations("/sitemap-nodes.xml") == [origin + "/nodes/open/"]
-    assert locations("/sitemap-topics.xml") == [f"{origin}/topics/{first.pk}/"]
-    assert locations("/sitemap-topics.xml?p=2") == [f"{origin}/topics/{second.pk}/"]
+    assert locations("/sitemap-nodes.xml") == [origin + "/go/open"]
+    assert locations("/sitemap-topics.xml") == [f"{origin}/t/{first.pk}"]
+    assert locations("/sitemap-topics.xml?p=2") == [f"{origin}/t/{second.pk}"]
     assert (origin + "/sitemap.xml").encode() in client.get("/robots.txt").content
-    public_response = client.get(f"/topics/{first.pk}/?utm_source=test")
+    public_response = client.get(f"/t/{first.pk}?utm_source=test")
     assert "X-Robots-Tag" not in public_response
     page = public_response.content.decode()
-    assert f'<link rel="canonical" href="{origin}/topics/{first.pk}/">' in page
+    assert f'<link rel="canonical" href="{origin}/t/{first.pk}">' in page
     assert 'content="A &amp; &quot;B&quot;"' in page
+    assert f'<link rel="canonical" href="{origin}/">' in client.get("/").content.decode()
+    assert f'<link rel="canonical" href="{origin}/nodes">' in client.get("/nodes").content.decode()
+    assert (
+        f'<link rel="canonical" href="{origin}/go/open">'
+        in client.get("/go/open").content.decode()
+    )
+    # Permission-checked 301 compatibility redirects for legacy URLs.
+    legacy_node = client.get("/nodes/open/")
+    assert legacy_node.status_code == 301 and legacy_node.url == "/go/open"
+    assert client.get("/nodes/hidden/").status_code == 404
+    legacy_topic = client.get(f"/topics/{first.pk}/")
+    assert legacy_topic.status_code == 301 and legacy_topic.url == f"/t/{first.pk}"
+    legacy_member = client.get(f"/members/{actor.username}/")
+    assert legacy_member.status_code == 301 and legacy_member.url == f"/u/{actor.pk}"
     first.status = Topic.Status.HIDDEN
     first.save(update_fields=["status"])
-    assert locations("/sitemap-topics.xml") == [f"{origin}/topics/{second.pk}/"]
+    assert client.get(f"/topics/{first.pk}/").status_code == 404
+    assert locations("/sitemap-topics.xml") == [f"{origin}/t/{second.pk}"]
     assert client.get("/sitemap-topics.xml?p=2").status_code == 404
     second.status = Topic.Status.DELETED
     second.save(update_fields=["status"])
     for topic in (first, second):
-        response = client.get(f"/topics/{topic.pk}/")
+        response = client.get(f"/t/{topic.pk}")
         assert response.status_code == 404
         assert response["X-Robots-Tag"] == "noindex, nofollow"
         assert b'rel="canonical"' not in response.content
@@ -88,7 +103,9 @@ def test_indexing_requires_deployment_and_database_flags(client, settings):
     settings.ALLOW_ROBOTS_INDEXING = True
     assert "noindex" in client.get("/")["X-Robots-Tag"]
     call_command("set_robots_indexing", "allow", **options)
-    assert b"Allow: /topics/" in client.get("/robots.txt").content
+    robots_body = client.get("/robots.txt").content
+    assert b"Allow: /t/" in robots_body and b"Allow: /go/" in robots_body
+    assert b"Allow: /u/" in robots_body and b"Allow: /nodes$" in robots_body
     assert "X-Robots-Tag" not in client.get("/")
     assert "noindex" in client.get("/accounts/login/")["X-Robots-Tag"]
     settings.ALLOW_ROBOTS_INDEXING = False

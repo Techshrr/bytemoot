@@ -1,10 +1,11 @@
 {% extends "web/base.html" %}
-{% block title %}个人资料 · ByteMoot{% endblock %}
+{% block head_meta %}{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}{% endblock %}
+{% block title %}个人资料 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   {% if form %}
     <div class="panel-header">
       <h1>编辑个人资料</h1>
-      <a class="meta-text" href="{% url 'member-profile' request.user.username %}">查看公开主页</a>
+      <a class="meta-text" href="{% url 'member-profile' request.user.pk %}">查看公开主页</a>
     </div>
     <form method="post">
       {% csrf_token %}

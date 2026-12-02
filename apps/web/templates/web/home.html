@@ -1,14 +1,10 @@
 {% extends "web/base.html" %}
-{% block head_meta %}<meta name="description" content="{{ site.site_description }}">{% endblock %}
+{% block head_meta %}
+  {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
+  <meta name="description" content="{{ site.site_description }}">
+{% endblock %}
 {% block title %}{{ site.site_name }}{% endblock %}
 {% block shell_class %} layout-with-sidebar{% endblock %}
-{% block logout_control %}
-  <a href="{% url 'export-account' %}">导出账户资料</a>
-  <form method="post" action="{% url 'logout' %}">
-    {% csrf_token %}
-    <button type="submit" class="btn-secondary btn-sm">退出登录</button>
-  </form>
-{% endblock %}
 {% block content %}
   <div class="panel-header">
     <h1 id="recent-topics">最近讨论</h1>
@@ -25,7 +21,7 @@
           <div class="topic-row-meta">
             <a class="node-tag" href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a>
             <span>·</span>
-            <span>{% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author.username %}">{{ topic.author.username }}</a>{% endif %}</span>
+            <span>{% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a>{% endif %}</span>
             <span>·</span>
             <span>{{ topic.last_activity_at|date:"Y-m-d H:i" }}</span>
           </div>

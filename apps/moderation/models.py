@@ -32,7 +32,10 @@ class Report(models.Model):
 
     class Meta:
         db_table = "moderation_report"
-        indexes = [models.Index(fields=["status", "created_at"], name="idx_report_status_time")]
+        indexes = [
+            models.Index(fields=["status", "created_at"], name="idx_report_status_time"),
+            models.Index(fields=["reporter", "-created_at"], name="idx_report_reporter"),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=(
@@ -108,6 +111,7 @@ class Action(models.Model):
 
     class Meta:
         db_table = "moderation_action"
+        indexes = [models.Index(fields=["actor", "-created_at"], name="idx_moderation_actor")]
         constraints = [
             models.CheckConstraint(
                 condition=(

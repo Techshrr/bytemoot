@@ -37,6 +37,14 @@ except ValueError:
     raise ImproperlyConfigured('Invalid DJANGO_TRUSTED_CLIENT_IP_PROXIES CIDR') from None
 if any(network.prefixlen == 0 for network in TRUSTED_CLIENT_IP_PROXIES):
     raise ImproperlyConfigured('Client IP proxy trust cannot include every address')
+try:
+    TRUSTED_EDGE_PROXIES = tuple(
+        ip_network(value) for value in env_list('DJANGO_TRUSTED_EDGE_PROXIES')
+    )
+except ValueError:
+    raise ImproperlyConfigured('Invalid DJANGO_TRUSTED_EDGE_PROXIES CIDR') from None
+if any(network.prefixlen == 0 for network in TRUSTED_EDGE_PROXIES):
+    raise ImproperlyConfigured('Edge proxy trust cannot include every address')
 CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
 INSTALLED_APPS = [
     'django.contrib.auth', 'django.contrib.contenttypes', 'django.contrib.sessions',
@@ -62,7 +70,12 @@ WSGI_APPLICATION = 'config.wsgi.application'
 TEMPLATES = [{
     'BACKEND': 'django.template.backends.django.DjangoTemplates',
     'DIRS': [], 'APP_DIRS': True,
-    'OPTIONS': {'context_processors': ['django.template.context_processors.request']},
+    'OPTIONS': {
+        'context_processors': [
+            'django.template.context_processors.request',
+            'apps.web.context_processors.site_settings',
+        ],
+    },
 }]
 DATABASES = {'default': {
     'ENGINE': 'django.db.backends.postgresql',

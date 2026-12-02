@@ -121,6 +121,12 @@ def test_community_performance_baseline(topic_count, live_server):
         }))
         assert errors == 0
         assert memory_response.status_code == 200
+        # F-22: Explicit SQL query count & p95 regression ceilings (configurable for slower CI).
+        max_sql = 6 if route == "home" else 8
+        assert query_count <= max_sql, f"{route} executed {query_count} SQL queries (> {max_sql})"
+        p95_ms = timings[ceil(95 * len(timings) / 100) - 1]
+        max_p95_ms = float(os.environ.get("BYTEMOOT_BENCH_MAX_P95_MS", "2000"))
+        assert p95_ms <= max_p95_ms, f"{route} p95={p95_ms:.2f}ms exceeded {max_p95_ms}ms"
         if os.environ.get("BYTEMOOT_COMMUNITY_SQL_PLAN") == "1":
             explain_read_queries(route, topic_count, captured_queries)
         if route == "home" and os.environ.get("BYTEMOOT_COMMUNITY_COMPARE_FEED_INDEX") == "1":

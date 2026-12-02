@@ -1,5 +1,5 @@
 {% extends "web/base.html" %}
-{% block title %}举报 · ByteMoot{% endblock %}
+{% block title %}举报 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <nav class="breadcrumb" aria-label="导航路径">
     <a href="{% url 'home' %}">首页</a>

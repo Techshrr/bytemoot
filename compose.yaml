@@ -2,7 +2,7 @@
 name: ${COMPOSE_PROJECT_NAME:-bytemoot}
 services:
   postgres:
-    image: ${POSTGRES_IMAGE:-postgres:18.6-bookworm}
+    image: ${POSTGRES_IMAGE:-postgres:18.6-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5}
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-bytemoot}
@@ -19,7 +19,7 @@ services:
     networks: [internal]
     security_opt: [no-new-privileges:true]
   redis:
-    image: ${REDIS_IMAGE:-redis:7.4-alpine}
+    image: ${REDIS_IMAGE:-redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe}
     restart: unless-stopped
     command: ["sh", "-c", "exec redis-server --save '' --appendonly no --protected-mode yes --requirepass \"$$(cat /run/secrets/redis_password)\""]
     secrets: [redis_password]

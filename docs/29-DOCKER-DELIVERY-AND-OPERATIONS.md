@@ -1,6 +1,6 @@
-# 29 · Docker 工程与长期发行规范（M0–M4 已实施，P6 待所有者授权）
+# 29 · Docker 工程与长期发行规范（RC.4 审计修复版，P6 待实机复测与所有者授权）
 
-**2026-11-27 状态更新：** M1–M4 与 P5 全部工程、GHCR 不可变 SHA256 镜像发行工作流（`v1.0.0-rc.1`）、非破坏性安装/升级/自动回滚/加密备份/异地跨机恢复工具链及 Stage C/D/E 实机验收均已完成并记录于 [VERIFICATION-REPORT.md](VERIFICATION-REPORT.md) 与 [TEST-REGISTER.csv](../quality/TEST-REGISTER.csv)（**76/76 PASS**）。**正式生产部署（P6）仍处于人工门禁保护下，须在轮换测试凭证并获得所有者明确授权后方可执行。** 本文保留原始 v1.0.1 FINAL 架构基线，不修改原始 28 篇规范或 24 表/204 字段设计字典。
+**当前状态更新：** M1–M4 应用与运维工具链均已实现，并针对 `v1.0.0-rc.3` 独立工程审计完成了 RC.4 定向加固：全部上游基础镜像锁定 `@sha256` 摘要；生产镜像清理冗余基础 `pip`/`setuptools`/`ensurepip`；新增生产持续 WAL 归档叠层 `compose.pitr.yaml`（`archive_timeout=180` + 非 root `wal-archiver` 守护进程）、定时加密异地备份 `deploy/scheduled-backup.sh` + `deploy/systemd/bytemoot-backup.*` 与 Prometheus 备份/WAL 告警规则 `deploy/monitoring/backup.rules.yaml`；`release-image.yml` 强制校验 `main` 祖先、`Application foundation` CI 成功状态、`gitleaks git` 全历史扫描与 Trivy `os,library` 扫描。当前自动化 CI 与待实机复测边界详见 [VERIFICATION-REPORT.md](VERIFICATION-REPORT.md) 与 [TEST-REGISTER.csv](../quality/TEST-REGISTER.csv)。**正式生产部署（P6）仍须在独立复审、新机实测与所有者明确授权后方可执行。**
 
 ## 基线
 
@@ -21,7 +21,7 @@
 | M3 社区业务 | 保持模块化单体 | 主题/回复/审核/搜索/媒体实际功能、R2 adapter、出站服务联调 |
 | M4 正式交付 | 提前定义发行和运行手册 | 完成 GHCR 构建/签名/扫描、PITR、备份恢复与演练、非破坏性一键安装/升级/回滚、人工签字 |
 
-### M1 就绪后，开发环境按此启动
+### 本地开发环境启动
 
 ```bash
 bash scripts/init-local-secrets.sh
@@ -31,19 +31,22 @@ docker compose -f compose.yaml -f compose.dev.yaml exec web python manage.py mig
 docker compose -f compose.yaml -f compose.dev.yaml down
 ```
 
-这些命令目前**并不能启动完整 Django 服务**，因为 M1 工程与锁文件尚未实现。开发密码本地生成且不提交。若 Django 移动到生产环境，必须使用外部托管密钥/Secrets 并记录权限控制。
+开发密码在本地生成且不提交 Git；生产环境必须使用宿主机独立 `0700`/`0600` 托管密钥（`/etc/bytemoot/secrets`），并按 `deploy/env.production.example` 配置可信代理网段（`DJANGO_TRUSTED_CLIENT_IP_PROXIES`）与 `BYTEMOOT_PITR_ENABLED=1`（开启 `compose.pitr.yaml` 持续 WAL 归档）。
 
-### 安装、升级、备份与异地恢复工具链（Stage D / Stage C 已实机验收）
+### 生产持续 WAL 归档、定时加密备份与运维工具链
 
-- `.github/workflows/release-image.yml`：受 `BYTEMOOT_RELEASE_ENABLED=true` 与 `production-release` 环境保护的手动发版工作流；校验 `vX.Y.Z` / `vX.Y.Z-rc.N` 标签、运行 `gitleaks` / `pip-audit` / 生产镜像运行时与本地媒体写入校验 / Trivy 全量+门禁扫描 / SPDX SBOM，推送至 GHCR 并留存 90 天不可变 `@sha256` `release-manifest.json` 与 `SHA256SUMS`。
-- `scripts/preflight.sh`：校验 Docker/Compose、`.env`、`BYTEMOOT_SECRETS_DIR` 中 5 项必需密钥及已启用 overlay（TLS/Google/GitHub/SMTP/R2）对应密钥与证书文件。
+- `.github/workflows/release-image.yml`：受 `BYTEMOOT_RELEASE_ENABLED=true` 与 `production-release` 环境保护的手动发版工作流；校验 `vX.Y.Z` / `vX.Y.Z-rc.N` 标签、强制校验 Tag 为 `main` 祖先且对应提交的 `Application foundation` CI 已成功、运行 `gitleaks dir+git` / `pip-audit` / 生产镜像运行时与本地媒体写入校验 / Trivy `os,library` 全量+门禁扫描 / SPDX SBOM，推送至 GHCR 并留存 90 天不可变 `@sha256` `release-manifest.json` 与 `SHA256SUMS`。
+- `compose.pitr.yaml` 与 `deploy/wal-archiver-daemon.py`：当 `BYTEMOOT_PITR_ENABLED=1` 时自动叠加到生产编排。PostgreSQL 开启 `wal_level=replica`、`archive_mode=on`、`archive_timeout=180`（≤180s 段切换等待 + ≤120s 加密上传与重试余量 = ≤300s 完整 RPO 预算），经磁盘水位保护原子写入 `wal_spool`；非 root（UID `999:999`）`wal-archiver` 守护进程逐段 `BMENC1` 加密（绑定 `wal_name`）并上传校验至独立 R2 桶，成功后清理本地明文，故障时按指数退避重试并原子写出 `bytemoot-wal-archive.prom`。
+- `deploy/scheduled-backup.sh` 与 `deploy/systemd/bytemoot-backup.{service,timer}`：每日定时执行 `deploy/backup.sh --include-media --encrypt-passphrase-file`，校验上传至 R2 `full/` 前缀后执行安全保留裁剪（`keep_min >= 2`，默认保留 7 份且校验最新基线具备 `aead_format=BMENC1`），并原子写出 `bytemoot-backup.prom`。
+- `deploy/monitoring/backup.rules.yaml` 与 `backup.rules.test.yaml`：覆盖 WAL 归档失败、积压、停滞（>360s）、spool 磁盘低水位（<15%）、每日全量备份失败/超时（>26h）与指标过期告警，已接入 CI `promtool test rules`。
+- `scripts/preflight.sh`：校验 Docker/Compose、`.env`、`BYTEMOOT_SECRETS_DIR` 中 5 项必需密钥、生产/代理部署必需的 `DJANGO_TRUSTED_CLIENT_IP_PROXIES`，以及已启用 overlay（TLS/Google/GitHub/SMTP/R2/PITR）对应密钥与证书文件。
 - `deploy/install.sh`：强制 `--approved`、`BYTEMOOT_RELEASE_READY=true` 与不可变 GHCR `@sha256` 摘要；拒绝覆盖已存在 PostgreSQL 容器的项目；执行 `migrate`、`check --deploy`、`check_local_media_write`（本地模式）、启动服务、校验 `/healthz` + `/readyz` 并重载 Nginx。
-- `deploy/upgrade.sh`：强制 `--approved`、`BYTEMOOT_RELEASE_READY=true` 与不可变 GHCR `@sha256` 摘要；升级前自动执行 `deploy/backup.sh` 校验备份；切换后自动 `nginx -s reload` 与就绪检查；迁移/启动/探针失败时自动回滚并记录 `action=auto-rollback`；支持显式 `--rollback`（保留数据库前向结构）。
-- `deploy/backup-crypto.py`：零新增依赖（直接使用锁定的 `cryptography.AESGCM`），实现 `BMENC1` 分块流式 `AES-256-GCM`（PBKDF2-HMAC-SHA256 600,000 次迭代，128-bit 完整标签，文件头/块序号/结束标记 AAD 保护，禁止旧 CBC 自动降级，异常/信号安全清理）及 `safe-extract` 防路径穿越/禁符号链接解包；规范见 [31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md](31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md)。
-- `deploy/backup.sh`：保留旧 `--staging bytemoot-staging OUTPUT.dump` 模式，并支持 `--project ... --output-dir DIR [--include-media] [--encrypt-passphrase-file FILE]`，执行 `pg_dump`、`pg_restore` 解码校验、`export_media_manifest`、`copy_media_objects`、`SHA256SUMS` 以及 `BMENC1` AES-256-GCM 认证加密与全流验签（外层 `.sha256` 仅作传输核验）。
-- `deploy/wal-archive.sh` 与 `deploy/pitr-backup.sh`：提供分段 WAL 认证加密归档/恢复及 PostgreSQL 18 PITR 基础备份+WAL `BMENC1` 认证打包/提取。
-- `deploy/offsite-backup.py`：零新增依赖（复用锁定的 `boto3`），实现跨账号 S3/R2 加密备份上传/下载；上传前强制校验 `BMENC1` 头部并拒绝旧 CBC，外层 `.sha256` 仅用于传输损坏检测，不替代 AEAD 认证。
-- `deploy/restore.sh`：强制 `--approved`、`--confirm-empty-db`、`BYTEMOOT_RELEASE_READY=true` 与不可变摘要；支持 `--expect-source-project` / `--expect-backup-id` / `--max-backup-age-hours`；先全量完成 `BMENC1` AES-256-GCM 认证解密，再经 `safe-extract` 防穿越/禁符号链接解包、交叉核验 `backup-metadata.json` 与 `SHA256SUMS`、拒绝覆盖非空 `accounts_user` 数据库、执行 `pg_restore`、`migrate --check`、流式恢复本地媒体、`verify_media_objects`、启动服务、重载 Nginx 并输出实测 `RTO`。
+- `deploy/upgrade.sh`：强制 `--approved`、`BYTEMOOT_RELEASE_READY=true` 与不可变 GHCR `@sha256` 摘要；对 `bytemoot-prod*` 强制要求 `--encrypt-passphrase-file`（除非显式 `--allow-unencrypted-prebackup`）；记录迁移前后 `showmigrations --plan` 快照并在部分迁移失败时明确告警禁止将镜像回切误判为数据库回滚；切换/回滚后执行 `migrate --check`、核心路由与 ORM 冒烟验证及 `nginx -s reload`。
+- `deploy/backup-crypto.py`：零新增依赖（直接使用锁定的 `cryptography.AESGCM`），实现 `BMENC1` 分块流式 `AES-256-GCM`（PBKDF2-HMAC-SHA256 600,000 次迭代，128-bit 完整标签，64 GiB 单密钥保守上限，强制必填元数据/非零 `base_nonce`/非未来时间、`wal_name` 绑定与 `--historical-restore` 显式历史恢复分离，禁止旧 CBC 自动降级，异常/信号安全清理）及 `safe-extract` 防路径穿越/禁符号链接解包；规范见 [31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md](31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md)。
+- `deploy/backup.sh`：支持可选 `--maintenance-actor` 维护窗口保障 DB+媒体一致性、直接流式导出媒体并按 `media-manifest.ndjson` 逐对象校验 SHA-256、无加密时准确记录 `encryption_format="NONE"`、加密模式输出 `BMENC1` 归档与全流验签。
+- `deploy/wal-archive.sh` 与 `deploy/pitr-backup.sh`：提供绑定 `wal_name` 的分段 WAL 认证加密归档/恢复及 PostgreSQL 18 PITR 基础备份+WAL `BMENC1` 认证打包/提取。
+- `deploy/offsite-backup.py`：复用锁定的 `boto3`，采用 multipart `upload_file`（支持 >5 GiB 归档，120s 读超时）、`mkstemp` `0600` 原子下载、强制 `BMENC1` 头部检查及安全保留裁剪 `prune`（硬底线 `keep_min >= 2` 且校验最新基线 `BMENC1`）。
+- `deploy/restore.sh`：默认强制 `--expect-source-project` 等于目标项目及 `--max-backup-age-hours 168`（历史恢复须显式传 `--historical-restore`）；新增 `--restore-media-to-r2` 支持将加密备份中的媒体回灌至全新 R2 桶；全量认证解密并通过 `safe-extract` 校验后再操作数据库与媒体。
 - `deploy/restore-drill.sh`：保留 `logical`、`archive` 与 `pitr` 隔离演练入口，供 CI 与日常本地演练持续运行。
 
 ### 生产上线前的不可豁免要求

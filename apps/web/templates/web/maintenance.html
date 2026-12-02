@@ -1,5 +1,5 @@
 {% extends "web/base.html" %}
-{% block title %}站点维护 · ByteMoot{% endblock %}
+{% block title %}站点维护 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block topbar %}{% endblock %}
 {% block shell_class %} layout-narrow{% endblock %}
 {% block content %}

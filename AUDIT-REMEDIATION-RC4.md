@@ -1,0 +1,89 @@
+# ByteMoot `v1.0.0-rc.4` 独立审计问题修复闭环报告（`AUDIT-REMEDIATION-RC4`）
+
+- **项目仓库**：`Techshrr/bytemoot`
+- **冻结基线（保持只读未改）**：`main` @ `b386ceb96bf53dd16e0bc8bb5d9deafd286eca9c`（`v1.0.0-rc.3`，GHCR 摘要 `ghcr.io/techshrr/bytemoot@sha256:9b33989ed0f2fc1c7e3ebdac2b0f55c39e997ae0b98d861bc6688e71cfeb982f`）
+- **修复分支与 PR**：`fix/rc4-audit-remediation`（Draft PR [#7](https://github.com/Techshrr/bytemoot/pull/7)，**等待独立 Diff 审计；尚未合并 `main`、未打 `v1.0.0-rc.4` Tag、未部署 P6 生产**）
+- **全量 CI 验证通过基线 Commit**：`f6ad216`（文档收尾提交紧随其后并复验全绿 CI）
+- **核心 CI 实测证据（Run ID）**：
+  - `Specification baseline check`：Run **`46958671367`** — **PASS（13s）**（28 docs / 25 tables / 207 fields / 76 tracked test cases）
+  - `Docker infrastructure static checks`：Run **`46958671400`** — **PASS（22s）**（`check_docker_structure.py`、`promtool test rules outbox.rules.test.yaml backup.rules.test.yaml`、`bash -n scripts/*.sh deploy/*.sh`、`check_compose_network.py --tls --oauth --mail --r2 --pitr`）
+  - `Application foundation / application`：Run **`46958671410`**（Job `143740123728`）— **PASS（2m54s）**（`gitleaks dir` 0 leaks、`gitleaks git` 0 leaks、`pip-audit` 0 vulns、`ruff check .`、`manage.py check`、`makemigrations --check --dry-run`、PostgreSQL 18 + Redis 7.4 **`252 passed, 4 skipped in 24.37s`**、逻辑恢复演练 **`6.86s`**、PITR 演练 **`0.36s`**、Trivy 0.76.2 `--pkg-types os,library` Python 库 **0 HIGH / 0 CRITICAL**、OS **0 可修复 HIGH / 0 CRITICAL**）
+  - `Application foundation / e2e-playwright`：Run **`46958671410`**（Job `143740123355`）— **PASS（2m32s）**（`chromium` / `firefox` / `webkit` 三引擎 100% PASS，含 1280 Light/Dark、暗黑按钮对比度 ≥ 4.5:1、375/320px 零溢出、ADR-009 路由与 301 重定向、JS 与无 JS 全路径、严格 CSP 零报错）
+
+---
+
+## 一、提交序列总览（`main..fix/rc4-audit-remediation`）
+
+| 序号 | Commit | 主题与涵盖 Finding |
+|---|---|---|
+| 1 | `cece4e6` | 安全与认证加固：可信反代链与真实 IP、多维连接池限流、`reset_password` 锁顺序与限流、`unlink`/安全页会话吊销与纯 OAuth 引导（`F-02`, `F-03`, `F-04`, `F-10` 限流抽离, `F-14`, `F-16`, `F-17`, `F-24`） |
+| 2 | `78e2262` | 路由、搜索与 Schema：恢复 ADR-009 公开 URL + 权限感知 301 重定向、修复搜索 30× N+1 与词数上限、补齐 4 索引 + 默认值 + ADR-022/023/024 与数据字典（`F-05` 方案 A, `F-15`, `F-20`） |
+| 3 | `9e36f6d` | Outbox 与邮件：移除孤儿 `invitation.*.v1` Outbox 写入、引入 `MailService`（动态 `site_name` + 安全通知邮件）、收件箱 Worker 租约状态机、`check_outbox` 未知事件告警（`F-07`） |
+| 4 | `167c30e` | UI / A11y / 前端安全：暗黑按钮对比度修复（`8.3:1` AAA）、全局登出与 `site` 注入、Markdown 外链 `rel="nofollow ugc"`、`enhance.js` 错误提示与预览响应过滤、Skip-link/320px/作者链接/无 JS 收藏不跳离（`F-19`, `F-25`, `F-26`） |
+| 5 | `1486074` | 备份与运维加固：BMENC1 必填元数据/非零 `base_nonce`/非未来时间/`wal_name` 绑定/64 GiB 上限/`--historical-restore`、`offsite-backup.py` multipart + `0600` 原子下载 + 安全 `prune`、`backup.sh` 一致性/明文元数据修正、`restore.sh` 默认身份/时效校验与 `--restore-media-to-r2`、`upgrade.sh` 生产强加密与迁移快照冒烟校验（`F-11`, `F-12`, `F-13`, `F-23`） |
+| 6 | `283704f` | 生产持续 WAL 归档与定时备份监控：`compose.pitr.yaml`（`archive_timeout=180` + 非 root `999:999` `wal-archiver`）、`deploy/wal-archiver-daemon.py`、`deploy/scheduled-backup.sh`、`deploy/systemd/bytemoot-backup.*`、`deploy/monitoring/backup.rules.yaml` 与 `backup.rules.test.yaml`（`F-01`） |
+| 7 | `8596fdc` | 发行门禁、摘要锁定与测试套件：`release-image.yml` 强制 `main` 祖先 + CI 绿灯 + `gitleaks git` + Trivy `os,library`；锁定 `uv`/`postgres`/`redis`/`nginx` 真实 `@sha256`；新增安全/并发/性能回归测试与入库三引擎 Playwright E2E（`F-06`, `F-08`, `F-18`, `F-22` 性能断言） |
+| 8 | `21e3d05` / `f69074c` / `2710c7d` / `cdda4bc` / `e0cf38d` / `17ad069` / `f6ad216` | CI 实跑发现的真实问题与适配修复：修复 `close_own_account` 登出后访问 `AnonymousUser.has_usable_password()` Bug、搜索早退路径 0 DB 查询、清理基础镜像无用 `pip`/`setuptools`/`ensurepip` 消除 5 条 Python 库 HIGH CVE、修复 WebKit/Firefox 严格 CSP 与 E2E DOM 替换竞态、对齐 `generate_schema.py` 25/207 与 `promtool` lookback 窗口 |
+
+---
+
+## 二、逐项审计问题闭环矩阵
+
+### 第一批：全部 6 项上线阻断问题（Blocker）
+
+| Finding | 复现与根因 | 修改文件 | 新增/更新回归测试 | 实测结果（本地 / CI） | Commit & CI 证据 | 剩余风险 / 未验证项 |
+|---|---|---|---|---|---|---|
+| **`F-01`**<br>生产持续 WAL 归档、低流量 RPO、定时异地备份与告警 | 复现确认 `compose*.yaml` 默认 `archive_mode=off`、无定时全量备份脚本/systemd 单元及备份/WAL 告警规则；原 `3.44s RPO` 未含低流量段切换等待窗口。 | `compose.pitr.yaml`、`deploy/wal-archiver-daemon.py`、`deploy/scheduled-backup.sh`、`deploy/systemd/bytemoot-backup.{service,timer}`、`deploy/monitoring/backup.rules.yaml`、`deploy/monitoring/backup.rules.test.yaml`、`deploy/_common.sh`、`scripts/preflight.sh`、`deploy/env.production.example`、`scripts/check_compose_network.py`、`scripts/check_docker_structure.py`、`.github/workflows/docker-structure.yml` | `tests/test_wal_archiver.py`（加密绑定、R2 中断保留与重启续传、磁盘水位保护、Prometheus 指标写出）；`tests/test_deploy_scripts.py`（`preflight.sh` PITR 强校验、`bash -n`）；`backup.rules.test.yaml`（`promtool`） | **PASS（CI + 本地单测）**：`wal-archiver` 单测 3/3 PASS、`promtool test rules` PASS、Compose `--pitr` 隔离检查 PASS（非 root `999:999`、`archive_timeout=180` 留足 ≤120s 加密上传余量达成 ≤300s RPO）。 | `283704f`, `8596fdc`, `21e3d05`；CI `46958671400`, `46958671410` | **待实机复测**：真实新 VPS 上连续运行 `compose.pitr.yaml` 的低流量端到端 WAL RPO 与每日定时任务真实执行（`OPS-005` / `OPS-012` 标注 `BLOCKED`）。 |
+| **`F-02`**<br>可信反代链及真实客户端 IP 识别 | 复现确认 `compose.prod.yaml` 与 `env.production.example` 缺 `DJANGO_TRUSTED_CLIENT_IP_PROXIES`，Nginx 反代下全站共享单一 IP 限流桶。 | `common/client_address.py`、`apps/web/client_address.py`、`config/settings/base.py`、`config/settings/production.py`、`deploy/nginx/cloudflare-real-ip.conf`、`compose.prod.yaml`、`deploy/env.production.example`、`scripts/preflight.sh` | `tests/test_client_address.py`（反代链、Cloudflare 边缘代理、`DJANGO_TRUST_PROXY=1` 缺代理网段抛 `ImproperlyConfigured`）；`tests/test_deploy_scripts.py`（`preflight.sh` 拦截空配置） | **PASS（CI + 本地）**：所有反代链单测与 `preflight.sh` 阻断测试全绿。 | `cece4e6`, `1486074`；CI `46958671410` | **待实机复测**：真实 Cloudflare -> Nginx -> Gunicorn 公网入站头透传验证（`OPS-001` 标注 `BLOCKED`）。 |
+| **`F-03`**<br>密码重置行锁顺序与重置/验证接口限流 | 复现确认 `reset_password` 先 `select_for_update()` 锁用户行再验 Token；`reset_account` 与 `verify_email` 无线流。 | `apps/accounts/recovery.py`、`apps/web/views.py` | `tests/test_audit_security_regressions.py::test_f03_password_reset_checks_token_before_row_lock_and_rate_limits`（断言无效 Token 零 `FOR UPDATE` SQL；`reset_account` 与 `POST verify_email` 返回 429+`Retry-After` 及 Redis 故障 503） | **PASS（CI PG18 + Redis 7.4）** | `cece4e6`, `cdda4bc`；CI `46958671410` | 无剩余代码缺口。 |
+| **`F-04`**<br>多维限流、IPv6 `/64` 归约与 Redis 连接池 | 复现确认 `_auth_budget` 仅按精确单 IP 且每次新建/销毁 Redis TCP 连接。 | `common/rate_limit.py`、`common/client_address.py`、`apps/web/views.py`、`apps/accounts/oauth_views.py` | `tests/test_client_address.py`（IPv6 `/64` 归约）；`tests/test_audit_security_regressions.py::test_f04_real_redis_rate_limit_ipv6_64_bucketing_and_multi_dimension`（真实 Redis 验证同 `/64` 共享桶与跨 IP 同邮箱维度拦截） | **PASS（CI 真实 Redis 7.4）** | `cece4e6`, `8596fdc`；CI `46958671410` | 无剩余代码缺口。 |
+| **`F-05`**<br>公开 URL 恢复 ADR-009 原始规范（方案 A） | 复现确认路由为 `/topics/<id>/`、`/nodes/<slug>/`、`/members/<username>/` 且缺首页/节点页 `canonical`。 | `config/urls.py`、`apps/web/views.py`、`apps/web/seo.py`、`apps/web/templates/web/{base,home,nodes,node_detail,topic_detail,profile}.html` | `tests/test_policy.py`、`tests/test_topics.py`、`tests/accounts/test_profiles.py`、`tests/e2e/run_playwright_e2e.cjs`（验证 `/nodes`、`/go/<slug>`、`/t/<id>`、`/u/<id>`、权限感知 301 兼容跳转、隐藏/封禁/注销返回 404、`canonical` 与 `robots.txt`） | **PASS（CI 252 pytest + 三引擎 Playwright E2E）** | `78e2262`, `8596fdc`；CI `46958671410` | 外部已索引链接（若有）依赖 301 重定向平滑过渡；当前无正式生产上线，零历史外链负担。 |
+| **`F-06`**<br>不可变镜像发行安全门禁 | 复现确认 `release-image.yml` 不校验 Tag 在 `main` 上，也不校验目标提交已通过 CI 测试。 | `.github/workflows/release-image.yml` | 静态 YAML 语法审查与逻辑门禁核验（`gh api compare/main...$SHA` 强校验 `identical`/`behind`、`gh api workflows/application.yml/runs` 强校验目标 SHA 至少有 1 次 `success`、`gitleaks dir+git`、Trivy `os,library`、`cryptography` 导入检查） | **PASS（代码门禁已落盘）** | `8596fdc` | **待发版实测**：`release-image.yml` 为 `workflow_dispatch` 手动触发流，将在所有者批准合并并打 `v1.0.0-rc.4` Tag 时真实执行验证。 |
+
+---
+
+### 第二批：全部 12 项建议上线前修复问题（Pre-Release）
+
+| Finding | 复现与根因 | 修改文件 | 新增/更新回归测试 | 实测结果 | Commit & CI 证据 | 剩余风险 / 未验证项 |
+|---|---|---|---|---|---|---|
+| **`F-07`**<br>孤儿 Outbox 事件、MailService 安全通知与收件箱租约 | 复现确认 `invitation.*.v1` 无人消费永久堆积；硬编码 `"ByteMoot"`；缺少 OAuth 绑/解绑及审核隐藏邮件；`inbox.py` 缺租约状态机。 | `apps/invitations/services.py`、`apps/notifications/{mail.py,event_types.py,worker.py,inbox.py}`、`apps/notifications/management/commands/check_outbox.py`、`apps/accounts/social_links.py`、`apps/moderation/services.py`、`deploy/monitoring/outbox.rules{.yaml,.test.yaml}` | `tests/test_invitations.py`、`tests/accounts/test_verification_worker.py`、`tests/test_audit_security_regressions.py::test_f07_mail_service_dynamic_site_name_security_notices_and_unknown_outbox_check`、`outbox.rules.test.yaml` | **PASS（CI pytest + `promtool`）** | `9e36f6d`, `f69074c`；CI `46958671400`, `46958671410` | 真实 SMTPS 投递需在实机复测阶段确认（本地及 CI 使用 Django `locmem` / loopback SMTP 验证）。 |
+| **`F-08`**<br>Playwright 入库与 P0 安全/并发负向测试缺口 | 复现确认仓库 0 Playwright 脚本；缺 `SEC-003` 普通用户/版主 403、OAuth 100 并发、CSRF/路由表/附件炸弹/多变体 XSS 测试。 | `tests/e2e/{seed_e2e.py,run_playwright_e2e.cjs}`、`.github/workflows/application.yml`、`tests/test_registration_concurrency.py`、`tests/test_audit_security_regressions.py`、`tests/test_discussion_markdown.py` | 3 引擎 Playwright CI Job（Chromium/Firefox/WebKit）；100 路 OAuth 抢码+策略切换并发；`SEC-003`、`AUTH-022..025/029`、`SEC-009` 头像+附件双端点 | **PASS（CI 252 pytest + 3 引擎 Playwright PASS）** | `8596fdc`, `f6ad216`；CI `46958671410` | 无剩余自动化缺口。 |
+| **`F-09`**<br>验收报告、测试登记表、README 漂移与主机名脱敏 | 复现确认 `TEST-REGISTER.csv` 70/76 行停留旧分支、`VERIFICATION-REPORT.md:47` 泄露真实 SMTP 主机名、`README*.md`/`docs/29` 残留 M0/M1 矛盾描述、未跟踪文件 `docs/PRE-DESTROY-BACKUP-AUDIT.md` 含旧 VPS IP。 | `README.md`、`README.zh-CN.md`、`docs/29-DOCKER-DELIVERY-AND-OPERATIONS.md`、`docs/VERIFICATION-REPORT.md`、`quality/TEST-REGISTER.csv`（并将 `docs/PRE-DESTROY-BACKUP-AUDIT.md` 移至 gitignored `private/`） | `scripts/check_spec.py`、`gitleaks dir+git` | **PASS**（69 PASS / 5 BLOCKED / 2 NOT_RUN 诚实登记，零主机名/IP 泄露） | Batch 8 文档提交 | 无剩余文档一致性缺口。 |
+| **`F-11`**<br>BMENC1 协议边界、身份/时效默认校验、WAL 绑定与 64 GiB 界 | 复现确认空元数据 `{}`、全零 `base_nonce`、未来时间被接受；`wal-archive.sh` 未绑 `wal_name`；明文备份误标 `BMENC1`；64 GiB 界未限/未注。 | `deploy/backup-crypto.py`、`deploy/backup.sh`、`deploy/restore.sh`、`deploy/wal-archive.sh`、`docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md` | `tests/test_backup_crypto.py`（空元数据、全零 `base_nonce`、未来时间、`--historical-restore`、`wal_name` 绑定、64 GiB 逻辑上限、RC.3 向后兼容） | **PASS（本地 + CI）** | `1486074`；CI `46958671410` | `SIGKILL` 极端断电场景需运维按 `docs/31` 定期清理专用临时目录。 |
+| **`F-12`**<br>备份一致性、`restore.sh` R2 媒体恢复、5 GiB multipart 上传与保留裁剪 | 复现确认 `backup.sh` 缺维护窗口/校验；`restore.sh` 跳过 R2 媒体恢复；`offsite-backup.py` 单次 `put_object` 限 5 GiB 且下载缺 `mkstemp` `0600`。 | `deploy/backup.sh`、`deploy/restore.sh`、`deploy/offsite-backup.py` | `tests/test_deploy_scripts.py`（multipart `upload_file`、`mkstemp` `0600` 下载、`list` 与安全 `prune` 防误删、`bash -n`） | **PASS（本地 + CI 单测）** | `1486074`；CI `46958671410` | **待实机复测**：真实 Cloudflare R2 桶上的 `--restore-media-to-r2` 与大归档 multipart 上传（`STORE-002` / `OPS-012` 标注 `BLOCKED`）。 |
+| **`F-13`**<br>`upgrade.sh` 部分迁移回滚盲区与生产强加密前备 | 复现确认多迁移失败后仅切镜像不提示已提交迁移；`/readyz` 不检 schema/业务路由；升级前备份默认未加密。 | `deploy/upgrade.sh` | `tests/test_deploy_scripts.py`（拒绝 `bytemoot-prod` 缺失 `--encrypt-passphrase-file`、`bash -n`） | **PASS（单测与语法校验）** | `1486074`；CI `46958671410` | **待实机复测**：在真实新测试主机使用不可变 GHCR 镜像复测 `upgrade.sh` 升级、失败提示与 `--rollback`（`OPS-006` 标注 `BLOCKED`）。 |
+| **`F-14`**<br>纯 OAuth 用户 `/accounts/export/` 与 `/accounts/close/` 功能死锁 | 复现确认无密码用户进入导出/注销页无设密引导，直接校验密码失败；另在 CI 发现 `close_own_account` 登出后读 `AnonymousUser.has_usable_password()` Bug 并一并修复。 | `apps/web/views.py`、`apps/web/templates/web/account_export.html`、`apps/web/templates/web/account_close.html` | `tests/test_audit_security_regressions.py::test_f14_f16_f17_session_revocation_and_oauth_only_export_close_guidance`、`tests/accounts/test_closure.py` | **PASS（CI）** | `cece4e6`, `f69074c`；CI `46958671410` | 长期可补充近期 OAuth 重认证替代设密（当前已消除功能死锁）。 |
+| **`F-15`**<br>搜索结果 30× N+1 与多词上限 | 复现确认 `.only("pk", "title")` 遗漏 `reply_count` 且无词数上限。 | `apps/search/services.py`、`apps/search/providers.py`、`apps/web/views.py` | `tests/test_search.py`（`django_assert_max_num_queries(4)` + 9 词返回 400 + 早退 0 DB 查询）；`test_f22_sql_query_count_regression_ceilings` | **PASS（CI）** | `78e2262`, `f69074c`；CI `46958671410` | 无剩余代码缺口。 |
+| **`F-16`**<br>`edit_topic_post` / `edit_profile` / `oauth callback` 限流 | 复现确认上述 3 端点无限流保护。 | `apps/web/views.py`、`apps/accounts/oauth_views.py` | `tests/test_audit_security_regressions.py`（callback 限流与 503）及现有编辑/资料测试 | **PASS（CI）** | `cece4e6`, `8596fdc`；CI `46958671410` | 无剩余代码缺口。 |
+| **`F-17`**<br>`unlink_identity` / `close_account` 会话吊销与用户级全设备登出 | 复现确认解绑第三方后旧会话继续有效且无 `SecurityEvent`，安全页无踢出其他设备按钮。 | `apps/accounts/models.py`、`apps/accounts/migrations/0006_securityevent_kinds.py`、`apps/accounts/social_links.py`、`apps/accounts/closure.py`、`apps/accounts/oauth_views.py`、`apps/web/views.py`、`apps/web/templates/web/security_activity.html` | `tests/test_audit_security_regressions.py::test_f14_f16_f17_session_revocation_and_oauth_only_export_close_guidance`（验证另一浏览器会话立即失效并写入 `SecurityEvent(SESSIONS_REVOKED)`） | **PASS（CI）** | `cece4e6`, `f69074c`；CI `46958671410` | 无剩余代码缺口。 |
+| **`F-18`**<br>镜像摘要锁定、`gitleaks git` 与 Trivy `os,library` | 复现确认 `uv`/`postgres`/`redis`/`nginx` 用可变 Tag、CI 未扫 `gitleaks git` 且 Trivy 未扫 `library`；开启 `library` 后实抓并消除基础镜像自带 `pip`/`setuptools`/`ensurepip` 的 5 条可修复 HIGH CVE。 | `Dockerfile`、`compose.yaml`、`compose.prod.yaml`、`deploy/env.production.example`、`.github/workflows/{application.yml,release-image.yml}` | CI 全量实跑：`gitleaks git` 0 leaks、`pip-audit` 0 vulns、Trivy `os,library` Python 库 0 HIGH/0 CRITICAL、OS 0 可修复 HIGH | **PASS（CI）** | `8596fdc`, `e0cf38d`；CI `46958671410` | `.trivyignore.yaml` 13 条 Debian trixie 上游无修复 HIGH CVE 仍按原期限 `2027-01-15` 跟踪，未增扩或延期。 |
+| **`F-19`**<br>暗黑按钮对比度、全局登出入口与动态站名 | 复现确认暗黑主按钮对比度 `2.39:1`、非首页无登出按钮、多处硬编码 `"ByteMoot"`。 | `apps/web/static/web/site.css`、`apps/web/context_processors.py`、`config/settings/base.py`、`apps/web/templates/web/*.html`（16 模板） | `tests/e2e/run_playwright_e2e.cjs`（三引擎实测暗黑按钮对比度 ≥ 4.5:1，实测约 `8.3:1` AAA；非首页 `/t/1` 顶栏存在登出表单） | **PASS（CI 3 引擎 Playwright）** | `167c30e`, `8596fdc`；CI `46958671410` | 无剩余代码缺口。 |
+
+---
+
+### 第三批：批准提前处理的关联问题与限定子项
+
+| Finding | 批准范围 | 修改文件 | 新增/更新回归测试 | 实测结果 | Commit & CI 证据 | 剩余风险 / 未验证项 |
+|---|---|---|---|---|---|---|
+| **`F-20`**<br>数据库索引、默认值、ADR 与数据字典同步 | 全量修复 | `apps/accounts/{models.py,migrations/0007_profile_display_name_index.py}`、`apps/discussions/{models.py,migrations/0005_reply_author_index.py}`、`apps/moderation/{models.py,migrations/0004_report_action_indexes.py}`、`apps/media/{models.py,migrations/0002_asset_purpose_default.py}`、`docs/10-ARCHITECTURE-DECISIONS.md`（正式分配 ADR-022/023/024）、`schema/data_dictionary.csv`、`schema/generate_schema.py`、`scripts/check_spec.py` | `scripts/check_spec.py`、`schema/generate_schema.py`、`manage.py makemigrations --check --dry-run`、CI 全量 61 个迁移重放与逻辑恢复演练 | **PASS（CI）** | `78e2262`, `21e3d05`；CI `46958671367`, `46958671410` | 无剩余缺口。 |
+| **`F-23`**<br>BMENC1 边界测试及脚本挂载安全 | 全量修复 | `deploy/_common.sh`（单文件 `:ro` 挂载防同目录冲突；移除 `--network host`）、`tests/test_backup_crypto.py` | `tests/test_backup_crypto.py`（补齐空续块、截断头/非法 UTF-8/非对象 JSON、FIFO/NUL/盘符/炸弹上限、CLI `main()` 退出码 `0`/`2`） | **PASS（本地 17/17 + CI）** | `1486074`；CI `46958671410` | 无剩余缺口。 |
+| **`F-24`**<br>OAuth `RedisError` 503、冲突引导与时序均衡 | 全量修复 | `apps/accounts/oauth_views.py`、`apps/web/views.py`、`apps/web/templates/web/oauth.html` | `tests/test_audit_security_regressions.py::test_auth022_029_oauth_csrf_error_param_redis_503_and_no_allauth_routes` | **PASS（CI）** | `cece4e6`, `8596fdc`；CI `46958671410` | 无剩余缺口。 |
+| **`F-25`**<br>Markdown 外链属性与渐进增强错误处理 | 全量修复 | `apps/web/templatetags/discussion_text.py`、`apps/web/static/web/enhance.js` | `tests/test_discussion_markdown.py`、`tests/e2e/run_playwright_e2e.cjs`（验证外链 `rel="nofollow ugc"` 与安全 Markdown 预览） | **PASS（CI + 本地）** | `167c30e`, `8596fdc`；CI `46958671410` | 无剩余缺口。 |
+| **`F-26`**<br>Skip-link、320px 布局、作者链接与无 JS 收藏 | 全量修复 | `apps/web/templates/web/{base.html,topic_detail.html,partials/bookmark_button.html}`、`apps/web/static/web/site.css`、`apps/web/views.py` | `tests/e2e/run_playwright_e2e.cjs`（三引擎验证 skip-link、320px 零溢出、`/u/<id>` 作者链接、无 JS 取消收藏停留在 `/t/1`） | **PASS（CI 3 引擎 Playwright）** | `167c30e`, `8596fdc`；CI `46958671410` | 无剩余缺口。 |
+| **`F-10`（限定子项）** | **仅抽离 `client_address` 与限流公共服务至 `common/`**，消除 `accounts -> web` 反向依赖 | `common/{__init__.py,client_address.py,rate_limit.py}`、`apps/web/client_address.py`、`apps/web/views.py`、`apps/accounts/oauth_views.py` | `tests/test_client_address.py`、`tests/test_audit_security_regressions.py` | **PASS（CI）** | `cece4e6`；CI `46958671410` | 其余跨 App 写模型收敛保留为技术债务（见第三节）。 |
+| **`F-22`（限定子项）** | **仅补齐 SQL 查询数上限与性能阈值断言** | `tests/test_audit_security_regressions.py`、`tests/test_community_performance.py`、`tests/test_search_performance.py` | `test_f22_sql_query_count_regression_ceilings`（常规 CI 每次运行校验 `home <= 6`, `nodes <= 5`, `go <= 6`, `t <= 8`, `search <= 6`）及两份基准脚本上限断言 | **PASS（CI 常规断言）** | `8596fdc`；CI `46958671410` | Opt-in 10k/100k 压测在 RC.4 标注 `NOT_RUN`；Django Admin/`SITE` 角色/`SearchProvider` 解耦保留为技术债务（见第三节）。 |
+
+---
+
+## 三、未批准事项技术债务登记表（明确保留至后续迭代）
+
+以下事项在 RC.3 审计中已分级为 Post-Release 或 Optional，且**不在本轮 RC.4 批准范围内**，按严格作用域原则未擅自改动：
+
+| ID | 原级别 | 保留事项 | 建议排期 |
+|---|---|---|---|
+| `F-10`（剩余） | High (Post-Release) | 收敛 `moderation`、`media`、`accounts` 等模块间直接 ORM 写操作及跨 App 直接创建 `ChangeLog`/`OutboxEvent` 的公开服务门面 | `v1.0.1` / `v1.1` |
+| `F-21` | Medium (Post-Release) | 多版本邀请码 HMAC 密钥环境配置加载、JSON 结构化日志、`RequestIdMiddleware`、`LOGIN_FAILED` 与 `ua_digest` | `v1.0.1` |
+| `F-22`（剩余） | Medium (Post-Release) | 后台治理方案 ADR、`SITE` 级角色授权（去超管日常运营）、`SearchProvider` 与 Django `QuerySet` 解耦 | `v1.1` |
+| `F-27` | Low (Optional) | `base.py` 默认端口 `54328 -> 5432`、Nginx 静态缓存与 `/readyz` 内网收敛、容器 `cap_drop`/资源限额、`PrivateR2Storage` 通用化、`pyproject.toml` 版本同步 | 按需排期 |
+| `F-28` | Informational | 密码哈希器评估引入 `argon2-cffi`；`SUSPENDED` 作者名链接展示优化 | 按需排期 |
+| `F-29` | Informational | `.trivyignore.yaml` 13 条 Debian trixie 上游无修复 HIGH CVE 例外须于 `2027-01-15` 前或上游发补丁后复审移除；非内置 TLS 部署遵循 `compose.tls.yaml` 防止 `X-Forwarded-Proto` 覆写 | 定期安全维护 |

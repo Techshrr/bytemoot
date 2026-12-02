@@ -1,5 +1,6 @@
 {% extends "web/base.html" %}
-{% block title %}{{ node.name }} · ByteMoot{% endblock %}
+{% block head_meta %}{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}{% endblock %}
+{% block title %}{{ node.name }} · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <nav class="breadcrumb" aria-label="导航路径">
     <a href="{% url 'home' %}">首页</a>
@@ -32,7 +33,7 @@
             <a href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
           </div>
           <div class="topic-row-meta">
-            <span>{% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author.username %}">{{ topic.author.username }}</a>{% endif %}</span>
+            <span>{% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a>{% endif %}</span>
             <span>·</span>
             <span>{{ topic.last_activity_at|date:"Y-m-d H:i" }}</span>
           </div>

@@ -34,3 +34,8 @@ groups:
         for: 2m
         labels:
           severity: warning
+      - alert: ByteMootOutboxUnknownPending
+        expr: bytemoot_outbox_unknown_pending > 0
+        for: 2m
+        labels:
+          severity: warning

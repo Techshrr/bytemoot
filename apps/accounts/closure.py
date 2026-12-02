@@ -33,7 +33,12 @@ def close_account(*, user_id, password):
     user.is_active = False
     user.closed_at = timezone.now()
     user.set_unusable_password()
-    user.save(update_fields=["status", "is_active", "closed_at", "password", "updated_at"])
+    user.revoke_sessions()
+    user.save(
+        update_fields=[
+            "status", "is_active", "closed_at", "password", "session_revision", "updated_at",
+        ]
+    )
     ChangeLog.objects.create(
         actor=user,
         subject="account_closed",

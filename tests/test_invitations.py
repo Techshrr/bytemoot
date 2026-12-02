@@ -132,7 +132,7 @@ def test_issue_and_revoke_roll_back_when_audit_fails(actor, monkeypatch):
         revoke(actor=actor, invitation_id=Invitation.objects.get().pk)
     assert Invitation.objects.count() == 1
     assert Invitation.objects.get().state == "ACTIVE"
-    assert OutboxEvent.objects.count() == 1
+    assert not OutboxEvent.objects.exists()
     assert raw
 
 
@@ -191,7 +191,8 @@ def test_revoke_is_idempotent(actor):
     invitation_id = Invitation.objects.get().pk
     revoke(actor=actor, invitation_id=invitation_id)
     revoke(actor=actor, invitation_id=invitation_id)
-    assert ChangeLog.objects.count() == OutboxEvent.objects.count() == 2
+    assert ChangeLog.objects.count() == 2
+    assert not OutboxEvent.objects.exists()
 
 
 @pytest.mark.django_db

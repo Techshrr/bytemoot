@@ -14,9 +14,11 @@ from apps.nodes.models import Group, Node
 def test_member_profile_access_and_public_fields(client):
     user = User.objects.create_superuser("member", "private@example.com", "test-password!")
     edit = "/accounts/profile/"
-    public = "/members/member/"
+    public = f"/u/{user.pk}"
     assert client.get(edit).status_code == 302
     assert client.get(public).status_code == 200
+    legacy = client.get("/members/member/")
+    assert legacy.status_code == 301 and legacy.url == public
     client.force_login(user)
     data = {
         "display_name": "昵称", "bio": "<strong>简介</strong>",
@@ -31,6 +33,7 @@ def test_member_profile_access_and_public_fields(client):
     assert "private@example.com" not in page
     User.objects.filter(pk=user.pk).update(status=User.Status.SUSPENDED, is_active=False)
     assert client.get(public).status_code == 404
+    assert client.get("/members/member/").status_code == 404
 
 
 @pytest.mark.django_db
@@ -82,7 +85,7 @@ def test_member_profile_lists_only_public_topics_and_replies(client):
     Reply.objects.create(
         topic=hidden_node_topic, author=user, floor_no=1, body_md="Reply in hidden node",
     )
-    page = client.get("/members/author/").content.decode()
+    page = client.get(f"/u/{user.pk}").content.decode()
     assert "Visible topic" in page
     assert "#1 楼" in page
     assert "#2 楼" not in page

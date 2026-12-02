@@ -16,4 +16,8 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 ALLOW_ROBOTS_INDEXING = os.environ.get("DJANGO_ALLOW_ROBOTS_INDEXING") == "1"
 # Enable only behind an isolated proxy which overwrites this header.
 if os.environ.get('DJANGO_TRUST_PROXY') == '1':
+    if not TRUSTED_CLIENT_IP_PROXIES:  # noqa: F405
+        raise ImproperlyConfigured(
+            'DJANGO_TRUSTED_CLIENT_IP_PROXIES is required when DJANGO_TRUST_PROXY=1'
+        )
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')

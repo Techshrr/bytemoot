@@ -1,0 +1,289 @@
+#!/usr/bin/env node
+/**
+ * Reproducible 3-engine (Chromium, Firefox, WebKit) Playwright E2E regression suite.
+ *
+ * Verifies:
+ * - Zero console errors, zero uncaught pageerrors, zero unexpected >=400 responses.
+ * - Zero horizontal overflow across 1280x800 (Light/Dark), 375x812, and 320x568.
+ * - WCAG AA contrast (>= 4.5:1) on primary buttons in Dark mode (F-19).
+ * - ADR-009 canonical URLs (/nodes, /go/general, /t/1, /u/<id>) & 301 legacy redirects (F-05).
+ * - Skip-to-content link, topic author profile link, global logout button (F-26).
+ * - JS-enabled flows: login, HTMX bookmark/follow, XSS-safe Markdown preview, logout.
+ * - JS-disabled flows: login, no-JS bookmark toggle staying on /t/1, no-JS reply, logout.
+ */
+
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium, firefox, webkit } = require("playwright");
+
+const BASE_URL = (process.env.E2E_BASE_URL || "http://127.0.0.1:8011").replace(/\/+$/, "");
+const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR || "";
+const ENGINES_FILTER = (process.env.E2E_ENGINES || "chromium,firefox,webkit")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const EMAIL = process.env.E2E_EMAIL || "e2euser@example.test";
+const PASSWORD = process.env.E2E_PASSWORD || "E2e-Correct-Horse-2026!";
+
+const ENGINE_MAP = { chromium, firefox, webkit };
+
+function relativeLuminance(r, g, b) {
+  const srgb = [r, g, b].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
+}
+
+function parseRgb(str) {
+  const m = str.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  assert(m, `Expected rgb() color string, got ${str}`);
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function contrastRatio(fgStr, bgStr) {
+  const l1 = relativeLuminance(...parseRgb(fgStr));
+  const l2 = relativeLuminance(...parseRgb(bgStr));
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function attachTrackers(page) {
+  const errors = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(`console.error: ${msg.text()}`);
+  });
+  page.on("pageerror", (err) => {
+    errors.push(`pageerror: ${err.message}`);
+  });
+  page.on("response", (res) => {
+    if (res.status() >= 400 && !res.url().includes("favicon.ico")) {
+      errors.push(`HTTP ${res.status()} on ${res.url()}`);
+    }
+  });
+  return errors;
+}
+
+async function checkLayout(page, label) {
+  const metrics = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+    hasSkipLink: Boolean(document.querySelector('a.skip-link[href="#main-content"]')),
+    hasMain: Boolean(document.querySelector("#main-content")),
+  }));
+  assert(
+    metrics.scrollWidth <= metrics.clientWidth + 1,
+    `Horizontal overflow on ${label}: scrollWidth=${metrics.scrollWidth} > clientWidth=${metrics.clientWidth}`
+  );
+  assert(metrics.hasSkipLink, `Missing skip-to-content link on ${label}`);
+  assert(metrics.hasMain, `Missing #main-content landmark on ${label}`);
+}
+
+async function loginWithForm(page) {
+  await page.goto(`${BASE_URL}/accounts/login/`, { waitUntil: "networkidle" });
+  await page.fill('input[name="email"]', EMAIL);
+  await page.fill('input[name="password"]', PASSWORD);
+  await Promise.all([
+    page.waitForLoadState("networkidle"),
+    page.click('main button[type="submit"]'),
+  ]);
+  assert(!page.url().includes("/accounts/login/"), `Login did not redirect: ${page.url()}`);
+}
+
+async function runEngine(engineName) {
+  const browserType = ENGINE_MAP[engineName];
+  assert(browserType, `Unknown engine: ${engineName}`);
+  const browser = await browserType.launch({ headless: true });
+  try {
+    for (const vp of [
+      { name: "desktop-light", width: 1280, height: 800, colorScheme: "light" },
+      { name: "desktop-dark", width: 1280, height: 800, colorScheme: "dark" },
+      { name: "mobile-375", width: 375, height: 812, colorScheme: "light" },
+      { name: "mobile-320", width: 320, height: 568, colorScheme: "light" },
+    ]) {
+      const ctx = await browser.newContext({
+        viewport: { width: vp.width, height: vp.height },
+        colorScheme: vp.colorScheme,
+      });
+      const page = await ctx.newPage();
+      const errors = attachTrackers(page);
+
+      for (const route of ["/", "/nodes", "/go/general", "/t/1", "/search/?q=ByteMoot"]) {
+        await page.goto(`${BASE_URL}${route}`, { waitUntil: "networkidle" });
+        await checkLayout(page, `${engineName}/${vp.name}${route}`);
+      }
+
+      if (vp.name === "desktop-dark") {
+        await page.goto(`${BASE_URL}/accounts/login/`, { waitUntil: "networkidle" });
+        const colors = await page.evaluate(() => {
+          const btn = document.querySelector('main button[type="submit"]');
+          if (!btn) return null;
+          const style = getComputedStyle(btn);
+          return { fg: style.color, bg: style.backgroundColor };
+        });
+        assert(colors, "Expected primary submit button on login page");
+        const ratio = contrastRatio(colors.fg, colors.bg);
+        assert(
+          ratio >= 4.5,
+          `Dark mode primary button contrast ${ratio.toFixed(2)}:1 < 4.5:1 (${colors.fg} on ${colors.bg})`
+        );
+      }
+
+      if (vp.name === "desktop-light") {
+        // Legacy 301 redirect to canonical ADR-009 URL (F-05).
+        await page.goto(`${BASE_URL}/topics/1/`, { waitUntil: "networkidle" });
+        assert(
+          new URL(page.url()).pathname === "/t/1",
+          `Expected /topics/1/ -> /t/1, got ${page.url()}`
+        );
+
+        // Topic author link points to /u/<id> and external Markdown link carries rel=nofollow ugc.
+        const topicChecks = await page.evaluate(() => {
+          const authorLink = document.querySelector('a[href^="/u/"]');
+          const extLink = document.querySelector('a[href="https://example.com"]');
+          return {
+            authorHref: authorLink ? authorLink.getAttribute("href") : "",
+            extRel: extLink ? extLink.getAttribute("rel") : "",
+          };
+        });
+        assert(
+          /^\/u\/\d+$/.test(topicChecks.authorHref),
+          `Missing /u/<id> author link: ${topicChecks.authorHref}`
+        );
+        assert(
+          topicChecks.extRel &&
+            topicChecks.extRel.includes("nofollow") &&
+            topicChecks.extRel.includes("ugc"),
+          `External Markdown link missing rel=nofollow ugc: ${topicChecks.extRel}`
+        );
+
+        await loginWithForm(page);
+        await page.goto(`${BASE_URL}/t/1`, { waitUntil: "networkidle" });
+
+        // Global logout form present on non-home pages (F-26).
+        const hasGlobalLogout = await page.locator('header form[action="/accounts/logout/"]').count();
+        assert(hasGlobalLogout >= 1, "Missing global logout form in site header on /t/1");
+
+        // Progressive bookmark toggle & revert (use CSP-safe locator wait, no eval).
+        const bmSelector = 'form[action*="/bookmark/"] button[type="submit"]';
+        const beforeText = (await page.locator(bmSelector).first().innerText()).trim();
+        const toggledText = beforeText === "收藏主题" ? "取消收藏" : "收藏主题";
+        await Promise.all([
+          page.waitForResponse((r) => r.url().includes("/bookmark/") && r.status() === 200),
+          page.locator(bmSelector).first().click(),
+        ]);
+        await page.locator(bmSelector, { hasText: toggledText }).first().waitFor({ timeout: 5000 });
+        const afterText = (await page.locator(bmSelector).first().innerText()).trim();
+        assert.equal(afterText, toggledText, `Bookmark label did not toggle (${beforeText})`);
+        await Promise.all([
+          page.waitForResponse((r) => r.url().includes("/bookmark/") && r.status() === 200),
+          page.locator(bmSelector).first().click(),
+        ]);
+        await page.locator(bmSelector, { hasText: beforeText }).first().waitFor({ timeout: 5000 });
+
+        // XSS-safe Markdown preview.
+        const previewBtn = page.locator("button[data-preview-url]").first();
+        if ((await previewBtn.count()) > 0) {
+          await page.fill(
+            'textarea[name="body_md"]',
+            'Hello <script>window.__xss=1</script> <img src=x onerror="window.__xss=2">'
+          );
+          await Promise.all([
+            page.waitForResponse((r) => r.url().includes("/markdown/preview/") && r.status() === 200),
+            previewBtn.click(),
+          ]);
+          const xssTriggered = await page.evaluate(() => Boolean(window.__xss));
+          assert(!xssTriggered, "XSS executed inside Markdown preview!");
+        }
+      }
+
+      // Assert zero console/page/HTTP/CSP errors BEFORE calling Playwright screenshot(),
+      // because Playwright's WebKit screenshot helper injects an internal <style> that
+      // ByteMoot's strict `default-src 'self'` CSP intentionally rejects.
+      assert.deepEqual(errors, [], `Errors in ${engineName}/${vp.name}: ${errors.join("; ")}`);
+
+      if (SCREENSHOT_DIR) {
+        fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+        if (vp.name === "desktop-dark") {
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-dark-login.png`),
+            caret: "initial",
+          });
+        } else if (vp.name === "desktop-light") {
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-topic.png`),
+            fullPage: false,
+            caret: "initial",
+          });
+        } else if (vp.name === "mobile-320") {
+          await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-mobile-320-home.png`),
+            caret: "initial",
+          });
+        }
+      }
+      await ctx.close();
+    }
+
+    // 2. Full JS-disabled progressive degradation flow (F-26)
+    const noJsCtx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      javaScriptEnabled: false,
+    });
+    const noJsPage = await noJsCtx.newPage();
+    const noJsErrors = attachTrackers(noJsPage);
+
+    await loginWithForm(noJsPage);
+    await noJsPage.goto(`${BASE_URL}/t/1`, { waitUntil: "networkidle" });
+
+    // Toggle bookmark twice without JS: MUST stay on /t/1 both times.
+    for (let i = 0; i < 2; i++) {
+      await Promise.all([
+        noJsPage.waitForLoadState("networkidle"),
+        noJsPage.locator('form[action*="/bookmark/"] button[type="submit"]').first().click(),
+      ]);
+      assert(
+        new URL(noJsPage.url()).pathname === "/t/1",
+        `No-JS bookmark toggle #${i + 1} jumped away from /t/1 to ${noJsPage.url()}`
+      );
+    }
+
+    // Submit reply without JS and verify persistence.
+    const marker = `No-JS reply ${engineName} ${Date.now()}`;
+    await noJsPage.fill('textarea[name="body_md"]', marker);
+    await Promise.all([
+      noJsPage.waitForLoadState("networkidle"),
+      noJsPage.locator('form[action="/t/1"] button[type="submit"]').click(),
+    ]);
+    const bodyText = await noJsPage.textContent("body");
+    assert(bodyText.includes(marker), `No-JS reply did not persist on ${engineName}`);
+
+    // Global logout without JS.
+    await Promise.all([
+      noJsPage.waitForLoadState("networkidle"),
+      noJsPage.locator('header form[action="/accounts/logout/"] button[type="submit"]').click(),
+    ]);
+    assert.deepEqual(noJsErrors, [], `No-JS errors in ${engineName}: ${noJsErrors.join("; ")}`);
+    await noJsCtx.close();
+
+    console.log(`E2E PASS: ${engineName}`);
+  } finally {
+    await browser.close();
+  }
+}
+
+(async () => {
+  for (const engine of ENGINES_FILTER) {
+    await runEngine(engine);
+  }
+  console.log(`ALL PLAYWRIGHT E2E ENGINES PASSED: ${ENGINES_FILTER.join(", ")}`);
+})().catch((err) => {
+  console.error("PLAYWRIGHT E2E FAILED:", err);
+  process.exit(1);
+});

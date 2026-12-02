@@ -35,10 +35,10 @@ def test_account_close_disables_sessions_and_anonymizes_public_author(client):
     reply = publish_reply(
         author_id=user.pk, node_id=node.pk, topic_id=topic.pk, body_md="Preserved reply",
     )
-    topic_url = f"/topics/{topic.pk}/"
+    topic_url = f"/t/{topic.pk}"
     before = client.get(topic_url)
     assert before.status_code == 200
-    assert b">member</p>" in before.content
+    assert f'href="/u/{user.pk}">member</a>'.encode() in before.content
     assert "no-store" in before["Cache-Control"]
     another_browser = Client()
     another_browser.force_login(user)
@@ -58,6 +58,7 @@ def test_account_close_disables_sessions_and_anonymizes_public_author(client):
     assert previous_session.status_code == 302
     assert previous_session.url.startswith("/accounts/login/")
     assert not previous_session.wsgi_request.user.is_authenticated
+    assert client.get(f"/u/{user.pk}").status_code == 404
     assert client.get("/members/member/").status_code == 404
     page = client.get(topic_url)
     assert page.status_code == 200

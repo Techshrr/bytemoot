@@ -1,4 +1,6 @@
 import logging
+import uuid
+from datetime import timedelta
 
 from django.db import DatabaseError, transaction
 from django.db.models import Q
@@ -13,6 +15,7 @@ from .models import Notification, OutboxEvent
 from .retry import MAX_ATTEMPTS, retry_at
 
 logger = logging.getLogger(__name__)
+LEASE = timedelta(minutes=5)
 
 
 def visible_notifications(user_id):
@@ -28,35 +31,57 @@ def visible_notifications(user_id):
 
 
 @transaction.atomic
-def process_next_reply():
+def _claim_reply_event():
     now = timezone.now()
+    state = OutboxEvent.Status
     event = (
         OutboxEvent.objects.select_for_update(skip_locked=True)
+        .filter(event_type=REPLY_CREATED)
         .filter(
-            event_type=REPLY_CREATED,
-            status=OutboxEvent.Status.PENDING,
-            next_attempt_at__lte=now,
+            Q(status=state.PENDING, next_attempt_at__lte=now)
+            | Q(status=state.PROCESSING, lease_expires_at__lte=now)
         )
         .order_by("next_attempt_at", "created_at", "pk")
         .first()
     )
     if event is None:
+        return None
+    event.status = state.PROCESSING
+    event.locked_by = uuid.uuid4().hex
+    event.lease_expires_at = now + LEASE
+    if event.attempts >= MAX_ATTEMPTS:
+        event.status = state.FAILED
+        event.locked_by = None
+        event.lease_expires_at = None
+    else:
+        event.attempts += 1
+    event.save(update_fields=["status", "locked_by", "lease_expires_at", "attempts"])
+    return event
+
+
+def process_next_reply():
+    event = _claim_reply_event()
+    if event is None:
         return False
+    if event.status == OutboxEvent.Status.FAILED:
+        return True
     state = OutboxEvent.Status
-    event.attempts += 1
+    update = {"locked_by": None, "lease_expires_at": None}
     try:
         with transaction.atomic():
             _create_reply_notifications(event.aggregate_id)
     except DatabaseError:
         logger.warning("Notification delivery failed for event %s", event.pk)
         if event.attempts >= MAX_ATTEMPTS:
-            event.status = state.FAILED
+            update["status"] = state.FAILED
         else:
-            event.next_attempt_at = retry_at(event.attempts)
+            update["status"] = state.PENDING
+            update["next_attempt_at"] = retry_at(event.attempts)
     else:
-        event.status = state.DONE
-        event.processed_at = now
-    event.save(update_fields=["status", "processed_at", "attempts", "next_attempt_at"])
+        update.update(status=state.DONE, processed_at=timezone.now())
+    OutboxEvent.objects.filter(
+        pk=event.pk, status=state.PROCESSING, locked_by=event.locked_by,
+    ).update(**update)
     return True
 
 

@@ -12,6 +12,27 @@
     target.replaceWith(replacement);
   }
 
+  function showFormError(anchor, message) {
+    const parent = anchor.parentElement || document.body;
+    let banner = parent.querySelector("[data-hx-error]");
+    if (!banner) {
+      banner = document.createElement("span");
+      banner.className = "status-banner is-error";
+      banner.setAttribute("role", "alert");
+      banner.setAttribute("data-hx-error", "true");
+      anchor.insertAdjacentElement("afterend", banner);
+    }
+    banner.textContent = message;
+  }
+
+  function clearFormError(anchor) {
+    const parent = anchor.parentElement;
+    const banner = parent ? parent.querySelector("[data-hx-error]") : null;
+    if (banner) {
+      banner.remove();
+    }
+  }
+
   document.addEventListener("submit", async function (event) {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || !form.dataset.hxTarget) {
@@ -23,6 +44,7 @@
       form.submit();
       return;
     }
+    clearFormError(target);
     const submitter = event.submitter;
     const body = new FormData(form);
     if (submitter && submitter.name) {
@@ -57,8 +79,13 @@
         }
         return;
       }
+      const errMsg = response.status === 429
+        ? "操作过于频繁，请稍后再试。"
+        : "操作暂时失败，请刷新页面后重试。";
+      showFormError(target, errMsg);
       buttons.forEach((btn) => { btn.disabled = false; });
     } catch {
+      showFormError(target, "网络连接异常，请稍后再试。");
       buttons.forEach((btn) => { btn.disabled = false; });
     }
   });
@@ -128,7 +155,14 @@
           window.location.assign(redirectTo);
           return;
         }
-        output.innerHTML = await response.text();
+        const allowedStatus = [200, 400, 429, 503].includes(response.status);
+        const contentType = response.headers.get("Content-Type") || "";
+        const payload = await response.text();
+        if (allowedStatus && contentType.includes("text/html") && !payload.includes("<!doctype")) {
+          output.innerHTML = payload;
+        } else {
+          output.textContent = "预览暂时不可用，请直接提交或稍后再试。";
+        }
       } catch {
         output.textContent = "预览暂时不可用，请直接提交或稍后再试。";
       } finally {

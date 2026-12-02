@@ -3,11 +3,17 @@
 
 Security properties:
 - Uses cryptography.hazmat.primitives.ciphers.aead.AESGCM and PBKDF2HMAC(SHA256) directly.
-- Fresh CSPRNG 16-byte salt and 12-byte base nonce per backup.
+- Fresh CSPRNG 16-byte salt and 12-byte base nonce per backup (both all-zero rejected).
 - Full 128-bit GCM authentication tag per chunk (never truncated).
-- Strict monotonic chunk index (< 2**32 - 1) XORed into base nonce guarantees unique nonces.
+- Strict monotonic chunk index XORed into base nonce guarantees unique nonces per derived key.
+- Conservative per-key plaintext ceiling (64 GiB, ~2^32 AES blocks) maintains generous NIST
+  SP 800-38D safety margin for a single derived AES-GCM key; larger datasets must be split across
+  archives with fresh random salts.
 - Every chunk's AAD binds the entire binary header (magic, version, KDF params, salt, base nonce,
   chunk size, authenticated metadata JSON) plus chunk_index and continuation/final flag.
+- Authenticated metadata enforces required identity fields (backup_id, project, backup_kind,
+  created_at_utc), non-future timestamps, optional WAL segment name binding, and explicit
+  separation between fresh restores (--max-age-hours) and authorized --historical-restore.
 - Rejects legacy unauthenticated OpenSSL CBC ('Salted__') archives with no automatic downgrade.
 - Writes decrypted plaintext only to a 0600 temporary file and atomically promotes it AFTER
   every chunk tag, final flag, exact EOF, and metadata assertions succeed; cleans up on any error
@@ -54,11 +60,15 @@ DEFAULT_CHUNK_SIZE = 1_048_576  # 1 MiB
 MIN_CHUNK_SIZE = 4_096  # 4 KiB
 MAX_CHUNK_SIZE = 16_777_216  # 16 MiB
 MAX_META_LEN = 4_096
-MAX_CHUNKS = (1 << 32) - 1  # Strictly bounds chunk counter against overflow / nonce reuse.
+MAX_CHUNKS = (1 << 32) - 1  # Hard counter limit preventing 32-bit overflow / nonce wrap.
+# Conservative per-key plaintext ceiling (~2^32 128-bit AES blocks = 64 GiB) keeping generous
+# safety margin under NIST SP 800-38D single-key invocation/GHASH bounds.
+MAX_PLAINTEXT_BYTES_PER_KEY = 64 * 1024 * 1024 * 1024  # 64 GiB
 
 FLAG_CONTINUATION = 0x00
 FLAG_FINAL = 0x01
 MIN_PASSPHRASE_BYTES = 16
+REQUIRED_METADATA_FIELDS = ("backup_id", "project", "backup_kind", "created_at_utc")
 
 FIXED_HEADER_STRUCT = struct.Struct(">6sBBI16s12sIH")
 CHUNK_HEADER_STRUCT = struct.Struct(">BI")
@@ -144,10 +154,24 @@ def _validate_metadata_expectations(
     expect_project: str | None = None,
     expect_kind: str | None = None,
     expect_backup_id: str | None = None,
+    expect_wal_name: str | None = None,
     max_age_hours: float | None = None,
     min_created_at: str | None = None,
+    historical_restore: bool = False,
     now_utc: datetime | None = None,
 ) -> None:
+    for field in REQUIRED_METADATA_FIELDS:
+        val = metadata.get(field)
+        if not isinstance(val, str) or not val.strip():
+            raise AuthenticationError(
+                f"Missing required authenticated metadata field: {field!r}"
+            )
+    created = _parse_iso_utc(metadata["created_at_utc"])
+    now = now_utc or datetime.now(UTC)
+    if created > now + timedelta(minutes=5):
+        raise AuthenticationError(
+            f"Backup timestamp {created.isoformat()} is suspiciously in the future."
+        )
     if expect_project and metadata.get("project") != expect_project:
         raise AuthenticationError(
             f"Backup project mismatch: expected {expect_project!r}, "
@@ -163,19 +187,21 @@ def _validate_metadata_expectations(
             f"Backup ID mismatch: expected {expect_backup_id!r}, "
             f"got {metadata.get('backup_id')!r}"
         )
-    if max_age_hours is not None or min_created_at is not None:
-        created = _parse_iso_utc(str(metadata.get("created_at_utc", "")))
-        now = now_utc or datetime.now(UTC)
-        if created > now + timedelta(minutes=5):
-            raise AuthenticationError(
-                f"Backup timestamp {created.isoformat()} is suspiciously in the future."
-            )
+    if expect_wal_name and metadata.get("wal_name") != expect_wal_name:
+        raise AuthenticationError(
+            f"WAL segment name mismatch: expected {expect_wal_name!r}, "
+            f"got {metadata.get('wal_name')!r}"
+        )
+    if not historical_restore:
         if max_age_hours is not None:
+            if max_age_hours <= 0:
+                raise BackupCryptoError("max_age_hours must be positive.")
             age_limit = now - timedelta(hours=max_age_hours)
             if created < age_limit:
                 raise AuthenticationError(
                     f"Backup {metadata.get('backup_id')} created at {created.isoformat()} "
-                    f"exceeds max age of {max_age_hours}h (possible stale backup replay)."
+                    f"exceeds max age of {max_age_hours}h (possible stale backup replay; "
+                    "pass --historical-restore only for explicitly authorized historical recovery)."
                 )
         if min_created_at is not None:
             floor_dt = _parse_iso_utc(min_created_at)
@@ -230,19 +256,23 @@ def parse_header(stream) -> BackupHeader:
         )
     if salt == b"\x00" * SALT_LEN:
         raise BackupCryptoError("Invalid all-zero salt in header.")
+    if base_nonce == b"\x00" * NONCE_LEN:
+        raise BackupCryptoError("Invalid all-zero base_nonce in header.")
     if not (MIN_CHUNK_SIZE <= chunk_size <= MAX_CHUNK_SIZE):
         raise BackupCryptoError(
             f"Chunk size {chunk_size} outside allowed range "
             f"[{MIN_CHUNK_SIZE}, {MAX_CHUNK_SIZE}]."
         )
-    if meta_len > MAX_META_LEN:
-        raise BackupCryptoError(f"Header metadata length {meta_len} exceeds limit {MAX_META_LEN}.")
+    if meta_len == 0 or meta_len > MAX_META_LEN:
+        raise BackupCryptoError(
+            f"Header metadata length {meta_len} outside allowed range [1, {MAX_META_LEN}]."
+        )
 
     meta_bytes = _read_exact(stream, meta_len)
     if len(meta_bytes) != meta_len:
         raise BackupCryptoError("Truncated BMENC1 header metadata.")
     try:
-        metadata = json.loads(meta_bytes.decode("utf-8")) if meta_len else {}
+        metadata = json.loads(meta_bytes.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise BackupCryptoError("Malformed UTF-8/JSON metadata in BMENC1 header.") from exc
     if not isinstance(metadata, dict):
@@ -299,7 +329,6 @@ class _TempFileGuard:
                 self._old_sigterm = signal.getsignal(signal.SIGTERM)
                 signal.signal(signal.SIGTERM, self._handle_signal)
         except ValueError:
-            # Running in a non-main thread (e.g., pytest worker thread); rely on __exit__.
             self._old_sigint = None
             self._old_sigterm = None
         return self
@@ -350,11 +379,18 @@ def encrypt_file(
     backup_id: str | None = None,
     created_at_utc: str | None = None,
     image: str = "",
+    wal_name: str = "",
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     iterations: int = DEFAULT_ITERATIONS,
+    max_plaintext_bytes: int = MAX_PLAINTEXT_BYTES_PER_KEY,
 ) -> dict[str, Any]:
     if not input_path.is_file():
         raise BackupCryptoError(f"Input file not found: {input_path}")
+    if input_path.stat().st_size > max_plaintext_bytes:
+        raise BackupCryptoError(
+            f"Input size {input_path.stat().st_size} exceeds per-key AES-GCM safety limit "
+            f"({max_plaintext_bytes} bytes); split archive across fresh salts/keys."
+        )
     if not (MIN_ITERATIONS <= iterations <= MAX_ITERATIONS):
         raise BackupCryptoError(
             f"Iterations {iterations} outside allowed range [{MIN_ITERATIONS}, {MAX_ITERATIONS}]."
@@ -365,6 +401,8 @@ def encrypt_file(
         )
     if not project:
         raise BackupCryptoError("project is required for authenticated backup metadata.")
+    if backup_kind == "wal" and not wal_name:
+        raise BackupCryptoError("wal_name is required when backup_kind='wal'.")
 
     passphrase = _read_passphrase_file(passphrase_file)
     salt = os.urandom(SALT_LEN)
@@ -380,6 +418,8 @@ def encrypt_file(
     }
     if image:
         meta["image"] = image
+    if wal_name:
+        meta["wal_name"] = wal_name
     meta_bytes = json.dumps(meta, separators=(",", ":"), sort_keys=True).encode("utf-8")
     if len(meta_bytes) > MAX_META_LEN:
         raise BackupCryptoError("Serialized header metadata exceeds maximum allowed length.")
@@ -404,7 +444,6 @@ def encrypt_file(
 
         current = src.read(chunk_size)
         if current == b"":
-            # Empty file emits exactly one authenticated final chunk (0 plaintext + 16-byte tag).
             nonce = _chunk_nonce(base_nonce, 0)
             aad = _chunk_aad(header_bytes, 0, FLAG_FINAL)
             ct = aead.encrypt(nonce, b"", aad)
@@ -417,6 +456,9 @@ def encrypt_file(
             while True:
                 if chunk_index >= MAX_CHUNKS:
                     raise BackupCryptoError("Backup exceeds maximum chunk count limit.")
+                total_plaintext += len(current)
+                if total_plaintext > max_plaintext_bytes:
+                    raise BackupCryptoError("Backup exceeds per-key AES-GCM plaintext limit.")
                 nxt = src.read(chunk_size)
                 flag = FLAG_FINAL if nxt == b"" else FLAG_CONTINUATION
                 nonce = _chunk_nonce(base_nonce, chunk_index)
@@ -425,7 +467,6 @@ def encrypt_file(
                 assert len(ct) == len(current) + TAG_LEN
                 guard.fh.write(CHUNK_HEADER_STRUCT.pack(flag, len(ct)))
                 guard.fh.write(ct)
-                total_plaintext += len(current)
                 chunks_written += 1
                 if flag == FLAG_FINAL:
                     break
@@ -455,9 +496,12 @@ def _decrypt_or_verify(
     expect_project: str | None = None,
     expect_kind: str | None = None,
     expect_backup_id: str | None = None,
+    expect_wal_name: str | None = None,
     max_age_hours: float | None = None,
     min_created_at: str | None = None,
+    historical_restore: bool = False,
     now_utc: datetime | None = None,
+    max_plaintext_bytes: int = MAX_PLAINTEXT_BYTES_PER_KEY,
 ) -> dict[str, Any]:
     if not input_path.is_file():
         raise BackupCryptoError(f"Encrypted backup file not found: {input_path}")
@@ -512,10 +556,13 @@ def _decrypt_or_verify(
                 if flag == FLAG_CONTINUATION and len(pt) == 0:
                     raise BackupCryptoError("Empty non-final chunk is forbidden.")
 
+                total_plaintext += len(pt)
+                if total_plaintext > max_plaintext_bytes:
+                    raise BackupCryptoError("Decrypted stream exceeds per-key plaintext limit.")
+
                 if guard_ctx is not None:
                     assert guard_ctx.fh is not None
                     guard_ctx.fh.write(pt)
-                total_plaintext += len(pt)
                 chunks_read += 1
 
                 if flag == FLAG_FINAL:
@@ -537,8 +584,10 @@ def _decrypt_or_verify(
                 expect_project=expect_project,
                 expect_kind=expect_kind,
                 expect_backup_id=expect_backup_id,
+                expect_wal_name=expect_wal_name,
                 max_age_hours=max_age_hours,
                 min_created_at=min_created_at,
+                historical_restore=historical_restore,
                 now_utc=now_utc,
             )
 
@@ -559,6 +608,7 @@ def _decrypt_or_verify(
         "chunk_size": header.chunk_size,
         "chunks": chunks_read,
         "plaintext_bytes": total_plaintext,
+        "historical_restore": historical_restore,
         "metadata": header.metadata,
     }
 
@@ -571,9 +621,12 @@ def decrypt_file(
     expect_project: str | None = None,
     expect_kind: str | None = None,
     expect_backup_id: str | None = None,
+    expect_wal_name: str | None = None,
     max_age_hours: float | None = None,
     min_created_at: str | None = None,
+    historical_restore: bool = False,
     now_utc: datetime | None = None,
+    max_plaintext_bytes: int = MAX_PLAINTEXT_BYTES_PER_KEY,
 ) -> dict[str, Any]:
     return _decrypt_or_verify(
         input_path,
@@ -582,9 +635,12 @@ def decrypt_file(
         expect_project=expect_project,
         expect_kind=expect_kind,
         expect_backup_id=expect_backup_id,
+        expect_wal_name=expect_wal_name,
         max_age_hours=max_age_hours,
         min_created_at=min_created_at,
+        historical_restore=historical_restore,
         now_utc=now_utc,
+        max_plaintext_bytes=max_plaintext_bytes,
     )
 
 
@@ -595,9 +651,12 @@ def verify_file(
     expect_project: str | None = None,
     expect_kind: str | None = None,
     expect_backup_id: str | None = None,
+    expect_wal_name: str | None = None,
     max_age_hours: float | None = None,
     min_created_at: str | None = None,
+    historical_restore: bool = False,
     now_utc: datetime | None = None,
+    max_plaintext_bytes: int = MAX_PLAINTEXT_BYTES_PER_KEY,
 ) -> dict[str, Any]:
     return _decrypt_or_verify(
         input_path,
@@ -606,9 +665,12 @@ def verify_file(
         expect_project=expect_project,
         expect_kind=expect_kind,
         expect_backup_id=expect_backup_id,
+        expect_wal_name=expect_wal_name,
         max_age_hours=max_age_hours,
         min_created_at=min_created_at,
+        historical_restore=historical_restore,
         now_utc=now_utc,
+        max_plaintext_bytes=max_plaintext_bytes,
     )
 
 
@@ -713,8 +775,10 @@ def _add_expectation_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--expect-project", default=None)
     parser.add_argument("--expect-kind", default=None)
     parser.add_argument("--expect-backup-id", default=None)
+    parser.add_argument("--expect-wal-name", default=None)
     parser.add_argument("--max-age-hours", type=float, default=None)
     parser.add_argument("--min-created-at", default=None)
+    parser.add_argument("--historical-restore", action="store_true", default=False)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -730,6 +794,7 @@ def main(argv: list[str] | None = None) -> int:
     enc.add_argument("--backup-id", default=None)
     enc.add_argument("--created-at", default=None)
     enc.add_argument("--image", default="")
+    enc.add_argument("--wal-name", default="")
     enc.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE)
     enc.add_argument("--iterations", type=int, default=DEFAULT_ITERATIONS)
 
@@ -765,6 +830,7 @@ def main(argv: list[str] | None = None) -> int:
                 backup_id=args.backup_id,
                 created_at_utc=args.created_at,
                 image=args.image,
+                wal_name=args.wal_name,
                 chunk_size=args.chunk_size,
                 iterations=args.iterations,
             )
@@ -776,8 +842,10 @@ def main(argv: list[str] | None = None) -> int:
                 expect_project=args.expect_project,
                 expect_kind=args.expect_kind,
                 expect_backup_id=args.expect_backup_id,
+                expect_wal_name=args.expect_wal_name,
                 max_age_hours=args.max_age_hours,
                 min_created_at=args.min_created_at,
+                historical_restore=args.historical_restore,
             )
         elif args.command == "verify":
             result = verify_file(
@@ -786,8 +854,10 @@ def main(argv: list[str] | None = None) -> int:
                 expect_project=args.expect_project,
                 expect_kind=args.expect_kind,
                 expect_backup_id=args.expect_backup_id,
+                expect_wal_name=args.expect_wal_name,
                 max_age_hours=args.max_age_hours,
                 min_created_at=args.min_created_at,
+                historical_restore=args.historical_restore,
             )
         elif args.command == "inspect":
             result = inspect_file(args.input)

@@ -92,6 +92,10 @@ bytemoot_build_compose_args() {
   if [[ -n "$(bytemoot_env_get "$env_file" R2_BUCKET)" ]]; then
     BYTEMOOT_COMPOSE_ARGS+=(-f compose.media.r2.yaml)
   fi
+  if [[ "$(bytemoot_env_get "$env_file" BYTEMOOT_PITR_ENABLED "0")" == "1" ]]; then
+    BYTEMOOT_COMPOSE_ARGS+=(-f compose.pitr.yaml)
+    BYTEMOOT_SERVICES+=(wal-archiver)
+  fi
 }
 
 bytemoot_wait_db_redis() {
@@ -194,7 +198,12 @@ bytemoot_run_backup_crypto() {
   local arg abs_arg parent
   for arg in "$@"; do
     case "$prev" in
-      --input|--output|--passphrase-file|--archive|--dest-dir)
+      --passphrase-file)
+        abs_arg="$(bytemoot_abspath "$arg")"
+        docker_mounts+=(-v "${abs_arg}:${abs_arg}:ro")
+        container_args+=("$abs_arg")
+        ;;
+      --input|--output|--archive|--dest-dir)
         abs_arg="$(bytemoot_abspath "$arg")"
         if [[ "$prev" == "--dest-dir" ]]; then
           mkdir -p "$abs_arg"
@@ -204,11 +213,7 @@ bytemoot_run_backup_crypto() {
           mkdir -p "$parent"
         fi
         if [[ -z "${mounted_dirs[$parent]:-}" ]]; then
-          if [[ "$prev" == "--passphrase-file" ]]; then
-            docker_mounts+=(-v "${parent}:${parent}:ro")
-          else
-            docker_mounts+=(-v "${parent}:${parent}")
-          fi
+          docker_mounts+=(-v "${parent}:${parent}")
           mounted_dirs["$parent"]=1
         fi
         container_args+=("$abs_arg")
@@ -277,11 +282,7 @@ bytemoot_run_offsite_backup() {
     val="${!var:-}"
     if [[ -n "$val" ]]; then
       abs_arg="$(bytemoot_abspath "$val")"
-      parent="$(dirname "$abs_arg")"
-      if [[ -z "${mounted_dirs[$parent]:-}" ]]; then
-        docker_mounts+=(-v "${parent}:${parent}:ro")
-        mounted_dirs["$parent"]=1
-      fi
+      docker_mounts+=(-v "${abs_arg}:${abs_arg}:ro")
       docker_envs+=(-e "${var}=${abs_arg}")
     fi
   done
@@ -291,7 +292,12 @@ bytemoot_run_offsite_backup() {
     fi
   done
 
-  docker run --rm --network host --user "$(id -u):$(id -g)" \
+  local net_args=()
+  if [[ -n "${BYTEMOOT_OFFSITE_NETWORK:-}" ]]; then
+    net_args=(--network "${BYTEMOOT_OFFSITE_NETWORK}")
+  fi
+
+  docker run --rm "${net_args[@]}" --user "$(id -u):$(id -g)" \
     "${docker_mounts[@]}" "${docker_envs[@]}" \
     "$image" \
     python /opt/bytemoot-crypto/offsite-backup.py "${container_args[@]}"

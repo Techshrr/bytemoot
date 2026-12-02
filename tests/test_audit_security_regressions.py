@@ -186,6 +186,7 @@ def test_f03_password_reset_checks_token_before_row_lock_and_rate_limits():
             user_id=user.pk,
             token="definitely-invalid-token",
             password="new-password-123!",
+            confirmation="new-password-123!",
         )
     assert ok is False
     sqls = [q["sql"].upper() for q in queries.captured_queries]

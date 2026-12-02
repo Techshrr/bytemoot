@@ -132,13 +132,6 @@ async function runEngine(engineName) {
           ratio >= 4.5,
           `Dark mode primary button contrast ${ratio.toFixed(2)}:1 < 4.5:1 (${colors.fg} on ${colors.bg})`
         );
-        if (SCREENSHOT_DIR) {
-          fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
-          await page.screenshot({
-            path: path.join(SCREENSHOT_DIR, `${engineName}-dark-login.png`),
-            caret: "initial",
-          });
-        }
       }
 
       if (vp.name === "desktop-light") {
@@ -204,27 +197,34 @@ async function runEngine(engineName) {
           const xssTriggered = await page.evaluate(() => Boolean(window.__xss));
           assert(!xssTriggered, "XSS executed inside Markdown preview!");
         }
+      }
 
-        if (SCREENSHOT_DIR) {
-          fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+      // Assert zero console/page/HTTP/CSP errors BEFORE calling Playwright screenshot(),
+      // because Playwright's WebKit screenshot helper injects an internal <style> that
+      // ByteMoot's strict `default-src 'self'` CSP intentionally rejects.
+      assert.deepEqual(errors, [], `Errors in ${engineName}/${vp.name}: ${errors.join("; ")}`);
+
+      if (SCREENSHOT_DIR) {
+        fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+        if (vp.name === "desktop-dark") {
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-dark-login.png`),
+            caret: "initial",
+          });
+        } else if (vp.name === "desktop-light") {
           await page.screenshot({
             path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-topic.png`),
             fullPage: false,
             caret: "initial",
           });
+        } else if (vp.name === "mobile-320") {
+          await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-mobile-320-home.png`),
+            caret: "initial",
+          });
         }
       }
-
-      if (vp.name === "mobile-320" && SCREENSHOT_DIR) {
-        fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
-        await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
-        await page.screenshot({
-          path: path.join(SCREENSHOT_DIR, `${engineName}-mobile-320-home.png`),
-          caret: "initial",
-        });
-      }
-
-      assert.deepEqual(errors, [], `Errors in ${engineName}/${vp.name}: ${errors.join("; ")}`);
       await ctx.close();
     }
 

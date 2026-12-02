@@ -169,35 +169,22 @@ async function runEngine(engineName) {
         const hasGlobalLogout = await page.locator('header form[action="/accounts/logout/"]').count();
         assert(hasGlobalLogout >= 1, "Missing global logout form in site header on /t/1");
 
-        // Progressive bookmark toggle & revert (wait for DOM replacement after response).
+        // Progressive bookmark toggle & revert (use CSP-safe locator wait, no eval).
         const bmSelector = 'form[action*="/bookmark/"] button[type="submit"]';
         const beforeText = (await page.locator(bmSelector).first().innerText()).trim();
+        const toggledText = beforeText === "收藏主题" ? "取消收藏" : "收藏主题";
         await Promise.all([
           page.waitForResponse((r) => r.url().includes("/bookmark/") && r.status() === 200),
           page.locator(bmSelector).first().click(),
         ]);
-        await page.waitForFunction(
-          ({ sel, prev }) => {
-            const el = document.querySelector(sel);
-            return Boolean(el && el.textContent.trim() !== prev);
-          },
-          { sel: bmSelector, prev: beforeText },
-          { timeout: 5000 }
-        );
+        await page.locator(bmSelector, { hasText: toggledText }).first().waitFor({ timeout: 5000 });
         const afterText = (await page.locator(bmSelector).first().innerText()).trim();
-        assert(afterText !== beforeText, `Bookmark label did not toggle (${beforeText})`);
+        assert.equal(afterText, toggledText, `Bookmark label did not toggle (${beforeText})`);
         await Promise.all([
           page.waitForResponse((r) => r.url().includes("/bookmark/") && r.status() === 200),
           page.locator(bmSelector).first().click(),
         ]);
-        await page.waitForFunction(
-          ({ sel, expected }) => {
-            const el = document.querySelector(sel);
-            return Boolean(el && el.textContent.trim() === expected);
-          },
-          { sel: bmSelector, expected: beforeText },
-          { timeout: 5000 }
-        );
+        await page.locator(bmSelector, { hasText: beforeText }).first().waitFor({ timeout: 5000 });
 
         // XSS-safe Markdown preview.
         const previewBtn = page.locator("button[data-preview-url]").first();

@@ -147,7 +147,7 @@ def test_retry_outbox_requeues_only_failed_events_and_records_change():
     assert change.reason == "SMTP restored"
 
 
-def test_check_outbox_reports_due_age_and_ignores_future_and_unsupported_events(tmp_path):
+def test_check_outbox_reports_due_age_and_alerts_on_unknown_events(tmp_path):
     now = timezone.now()
     for key, event, offset in [
         ("due", "account.registered.v1", -30),
@@ -158,20 +158,27 @@ def test_check_outbox_reports_due_age_and_ignores_future_and_unsupported_events(
             aggregate_type="test", aggregate_id=1, idempotency_key=key,
             event_type=event, next_attempt_at=now + timedelta(seconds=offset),
         )
+    # F-07: Unknown pending event types MUST raise alert and expose unknown_pending metric.
     output = StringIO()
-    call_command("check_outbox", max_due_age=300, stdout=output)
+    with pytest.raises(CommandError, match="Outbox requires attention"):
+        call_command("check_outbox", max_due_age=300, stdout=output)
     summary = json.loads(output.getvalue())
+    assert summary["unknown_pending"] == 1
     assert summary["pending"] == 2
     assert summary["due"] == 1
     assert summary["oldest_due_age_seconds"] >= 30
     assert summary["workers"]["mail"]["due"] == 1
     assert summary["workers"]["notification"]["pending"] == 1
     assert summary["workers"]["notification"]["due"] == 0
+
+    # After removing the unknown orphan event, normal checks succeed and emit Prometheus output.
+    OutboxEvent.objects.filter(event_type="unhandled.v1").delete()
     output = StringIO()
     call_command("check_outbox", format="prometheus", max_due_age=300, stdout=output)
     assert '# TYPE bytemoot_outbox_due gauge' in output.getvalue()
     assert 'bytemoot_outbox_due{worker="mail"} 1' in output.getvalue()
     assert 'bytemoot_outbox_due{worker="notification"} 0' in output.getvalue()
+    assert 'bytemoot_outbox_unknown_pending 0' in output.getvalue()
     with pytest.raises(CommandError, match="Outbox requires attention"):
         call_command("check_outbox", max_due_age=30, stdout=StringIO())
     snapshot = tmp_path / "outbox.prom"
@@ -195,7 +202,9 @@ def test_worker_delivers_confirmation_link_for_registered_user(registered_user):
     assert not process_next_registration(ORIGIN)
     message, = mail.outbox
     assert message.to == [registered_user.email]
-    url = urlsplit(message.body.splitlines()[-1])
+    assert "忽略" in message.body
+    link_line = next(line.strip() for line in message.body.splitlines() if line.startswith(ORIGIN))
+    url = urlsplit(link_line)
     assert url.path == "/accounts/verify-email/"
     assert confirm_email_verification(parse_qs(url.fragment)["token"][0]).pk == registered_user.pk
     assert OutboxEvent.objects.get().status == OutboxEvent.Status.DONE
@@ -224,7 +233,7 @@ def test_worker_recovers_expired_lease_and_retries_delivery(registered_user):
         lease_expires_at=timezone.now(), attempts=MAX_ATTEMPTS - 2,
     )
     with (
-        patch("apps.notifications.worker.send_mail", return_value=0),
+        patch("apps.notifications.mail.send_mail", return_value=0),
         patch("apps.notifications.retry.randint", return_value=17) as jitter,
         patch("apps.notifications.worker.timezone.now", return_value=timezone.now()) as clock,
     ):

@@ -373,7 +373,11 @@ def close_own_account(request):
         {
             "status": status,
             "closed": closed,
-            "has_password": request.user.has_usable_password(),
+            "has_password": (
+                not closed
+                and request.user.is_authenticated
+                and request.user.has_usable_password()
+            ),
         },
         status=status,
     )
@@ -488,19 +492,28 @@ def read_notification(request, item_id):
 @require_safe
 @never_cache
 def search(request):
+    no_db_site = {"site_name": "ByteMoot"}
     raw_query = request.GET.get("q", "").strip()
     query = normalize_query(raw_query) if len(raw_query) <= MAX_QUERY_LENGTH else raw_query
     if len(query) > MAX_QUERY_LENGTH:
-        return render(request, "web/search.html", {"too_long": True}, status=400)
+        return render(
+            request, "web/search.html", {"too_long": True, "site": no_db_site}, status=400,
+        )
     if "\x00" in query:
         return render(
-            request, "web/search.html", {"error": "关键词包含无效字符。"}, status=400,
+            request,
+            "web/search.html",
+            {"error": "关键词包含无效字符。", "site": no_db_site},
+            status=400,
         )
     if len(query_terms(query)) > MAX_QUERY_TERMS:
         return render(
             request,
             "web/search.html",
-            {"error": f"关键词过多，请精简至 {MAX_QUERY_TERMS} 个词以内。"},
+            {
+                "error": f"关键词过多，请精简至 {MAX_QUERY_TERMS} 个词以内。",
+                "site": no_db_site,
+            },
             status=400,
         )
     if query:
@@ -510,13 +523,18 @@ def search(request):
         try:
             if not _request_budget("search", subjects, limit=30):
                 response = render(
-                    request, "web/search.html", {"error": "搜索过于频繁，请稍后再试。"}, status=429,
+                    request,
+                    "web/search.html",
+                    {"error": "搜索过于频繁，请稍后再试。", "site": no_db_site},
+                    status=429,
                 )
                 response["Retry-After"] = "60"
                 return response
         except RedisError:
             response = render(
-                request, "web/search.html", {"error": "搜索暂不可用，请稍后再试。"},
+                request,
+                "web/search.html",
+                {"error": "搜索暂不可用，请稍后再试。", "site": no_db_site},
                 status=503,
             )
             response["Retry-After"] = "60"

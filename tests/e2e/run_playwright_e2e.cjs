@@ -136,6 +136,7 @@ async function runEngine(engineName) {
           fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
           await page.screenshot({
             path: path.join(SCREENSHOT_DIR, `${engineName}-dark-login.png`),
+            caret: "initial",
           });
         }
       }
@@ -209,6 +210,7 @@ async function runEngine(engineName) {
           await page.screenshot({
             path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-topic.png`),
             fullPage: false,
+            caret: "initial",
           });
         }
       }
@@ -218,6 +220,7 @@ async function runEngine(engineName) {
         await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
         await page.screenshot({
           path: path.join(SCREENSHOT_DIR, `${engineName}-mobile-320-home.png`),
+          caret: "initial",
         });
       }
 

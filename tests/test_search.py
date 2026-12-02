@@ -163,7 +163,7 @@ def test_search_renders_reply_count_without_n_plus_one_queries(
     ):
         response = client.get("/search/", {"q": "Python"})
     assert response.status_code == 200
-    assert b"Python topic 24" in response.content
+    assert b"<mark>Python</mark> topic 24" in response.content
 
 
 def test_search_rejects_excessive_term_count(client):

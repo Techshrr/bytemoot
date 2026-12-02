@@ -16,6 +16,7 @@ from allauth.socialaccount.models import SocialAccount
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -184,7 +185,7 @@ def test_f03_password_reset_checks_token_before_row_lock_and_rate_limits():
         ok = reset_password(
             user_id=user.pk,
             token="definitely-invalid-token",
-            new_password="new-password-123!",
+            password="new-password-123!",
         )
     assert ok is False
     sqls = [q["sql"].upper() for q in queries.captured_queries]
@@ -227,24 +228,27 @@ def test_f14_f16_f17_session_revocation_and_oauth_only_export_close_guidance():
     RegistrationPolicy.objects.update_or_create(
         pk=1, defaults={"mode": "OPEN", "github_signup_enabled": True}
     )
-    user = RegistrationService.register_social(
+    oauth_user = RegistrationService.register_social(
         identity=VerifiedSocialIdentity("github", "gh-sess-1", "oauthonly@example.test"),
         username="oauthonly",
     )
     # OAuth-only user sees guidance on export & close pages (has_password=False).
-    c1 = Client()
-    c1.force_login(user)
-    exp = c1.get(reverse("export-account"))
-    cls = c1.get(reverse("close-account"))
+    c_oauth = Client()
+    c_oauth.force_login(oauth_user)
+    exp = c_oauth.get(reverse("export-account"))
+    cls = c_oauth.get(reverse("close-account"))
     assert exp.status_code == 200 and exp.context["has_password"] is False
     assert cls.status_code == 200 and cls.context["has_password"] is False
 
-    # Active second session is revoked when POSTing revoke_other_sessions on /accounts/security/.
-    c2 = Client()
+    # Password-backed user can revoke all other active browser sessions from /accounts/security/.
+    user = _create_active_user("sessrev", "sessrev@example.test")
+    c1, c2 = Client(), Client()
+    c1.force_login(user)
     c2.force_login(user)
     assert c2.get(reverse("security-activity")).status_code == 200
-    resp = c1.post(reverse("security-activity"), {"action": "revoke_other_sessions"})
-    assert resp.status_code == 302
+    with patch("apps.web.views._auth_budget", return_value=True):
+        resp = c1.post(reverse("security-activity"), {"password": PASSWORD})
+    assert resp.status_code == 200 and resp.context["revoked"] is True
     assert SecurityEvent.objects.filter(
         user=user, kind=SecurityEvent.Kind.SESSIONS_REVOKED
     ).exists()
@@ -288,9 +292,8 @@ def test_f07_mail_service_dynamic_site_name_security_notices_and_unknown_outbox_
         payload={},
     )
     out = io.StringIO()
-    with pytest.raises(SystemExit) as exc:
-        call_command("check_outbox", stdout=out)
-    assert exc.value.code == 1
+    with pytest.raises(CommandError, match="Outbox requires attention"):
+        call_command("check_outbox", format="prometheus", stdout=out)
     assert "bytemoot_outbox_unknown_pending 1" in out.getvalue()
 
 

@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {% block head_meta %}{% endblock %}
-  <title>{% block title %}ByteMoot{% endblock %}</title>
+  <title>{% block title %}{{ site.site_name|default:"ByteMoot" }}{% endblock %}</title>
   {% include "web/site_styles.html" %}
 </head>
 <body>
+  <a class="skip-link" href="#main-content">跳至正文</a>
   {% block topbar %}
     <header class="site-header">
       <div class="site-header-inner">
@@ -27,7 +28,12 @@
               <a href="{% url 'edit-profile' %}">个人资料</a>
               {% if can_review_reports %}<a href="{% url 'report-queue' %}">举报审核</a>{% endif %}
               {% if request.user.is_superuser %}<a href="{% url 'manage-registration' %}">注册设置</a>{% endif %}
-              {% block logout_control %}{% endblock %}
+              {% block logout_control %}
+                <form method="post" action="{% url 'logout' %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn-secondary btn-sm">退出登录</button>
+                </form>
+              {% endblock %}
             {% else %}
               <a href="{% url 'login' %}">登录</a>
               <a href="{% url 'signup' %}">注册</a>

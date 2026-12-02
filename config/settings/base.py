@@ -70,7 +70,12 @@ WSGI_APPLICATION = 'config.wsgi.application'
 TEMPLATES = [{
     'BACKEND': 'django.template.backends.django.DjangoTemplates',
     'DIRS': [], 'APP_DIRS': True,
-    'OPTIONS': {'context_processors': ['django.template.context_processors.request']},
+    'OPTIONS': {
+        'context_processors': [
+            'django.template.context_processors.request',
+            'apps.web.context_processors.site_settings',
+        ],
+    },
 }]
 DATABASES = {'default': {
     'ENGINE': 'django.db.backends.postgresql',

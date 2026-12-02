@@ -38,7 +38,7 @@ def test_account_close_disables_sessions_and_anonymizes_public_author(client):
     topic_url = f"/t/{topic.pk}"
     before = client.get(topic_url)
     assert before.status_code == 200
-    assert b">member</p>" in before.content
+    assert f'href="/u/{user.pk}">member</a>'.encode() in before.content
     assert "no-store" in before["Cache-Control"]
     another_browser = Client()
     another_browser.force_login(user)

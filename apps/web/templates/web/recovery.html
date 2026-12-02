@@ -1,6 +1,6 @@
 {% extends "web/base.html" %}
 {% load static %}
-{% block title %}{% if resend %}补发确认邮件{% elif reset %}设置新密码{% else %}找回密码{% endif %} · ByteMoot{% endblock %}
+{% block title %}{% if resend %}补发确认邮件{% elif reset %}设置新密码{% else %}找回密码{% endif %} · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block shell_class %} layout-narrow{% endblock %}
 {% block content %}
   <h1>{% if resend %}补发确认邮件{% elif reset %}设置新密码{% else %}找回密码{% endif %}</h1>

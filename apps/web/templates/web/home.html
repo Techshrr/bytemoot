@@ -5,13 +5,6 @@
 {% endblock %}
 {% block title %}{{ site.site_name }}{% endblock %}
 {% block shell_class %} layout-with-sidebar{% endblock %}
-{% block logout_control %}
-  <a href="{% url 'export-account' %}">导出账户资料</a>
-  <form method="post" action="{% url 'logout' %}">
-    {% csrf_token %}
-    <button type="submit" class="btn-secondary btn-sm">退出登录</button>
-  </form>
-{% endblock %}
 {% block content %}
   <div class="panel-header">
     <h1 id="recent-topics">最近讨论</h1>

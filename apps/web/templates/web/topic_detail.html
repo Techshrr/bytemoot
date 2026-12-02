@@ -4,7 +4,7 @@
   <link rel="canonical" href="{{ canonical_url }}">
   <meta name="description" content="{{ topic.body_md|truncatechars:160 }}">
 {% endblock %}
-{% block title %}{{ topic.title }} · ByteMoot{% endblock %}
+{% block title %}{{ topic.title }} · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <nav class="breadcrumb" aria-label="导航路径">
     <a href="{% url 'home' %}">首页</a>
@@ -15,7 +15,7 @@
     <header class="panel-header">
       <div>
         <h1>{% if topic.is_pinned %}<span class="pill-badge">置顶</span> {% endif %}{{ topic.title }}</h1>
-        <p class="topic-row-meta">{% if topic.author.status == "CLOSED" %}已注销用户{% else %}{{ topic.author.username }}{% endif %}</p>
+        <p class="topic-row-meta">{% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a>{% endif %}</p>
         <p class="topic-row-meta">{{ topic.created_at|date:"Y-m-d H:i" }} · {{ topic.reply_count }} 条回复</p>
       </div>
     </header>
@@ -35,7 +35,7 @@
   {% if request.user.is_authenticated or can_view_topic_revisions %}
     <div class="action-bar">
       {% if request.user.is_authenticated %}
-        {% with topic_id=topic.pk %}
+        {% with topic_id=topic.pk return_to="topic" %}
           {% include "web/partials/follow_topic_button.html" %}
           {% include "web/partials/bookmark_button.html" %}
         {% endwith %}

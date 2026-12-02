@@ -20,7 +20,13 @@ class DiscussionMarkdown(MarkdownIt):
         )
 
 
+def _render_link_open(self, tokens, idx, options, env):
+    tokens[idx].attrSet("rel", "nofollow ugc")
+    return self.renderToken(tokens, idx, options, env)
+
+
 _renderer = DiscussionMarkdown("commonmark", {"html": False, "maxNesting": 20}).disable("image")
+_renderer.add_render_rule("link_open", _render_link_open)
 _render_short = lru_cache(maxsize=256)(_renderer.render)
 
 

@@ -1010,15 +1010,25 @@ def bookmark_topic(request, topic_id):
         if _is_hx(request):
             return _hx_fragment(
                 request, "web/partials/bookmark_button.html",
-                {"topic_id": topic_id, "bookmarked": False},
+                {
+                    "topic_id": topic_id,
+                    "bookmarked": False,
+                    "return_to": request.POST.get("from", ""),
+                },
             )
+        if request.POST.get("from") == "topic" and public_topics().filter(pk=topic_id).exists():
+            return redirect("topic-detail", topic_id=topic_id)
         return redirect("bookmarks")
     topic = get_object_or_404(public_topics(), pk=topic_id)
     set_bookmarked(user_id=request.user.pk, topic_id=topic.pk, saved=True)
     if _is_hx(request):
         return _hx_fragment(
             request, "web/partials/bookmark_button.html",
-            {"topic_id": topic.pk, "bookmarked": True},
+            {
+                "topic_id": topic.pk,
+                "bookmarked": True,
+                "return_to": request.POST.get("from", ""),
+            },
         )
     return redirect("topic-detail", topic_id=topic.pk)
 

@@ -1,6 +1,6 @@
 {% extends "web/base.html" %}
 {% load search_text %}
-{% block title %}搜索主题 · ByteMoot{% endblock %}
+{% block title %}搜索主题 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <h1>搜索主题</h1>
   <form method="get" action="{% url 'search' %}">

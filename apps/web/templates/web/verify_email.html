@@ -1,6 +1,6 @@
 {% extends "web/base.html" %}
 {% load static %}
-{% block title %}确认邮箱 · ByteMoot{% endblock %}
+{% block title %}确认邮箱 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block shell_class %} layout-narrow{% endblock %}
 {% block content %}
   <h1>确认邮箱</h1>
@@ -8,6 +8,8 @@
     <p class="status-banner is-success">邮箱已确认，账户已激活。</p>
   {% elif result == "invalid" %}
     <p class="status-banner is-error">此确认凭据无效、已过期或已使用。</p>
+  {% elif result == "rate_limited" or result == "unavailable" %}
+    <p class="status-banner is-error" role="alert">暂时无法提交，请稍后再试。</p>
   {% else %}
     <form method="post" action="{% url 'verify-email' %}">
       {% csrf_token %}

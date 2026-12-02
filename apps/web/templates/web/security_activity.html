@@ -1,21 +1,50 @@
 {% extends "web/base.html" %}
-{% block title %}账户安全记录 · ByteMoot{% endblock %}
+{% block title %}账户安全记录 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">
     <h1>账户安全记录</h1>
     <a class="meta-text" href="{% url 'edit-profile' %}">返回账户设置</a>
   </div>
-  <ul class="plain-list">
-    {% for event in events %}
-      <li class="feed-item">
-        <span>
-          {% if event.kind == "LOGIN_SUCCEEDED" %}登录成功{% elif event.kind == "EMAIL_VERIFIED" %}邮箱已确认{% else %}已重置密码{% endif %}
-          {% if event.ip_net_masked %} · {{ event.ip_net_masked }}{% endif %}
-        </span>
-        <span class="meta-text">{{ event.created_at|date:"Y-m-d H:i" }}</span>
-      </li>
-    {% empty %}
-      <li class="meta-text">暂无记录。</li>
-    {% endfor %}
-  </ul>
+  <section aria-labelledby="sessions-heading">
+    <h2 id="sessions-heading">会话安全</h2>
+    {% if revoked %}
+      <p class="status-banner is-success" role="status">已使其他全部设备的登录会话失效，当前设备保持登录。</p>
+    {% endif %}
+    {% if message %}
+      <p class="status-banner is-error" role="alert">{{ message }}</p>
+    {% endif %}
+    {% if has_password %}
+      <form method="post" action="{% url 'security-activity' %}">
+        {% csrf_token %}
+        <label>输入当前密码以退出全部其他设备 <input type="password" name="password" autocomplete="current-password" required></label>
+        <div class="form-actions">
+          <button type="submit" class="btn-secondary">退出其他全部设备</button>
+        </div>
+      </form>
+    {% else %}
+      <p class="meta-text">如需使用会话全设备退出功能，请先通过<a href="{% url 'recover-account' %}">设置本地密码</a>完成设密。</p>
+    {% endif %}
+  </section>
+  <section aria-labelledby="events-heading">
+    <h2 id="events-heading">最近安全活动</h2>
+    <ul class="plain-list">
+      {% for event in events %}
+        <li class="feed-item">
+          <span>
+            {% if event.kind == "LOGIN_SUCCEEDED" %}登录成功
+            {% elif event.kind == "EMAIL_VERIFIED" %}邮箱已确认
+            {% elif event.kind == "PASSWORD_RESET" %}已重置密码
+            {% elif event.kind == "SOCIAL_LINKED" %}已绑定第三方账号
+            {% elif event.kind == "SOCIAL_UNLINKED" %}已解绑第三方账号
+            {% elif event.kind == "SESSIONS_REVOKED" %}已退出其他全部设备
+            {% else %}{{ event.kind }}{% endif %}
+            {% if event.ip_net_masked %} · {{ event.ip_net_masked }}{% endif %}
+          </span>
+          <span class="meta-text">{{ event.created_at|date:"Y-m-d H:i" }}</span>
+        </li>
+      {% empty %}
+        <li class="meta-text">暂无记录。</li>
+      {% endfor %}
+    </ul>
+  </section>
 {% endblock %}

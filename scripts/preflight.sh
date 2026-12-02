@@ -20,6 +20,15 @@ if [[ -n "$(bytemoot_env_get "$ENV_FILE" BYTEMOOT_TLS_CERT_FILE)" ]]; then
   TLS_KEY="$(bytemoot_env_get "$ENV_FILE" BYTEMOOT_TLS_KEY_FILE)"
   [[ -s "$TLS_CERT" && -s "$TLS_KEY" ]] || { echo 'ERROR: TLS certificate or key file missing' >&2; exit 1; }
 fi
+SETTINGS_MOD="$(bytemoot_env_get "$ENV_FILE" DJANGO_SETTINGS_MODULE "")"
+TRUST_PROXY_FLAG="$(bytemoot_env_get "$ENV_FILE" DJANGO_TRUST_PROXY "")"
+if [[ "$SETTINGS_MOD" == "config.settings.production" || "$TRUST_PROXY_FLAG" == "1" || -n "$(bytemoot_env_get "$ENV_FILE" BYTEMOOT_TLS_CERT_FILE)" ]]; then
+  TRUSTED_PROXIES="$(bytemoot_env_get "$ENV_FILE" DJANGO_TRUSTED_CLIENT_IP_PROXIES "")"
+  [[ -n "$TRUSTED_PROXIES" ]] || {
+    echo 'ERROR: DJANGO_TRUSTED_CLIENT_IP_PROXIES is required for production/proxied deployments so visitors do not share one Nginx rate-limit bucket.' >&2
+    exit 1
+  }
+fi
 if [[ -n "$(bytemoot_env_get "$ENV_FILE" GOOGLE_OAUTH_CLIENT_ID)" ]]; then
   [[ -s "${SECRETS_DIR}/google_oauth_client_secret" ]] || { echo 'ERROR: google_oauth_client_secret missing' >&2; exit 1; }
 fi

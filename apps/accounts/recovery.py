@@ -49,19 +49,25 @@ def queue_password_reset(email):
 
 
 @sensitive_variables()
-@transaction.atomic
 def reset_password(user_id, token, password, confirmation):
-    user = eligible_users().select_for_update().filter(pk=user_id).first()
-    if not can_recover_password(user):
+    # Verify token with a lock-free read first to prevent unauthenticated row-lock DoS.
+    candidate = eligible_users().filter(pk=user_id).first()
+    if not can_recover_password(candidate):
         return False
-    if not default_token_generator.check_token(user, token):
+    if not default_token_generator.check_token(candidate, token):
         return False
-    form = SetPasswordForm(user, {"new_password1": password, "new_password2": confirmation})
-    if not form.is_valid():
-        return False
-    form.save()
-    record_security_event(user.pk, SecurityEvent.Kind.PASSWORD_RESET)
-    ChangeLog.objects.create(
-        actor=user, subject="password_recovered", reason="Verified email recovery",
-    )
-    return True
+    with transaction.atomic():
+        user = eligible_users().select_for_update().filter(pk=user_id).first()
+        if not can_recover_password(user):
+            return False
+        if not default_token_generator.check_token(user, token):
+            return False
+        form = SetPasswordForm(user, {"new_password1": password, "new_password2": confirmation})
+        if not form.is_valid():
+            return False
+        form.save()
+        record_security_event(user.pk, SecurityEvent.Kind.PASSWORD_RESET)
+        ChangeLog.objects.create(
+            actor=user, subject="password_recovered", reason="Verified email recovery",
+        )
+        return True

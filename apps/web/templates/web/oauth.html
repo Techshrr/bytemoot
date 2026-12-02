@@ -1,10 +1,16 @@
 {% extends "web/base.html" %}
-{% block title %}第三方登录 · ByteMoot{% endblock %}
+{% block title %}第三方登录 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block shell_class %} layout-narrow{% endblock %}
 {% block content %}
   <h1>第三方登录</h1>
   {% if failed %}
-    <p class="status-banner is-error" role="alert">无法完成第三方授权。请重新发起授权。</p>
+    {% if unavailable %}
+      <p class="status-banner is-error" role="alert">登录服务暂时不可用，请稍后再试。</p>
+    {% elif conflict %}
+      <p class="status-banner is-error" role="alert">无法直接创建新账户。如果你已在本站注册账户，请先登录原账户，再前往“账户设置 → 第三方登录”主动绑定。</p>
+    {% else %}
+      <p class="status-banner is-error" role="alert">无法完成第三方授权。请重新发起授权。</p>
+    {% endif %}
     <p><a class="btn-link" href="{{ retry_url }}">重新发起授权</a></p>
   {% else %}
     <form method="post">

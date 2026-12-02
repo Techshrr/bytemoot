@@ -9,7 +9,7 @@ from allauth.socialaccount.providers.google.views import GoogleOAuth2Adapter, _v
 from allauth.socialaccount.providers.oauth2.client import OAuth2Error
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from django.conf import settings
-from django.contrib.auth import login
+from django.contrib.auth import login, update_session_auth_hash
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
 from django.shortcuts import redirect, render
@@ -22,8 +22,8 @@ from django.views.decorators.http import require_http_methods, require_safe
 from redis.exceptions import RedisError
 from requests import RequestException
 
-from apps.web.client_address import client_address
-from apps.web.views import _auth_budget
+from common.client_address import client_address
+from common.rate_limit import auth_budget as _auth_budget
 
 from .models import SecurityEvent
 from .security_events import record_security_event
@@ -122,6 +122,11 @@ def start(request, provider, connect=False):
 @sensitive_variables()
 def callback(request, provider):
     _configured(provider)
+    try:
+        if not _auth_budget(request, "oauth-callback", limit=20):
+            return _failure(request, provider, status=429)
+    except RedisError:
+        return _failure(request, provider, status=503)
     state_id = request.GET.get("state", "")
     state = statekit.unstash_state(request, provider_id=provider, state_id=state_id)
     data = state.get("data") if state else None
@@ -146,6 +151,7 @@ def callback(request, provider):
         return _failure(request, provider)
     adapter = ADAPTERS[provider](request)
     app = adapter.get_provider().app
+    addr = client_address(request)
     try:
         client = adapter.get_client(request, app)
         response = adapter.get_access_token_data(
@@ -164,7 +170,10 @@ def callback(request, provider):
         identity = identity_from_callback(external)
         if binding is not None:
             link_identity(
-                user_id=request.user.pk, identity=identity, auth_hash=binding["auth_hash"]
+                user_id=request.user.pk,
+                identity=identity,
+                auth_hash=binding["auth_hash"],
+                address=addr,
             )
             result = redirect("social-connections")
             result["Referrer-Policy"] = "no-referrer"
@@ -176,8 +185,11 @@ def callback(request, provider):
                 username=data["username"],
                 invite_code=_open_invite(data["sealed_invite"]),
             )
+    except RedisError:
+        return _failure(request, provider, status=503)
+    except RegistrationError as exc:
+        return _failure(request, provider, conflict=(exc.code == "IDENTITY_CONFLICT"))
     except (
-        RegistrationError,
         OAuth2Error,
         RequestException,
         ValidationError,
@@ -188,7 +200,7 @@ def callback(request, provider):
     ):
         return _failure(request, provider)
     record_security_event(
-        user.pk, SecurityEvent.Kind.LOGIN_SUCCEEDED, address=client_address(request),
+        user.pk, SecurityEvent.Kind.LOGIN_SUCCEEDED, address=addr,
     )
     login(request, user, backend="django.contrib.auth.backends.ModelBackend")
     response = redirect("home")
@@ -221,10 +233,16 @@ def connections(request):
                 account_id = int(value)
                 if not 0 < account_id < 2**63 or not 0 < len(password) <= 256:
                     raise ValidationError("Invalid input.")
-                unlink_identity(user_id=request.user.pk, account_id=account_id, password=password)
+                updated_user = unlink_identity(
+                    user_id=request.user.pk,
+                    account_id=account_id,
+                    password=password,
+                    address=client_address(request),
+                )
             except (ValidationError, PermissionDenied):
                 status, message = 400, "解绑失败，请确认当前密码和已验证邮箱。"
             else:
+                update_session_auth_hash(request, updated_user)
                 return redirect("social-connections")
     response = render(
         request,
@@ -242,11 +260,18 @@ def connections(request):
     return response
 
 
-def _failure(request, provider, status=400):
+def _failure(request, provider, status=400, *, conflict=False):
     retry_route = "oauth-connect" if request.user.is_authenticated else "oauth-start"
     response = render(
-        request, "web/oauth.html",
-        {"failed": True, "retry_url": reverse(retry_route, args=[provider])}, status=status,
+        request,
+        "web/oauth.html",
+        {
+            "failed": True,
+            "conflict": conflict,
+            "unavailable": status == 503,
+            "retry_url": reverse(retry_route, args=[provider]),
+        },
+        status=status,
     )
     response["Referrer-Policy"] = "no-referrer"
     if status == 429:

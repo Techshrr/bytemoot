@@ -1,5 +1,5 @@
 {% extends "web/base.html" %}
-{% block title %}关闭账户 · ByteMoot{% endblock %}
+{% block title %}关闭账户 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <h1>关闭账户</h1>
   {% if closed %}
@@ -9,11 +9,15 @@
     <p>如需保存资料，请先<a href="{% url 'export-account' %}">导出账户资料</a>。</p>
     {% if status == 400 %}<p class="status-banner is-error" role="status">请检查密码并确认关闭。</p>{% endif %}
     {% if status == 429 or status == 503 %}<p class="status-banner is-error" role="status">请稍后再试。</p>{% endif %}
-    <form method="post">
-      {% csrf_token %}
-      <p><label>当前密码 <input type="password" name="password" required></label></p>
-      <p><label><input type="checkbox" name="confirm" value="yes" required> 确认关闭账户</label></p>
-      <button type="submit">关闭账户</button>
-    </form>
+    {% if not has_password %}
+      <p class="status-banner">你当前通过第三方登录注册且尚未设置本地密码。请先通过<a href="{% url 'recover-account' %}">设置本地密码</a>验证主邮箱并设置密码后，再执行关闭账户操作。</p>
+    {% else %}
+      <form method="post">
+        {% csrf_token %}
+        <p><label>当前密码 <input type="password" name="password" autocomplete="current-password" required></label></p>
+        <p><label><input type="checkbox" name="confirm" value="yes" required> 确认关闭账户</label></p>
+        <button type="submit">关闭账户</button>
+      </form>
+    {% endif %}
   {% endif %}
 {% endblock %}

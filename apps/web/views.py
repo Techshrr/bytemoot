@@ -1,6 +1,6 @@
 from django import forms
 from django.conf import settings
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import connection
@@ -18,7 +18,6 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.cache import patch_vary_headers
-from django.utils.crypto import salted_hmac
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
@@ -33,6 +32,7 @@ from apps.accounts.profiles import save_profile
 from apps.accounts.recovery import queue_password_reset, reset_password
 from apps.accounts.security_events import record_security_event
 from apps.accounts.services import RegistrationError, RegistrationService
+from apps.accounts.social_links import revoke_other_sessions
 from apps.accounts.verification import (
     EmailVerificationError,
     confirm_email_verification,
@@ -79,7 +79,9 @@ from apps.search.services import MAX_QUERY_LENGTH, normalize_query, search_topic
 from apps.siteconfig.indexing import indexing_enabled
 from apps.siteconfig.models import RegistrationPolicy, SiteSettings
 from apps.siteconfig.services import PolicyConflict, update_registration_policy
-from apps.web.client_address import client_address
+from apps.web.client_address import client_address, client_network_key
+from common.rate_limit import auth_budget as _common_auth_budget
+from common.rate_limit import request_budget as _common_request_budget
 
 
 class InvitationIssueForm(forms.Form):
@@ -322,7 +324,9 @@ def export_personal_data(request):
         else:
             status = 400
     response = render(request, "web/account_export.html", {
-        "status": status, "last_export": latest_export_state(request.user),
+        "status": status,
+        "last_export": latest_export_state(request.user),
+        "has_password": request.user.has_usable_password(),
     }, status=status)
     if status == 429:
         response["Retry-After"] = "60"
@@ -358,22 +362,69 @@ def close_own_account(request):
                 logout(request)
                 closed = True
     response = render(
-        request, "web/account_close.html", {"status": status, "closed": closed}, status=status,
+        request,
+        "web/account_close.html",
+        {
+            "status": status,
+            "closed": closed,
+            "has_password": request.user.has_usable_password(),
+        },
+        status=status,
     )
     if status == 429:
         response["Retry-After"] = "60"
     return response
 
 
-@require_safe
+@require_http_methods(["GET", "HEAD", "POST"])
 @never_cache
+@sensitive_post_parameters("password")
+@csrf_protect
 def security_activity(request):
     if not request.user.is_authenticated:
         return redirect("login")
+    status, message, revoked = 200, None, False
+    if request.method == "POST":
+        try:
+            allowed = _auth_budget(request, "revoke-sessions")
+        except RedisError:
+            allowed, status = False, 503
+        if not allowed:
+            status = 429 if status == 200 else status
+            message = "暂时无法提交，请稍后再试。"
+        else:
+            password = request.POST.get("password", "")
+            if not 0 < len(password) <= 256:
+                status, message = 400, "请检查当前密码。"
+            else:
+                try:
+                    updated_user = revoke_other_sessions(
+                        user_id=request.user.pk,
+                        password=password,
+                        address=client_address(request),
+                    )
+                except (ValidationError, PermissionDenied):
+                    status, message = 400, "请检查当前密码。"
+                else:
+                    update_session_auth_hash(request, updated_user)
+                    revoked = True
     events = SecurityEvent.objects.filter(
         user=request.user, expires_at__gt=timezone.now(),
     ).order_by("-created_at", "-pk")
-    return render(request, "web/security_activity.html", {"events": events[:30]})
+    response = render(
+        request,
+        "web/security_activity.html",
+        {
+            "events": events[:30],
+            "has_password": request.user.has_usable_password(),
+            "message": message,
+            "revoked": revoked,
+        },
+        status=status,
+    )
+    if status == 429:
+        response["Retry-After"] = "60"
+    return response
 
 
 class ProfileForm(forms.Form):
@@ -440,7 +491,7 @@ def search(request):
             request, "web/search.html", {"error": "关键词包含无效字符。"}, status=400,
         )
     if query:
-        subjects = [f"ip:{client_address(request)}"]
+        subjects = [f"ip:{client_network_key(client_address(request))}"]
         if request.user.is_authenticated:
             subjects.append(f"account:{request.user.pk}")
         try:
@@ -620,15 +671,27 @@ def edit_profile(request):
             "website_url": profile.website_url, "timezone": profile.timezone,
         }
     form = ProfileForm(request.POST if request.method == "POST" else None, initial=initial)
-    if request.method == "POST" and form.is_valid():
+    status = 200
+    if request.method == "POST":
+        status = 400
         try:
-            save_profile(user_id=request.user.pk, **form.cleaned_data)
-        except ValidationError as exc:
-            form.add_error(None, exc)
-        else:
-            return redirect("member-profile", username=request.user.username)
-    status = 400 if request.method == "POST" else 200
-    return render(request, "web/profile.html", {"form": form}, status=status)
+            allowed = _auth_budget(request, "edit-profile", limit=15)
+        except RedisError:
+            allowed, status = False, 503
+        if not allowed:
+            status = 429 if status != 503 else 503
+            form.add_error(None, "暂时无法保存资料，请稍后再试。")
+        elif form.is_valid():
+            try:
+                save_profile(user_id=request.user.pk, **form.cleaned_data)
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                return redirect("member-profile", username=request.user.username)
+    response = render(request, "web/profile.html", {"form": form}, status=status)
+    if status == 429:
+        response["Retry-After"] = "60"
+    return response
 
 
 @require_safe
@@ -930,6 +993,14 @@ def edit_topic_post(request, topic_id, reply_id=None):
     )
     if not can_edit(post, topic, request.user.pk):
         raise PermissionDenied()
+    if request.method == "POST":
+        try:
+            if not _auth_budget(request, "edit-post", limit=20):
+                response = HttpResponse("暂时无法编辑，请稍后再试。", status=429)
+                response["Retry-After"] = "60"
+                return response
+        except RedisError:
+            return HttpResponse("暂时无法编辑，请稍后再试。", status=503)
     if request.method == "POST" and request.POST.get("action") == "delete":
         raw_version = request.POST.get("version", "")
         if (
@@ -1025,13 +1096,17 @@ class SignupForm(forms.Form):
 def recover_account(request, resend=False):
     status, message = 200, None
     if request.method == "POST":
+        email = request.POST.get("email", "")
         try:
-            if not _auth_budget(request, "resend-verification" if resend else "recover"):
+            if not _auth_budget(
+                request,
+                "resend-verification" if resend else "recover",
+                email=email,
+            ):
                 status = 429
         except RedisError:
             status = 503
         if status == 200:
-            email = request.POST.get("email", "")
             if 0 < len(email) <= 254 and "\x00" not in email:
                 queue = queue_verification_resend if resend else queue_password_reset
                 queue(email)
@@ -1053,46 +1128,44 @@ def recover_account(request, resend=False):
 def reset_account(request, user_id):
     message, status = None, 200
     if request.method == "POST":
-        token = request.POST.get("token", "")
-        password = request.POST.get("password", "")
-        confirmation = request.POST.get("confirmation", "")
-        if (
-            0 < len(token) <= 128 and 0 < len(password) <= 256 and len(confirmation) <= 256
-            and 0 < user_id < 2**63 and reset_password(user_id, token, password, confirmation)
-        ):
-            return redirect("login")
-        message, status = "链接无效或密码未通过校验。", 400
+        try:
+            allowed = _auth_budget(request, "password-reset-submit", user_id=user_id)
+        except RedisError:
+            allowed, status = False, 503
+        if not allowed:
+            status = 503 if status == 503 else 429
+            message = "暂时无法提交，请稍后再试。"
+        else:
+            token = request.POST.get("token", "")
+            password = request.POST.get("password", "")
+            confirmation = request.POST.get("confirmation", "")
+            if (
+                0 < len(token) <= 128 and 0 < len(password) <= 256 and len(confirmation) <= 256
+                and 0 < user_id < 2**63 and reset_password(user_id, token, password, confirmation)
+            ):
+                return redirect("login")
+            message, status = "链接无效或密码未通过校验。", 400
     response = render(
         request, "web/recovery.html", {"reset": True, "message": message}, status=status,
     )
     response["Referrer-Policy"] = "no-referrer"
+    if status == 429:
+        response["Retry-After"] = "60"
     return response
 
 
 def _signup_budget(request):
-    return _auth_budget(request, "signup")
+    return _auth_budget(request, "signup", email=request.POST.get("email"))
 
 
-def _auth_budget(request, action):
-    return _request_budget(action, [client_address(request)], limit=10)
+def _auth_budget(request, action, *, limit=10, email=None, user_id=None):
+    return _common_auth_budget(
+        request, action, limit=limit, email=email, user_id=user_id,
+    )
 
 
 def _request_budget(action, subjects, *, limit):
-    keys = [
-        f"bytemoot:{action}:" + salted_hmac(f"{action}-budget", subject).hexdigest()
-        for subject in subjects
-    ]
-    with Redis.from_url(settings.REDIS_URL, socket_timeout=2, socket_connect_timeout=2,
-                        password=settings.REDIS_PASSWORD) as client:
-        return bool(client.eval(
-            "local allowed = 1; "
-            "for _, key in ipairs(KEYS) do "
-            "local n = redis.call('INCR', key); "
-            "if n == 1 then redis.call('EXPIRE', key, 60) end; "
-            "if n > tonumber(ARGV[1]) then allowed = 0 end; "
-            "end; return allowed",
-            len(keys), *keys, limit,
-        ))
+    return _common_request_budget(action, subjects, limit=limit)
 
 
 class SignInForm(forms.Form):
@@ -1115,8 +1188,9 @@ def sign_in(request):
     status = 200
     message = None
     if request.method == "POST":
+        raw_email = request.POST.get("email", "")
         try:
-            allowed = _auth_budget(request, "login")
+            allowed = _auth_budget(request, "login", email=raw_email)
         except RedisError:
             allowed, status = False, 503
         if not allowed:
@@ -1130,12 +1204,16 @@ def sign_in(request):
                     email = User.objects.normalize_email(form.cleaned_data["email"])
                 except ValidationError:
                     email = ""
-                username = User.objects.filter(email=email).values_list(
-                    "username", flat=True,
-                ).first()
-                user = authenticate(
-                    request, username=username or "", password=form.cleaned_data["password"],
-                )
+                candidate = User.objects.filter(email=email).only("username", "password").first()
+                if candidate is not None and not candidate.has_usable_password():
+                    # Equalize hash work so OAuth-only accounts cannot be distinguished by timing.
+                    User().set_password(form.cleaned_data["password"])
+                else:
+                    user = authenticate(
+                        request,
+                        username=candidate.username if candidate else "",
+                        password=form.cleaned_data["password"],
+                    )
             if user is not None:
                 record_security_event(
                     user.pk, SecurityEvent.Kind.LOGIN_SUCCEEDED, address=client_address(request),
@@ -1209,18 +1287,28 @@ def signup(request):
 @csrf_protect
 def verify_email(request):
     result = None
+    status = 200
     if request.method == "POST":
         try:
-            confirm_email_verification(request.POST.get("token"))
-        except EmailVerificationError:
-            result = "invalid"
+            allowed = _auth_budget(request, "verify-email")
+        except RedisError:
+            allowed, status, result = False, 503, "unavailable"
+        if not allowed:
+            status = 503 if status == 503 else 429
+            result = "unavailable" if status == 503 else "rate_limited"
         else:
-            result = "confirmed"
+            try:
+                confirm_email_verification(request.POST.get("token"))
+            except EmailVerificationError:
+                result, status = "invalid", 400
+            else:
+                result = "confirmed"
     response = render(
-        request, "web/verify_email.html", {"result": result},
-        status=400 if result == "invalid" else 200,
+        request, "web/verify_email.html", {"result": result}, status=status,
     )
     response["Referrer-Policy"] = "no-referrer"
+    if status == 429:
+        response["Retry-After"] = "60"
     return response
 
 

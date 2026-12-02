@@ -33,10 +33,10 @@ def test_search_highlights_literal_title_terms_and_escapes_markup(client):
 @pytest.mark.parametrize(("outcome", "status"), [(0, 429), (RedisError(), 503)])
 def test_search_unavailable_skips_database_query(client, outcome, status):
     with (
-        patch("apps.web.views.Redis.from_url") as redis,
+        patch("common.rate_limit.get_redis_client") as get_redis,
         patch("apps.web.views.search_topics") as search_topics,
     ):
-        evaluate = redis.return_value.__enter__.return_value.eval
+        evaluate = get_redis.return_value.eval
         if isinstance(outcome, RedisError):
             evaluate.side_effect = outcome
         else:
@@ -74,8 +74,8 @@ def test_search_rejects_invalid_normalized_query_before_rate_limit(client, query
 def test_signed_in_search_applies_ip_and_account_budgets(client):
     user = User.objects.create_superuser("tester", "tester@example.test", "test-password!")
     client.force_login(user)
-    with patch("apps.web.views.Redis.from_url") as redis:
-        evaluate = redis.return_value.__enter__.return_value.eval
+    with patch("common.rate_limit.get_redis_client") as get_redis:
+        evaluate = get_redis.return_value.eval
         evaluate.return_value = 1
         for address in ("192.0.2.1", "192.0.2.2"):
             assert client.get("/search/", {"q": "IPv6"}, REMOTE_ADDR=address).status_code == 200

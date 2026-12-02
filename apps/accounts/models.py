@@ -141,6 +141,9 @@ class SecurityEvent(models.Model):
         LOGIN_SUCCEEDED = "LOGIN_SUCCEEDED"
         EMAIL_VERIFIED = "EMAIL_VERIFIED"
         PASSWORD_RESET = "PASSWORD_RESET"
+        SOCIAL_LINKED = "SOCIAL_LINKED"
+        SOCIAL_UNLINKED = "SOCIAL_UNLINKED"
+        SESSIONS_REVOKED = "SESSIONS_REVOKED"
 
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
     kind = models.CharField(max_length=48, choices=Kind)

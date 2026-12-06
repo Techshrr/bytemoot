@@ -32,6 +32,13 @@ pytestmark = pytest.mark.django_db(transaction=True)
 PASSWORD = "economy-test-correct-horse-921!"
 
 
+@pytest.fixture(autouse=True)
+def invitation_keys(settings):
+    settings.INVITATION_CURRENT_KEY_VERSION = 1
+    settings.INVITATION_CODE_KEYS = {1: "a" * 64}
+    settings.INVITATION_EMAIL_KEYS = {1: "b" * 64}
+
+
 def _create_user(username: str, email: str) -> User:
     RegistrationPolicy.objects.update_or_create(
         pk=1, defaults={"mode": "OPEN", "email_signup_enabled": True}

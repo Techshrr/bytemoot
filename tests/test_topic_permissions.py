@@ -134,7 +134,8 @@ def test_protected_topics_hide_body_meta_excerpt_search_and_attachments():
     )
     assert "Level 2 Gated Post" not in srch_secret
     srch_title = anon.get(reverse("search") + "?q=Level").content.decode("utf-8")
-    assert "Level 2 Gated Post" in srch_title
+    assert "<mark>Level</mark>" in srch_title
+    assert "2 Gated Post" in srch_title
 
     # Lv.1 viewer is blocked from Lv.2 post & attachment; Lv.2 and moderator can see both.
     c1 = Client()

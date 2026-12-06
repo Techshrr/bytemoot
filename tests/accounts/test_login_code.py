@@ -33,6 +33,7 @@ def _create_active_user(username: str, email: str) -> User:
     user = RegistrationService.register_email(username=username, email=email, password=PASSWORD)
     User.objects.filter(pk=user.pk).update(status=User.Status.ACTIVE, is_active=True)
     user.refresh_from_db()
+    OutboxEvent.objects.filter(event_type="account.registered.v1").delete()
     return user
 
 

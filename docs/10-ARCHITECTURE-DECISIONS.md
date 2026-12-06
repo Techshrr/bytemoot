@@ -78,3 +78,11 @@
 `AddIndexConcurrently`（`apps/discussions/migrations/0004_public_feed_index.py`）新增条件部分索引
 `idx_topics_public_feed(-is_pinned, -last_activity_at, -id) WHERE status = 'PUBLISHED'`。
 该迁移无锁表阻塞，反向迁移直接删除索引不影响业务数据。
+
+## ADR-025：主题分类与状态流转字段（`discussions_topic.kind` / `resolution_status`）
+
+为支撑高密度极客与交易社区对帖子类型的即时筛选与生命周期管理，在 `discussions_topic` 新增两个非空列：
+- `kind VARCHAR(16) NOT NULL DEFAULT 'DISCUSSION'`：枚举覆盖 `DISCUSSION` / `BENCHMARK` / `ROUTE` / `GUIDE` / `HELP` / `TRADE_SELL` / `TRADE_BUY` / `TRADE_GROUP`，并设数据库 `CHECK(kind IN (...))` 约束。
+- `resolution_status VARCHAR(16) NOT NULL DEFAULT 'OPEN'`：枚举覆盖 `OPEN` / `IN_PROGRESS` / `COMPLETED` / `SOLVED`，并设数据库 `CHECK(resolution_status IN (...))` 约束。
+
+`apps/discussions/migrations/0006_topic_kind_and_resolution.py` 使用 Django `db_default` 在 PostgreSQL 18 上实现无重写表的瞬间加列；`0007_topic_kind_index.py` 使用 `AddIndexConcurrently` 创建条件部分索引 `idx_topics_kind_feed(kind, -is_pinned, -last_activity_at, -id) WHERE status = 'PUBLISHED'`，确保按类型筛选与排序不发生全表扫或锁表阻塞。仅主题作者或当前节点有权限的版主可通过 `update_topic_resolution` 在事务行锁内推进状态（已锁定或非 `PUBLISHED` 主题禁止修改）。反向迁移先删除部分索引、再移除两列及约束，不影响其余主题与回复数据。

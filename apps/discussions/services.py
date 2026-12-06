@@ -17,11 +17,30 @@ class EditConflict(Exception):
     pass
 
 
+def _normalize_kind_and_status(kind, resolution_status):
+    resolved_kind = kind or Topic.Kind.DISCUSSION
+    resolved_status = resolution_status or Topic.ResolutionStatus.OPEN
+    if resolved_kind not in Topic.Kind.values:
+        raise ValidationError("Invalid topic kind.")
+    if resolved_status not in Topic.ResolutionStatus.values:
+        raise ValidationError("Invalid topic resolution status.")
+    return resolved_kind, resolved_status
+
+
 @transaction.atomic
-def publish_topic(*, author_id, node_id, title, body_md):
+def publish_topic(
+    *,
+    author_id,
+    node_id,
+    title,
+    body_md,
+    kind=Topic.Kind.DISCUSSION,
+    resolution_status=Topic.ResolutionStatus.OPEN,
+):
     title, body_md = title.strip(), body_md.strip()
     if not title or len(title) > 180 or not body_md or len(body_md) > 30000:
         raise ValidationError("Invalid topic content.")
+    resolved_kind, resolved_status = _normalize_kind_and_status(kind, resolution_status)
     author = (
         User.objects.select_for_update()
         .filter(
@@ -44,7 +63,14 @@ def publish_topic(*, author_id, node_id, title, body_md):
         .exists()
     ):
         raise PermissionDenied()
-    topic = Topic.objects.create(node=node, author=author, title=title, body_md=body_md)
+    topic = Topic.objects.create(
+        node=node,
+        author=author,
+        title=title,
+        body_md=body_md,
+        kind=resolved_kind,
+        resolution_status=resolved_status,
+    )
     TopicRevision.objects.create(
         topic=topic,
         editor=author,
@@ -186,7 +212,17 @@ def delete_post(*, author_id, topic_id, node_id, version, reply_id=None):
 
 @transaction.atomic
 def edit_post(
-    *, author_id, topic_id, node_id, version, body_md, title=None, reason="", reply_id=None
+    *,
+    author_id,
+    topic_id,
+    node_id,
+    version,
+    body_md,
+    title=None,
+    reason="",
+    reply_id=None,
+    kind=None,
+    resolution_status=None,
 ):
     body_md, reason = body_md.strip(), reason.strip()
     if not body_md or len(body_md) > 30000 or len(reason) > 300:
@@ -198,6 +234,14 @@ def edit_post(
         if not title or len(title) > 180:
             raise ValidationError("Invalid title.")
         previous, changes = {"title": topic.title}, {"title": title}
+        if kind is not None and kind != "":
+            if kind not in Topic.Kind.values:
+                raise ValidationError("Invalid topic kind.")
+            changes["kind"] = kind
+        if resolution_status is not None and resolution_status != "":
+            if resolution_status not in Topic.ResolutionStatus.values:
+                raise ValidationError("Invalid topic resolution status.")
+            changes["resolution_status"] = resolution_status
     else:
         revisions, target = ReplyRevision, {"reply": post}
         previous, changes = {}, {"edited_at": timezone.now()}
@@ -222,3 +266,44 @@ def edit_post(
         reason=reason,
     )
     return post
+
+
+@transaction.atomic
+def update_topic_resolution(*, actor_id, topic_id, resolution_status, can_moderate=False):
+    """Update a published topic's trade/resolution state under row locks."""
+    if resolution_status not in Topic.ResolutionStatus.values:
+        raise ValidationError("Invalid topic resolution status.")
+    actor = (
+        User.objects.select_for_update()
+        .filter(pk=actor_id, status=User.Status.ACTIVE, is_active=True)
+        .first()
+    )
+    if actor is None:
+        raise PermissionDenied()
+    topic = Topic.objects.filter(pk=topic_id).only("pk", "node_id").first()
+    if topic is None:
+        raise PermissionDenied()
+    node = (
+        Node.objects.select_for_update()
+        .filter(pk=topic.node_id, status=Node.Status.ACTIVE)
+        .first()
+    )
+    if (
+        node is None
+        or not Group.objects.select_for_update()
+        .filter(pk=node.group_id, status=Group.Status.ACTIVE)
+        .exists()
+    ):
+        raise PermissionDenied()
+    topic = (
+        Topic.objects.select_for_update()
+        .filter(pk=topic_id, node=node, status=Topic.Status.PUBLISHED, is_locked=False)
+        .first()
+    )
+    if topic is None:
+        raise PermissionDenied()
+    if topic.author_id != actor_id and not can_moderate:
+        raise PermissionDenied()
+    topic.resolution_status = resolution_status
+    topic.save(update_fields=["resolution_status", "updated_at"])
+    return topic

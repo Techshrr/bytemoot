@@ -180,16 +180,19 @@ def test_v3_craft_announcements_icons_auth_clean_and_hot_reply():
     node = Node.objects.create(group=group, slug="v3-node", name="V3 节点")
 
     topic = publish_topic(
-        node=node,
-        author=member,
+        node_id=node.pk,
+        author_id=member.pk,
         title="Pinned locked craft check",
         body_md="Checking badge alignment and **HOT** reply highlight.",
     )
     control_topic(
-        topic=topic, actor=admin, action="PIN_TOPIC", reason="Pin for craft check"
+        topic_id=topic.pk, actor_id=admin.pk, action="PIN_TOPIC", reason="Pin for craft check"
     )
     control_topic(
-        topic=topic, actor=admin, action="LOCK_TOPIC", reason="Lock for read-only badge"
+        topic_id=topic.pk,
+        actor_id=admin.pk,
+        action="LOCK_TOPIC",
+        reason="Lock for read-only badge",
     )
     reply = Reply.objects.create(
         topic=topic,

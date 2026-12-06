@@ -110,10 +110,10 @@ from apps.search.services import (
     search_topics,
 )
 from apps.siteconfig.indexing import indexing_enabled
-from apps.siteconfig.models import RegistrationPolicy, SiteAnnouncement
+from apps.siteconfig.models import RegistrationPolicy
 from apps.siteconfig.services import PolicyConflict, update_registration_policy
 from apps.web.client_address import client_address, client_network_key
-from apps.web.context_processors import load_site_context
+from apps.web.context_processors import load_site_and_announcement
 from common.rate_limit import auth_budget as _common_auth_budget
 from common.rate_limit import request_budget as _common_request_budget
 
@@ -1806,7 +1806,7 @@ def home(request):
     topics = _annotate_topic_feed(topics)
     topics, feed_ctx = _apply_feed_controls(topics, request.GET)
     page = Paginator(topics, 30).get_page(request.GET.get("page"))
-    site = load_site_context()
+    site, active_announcement = load_site_and_announcement()
     sidebar_nodes = list(
         public_nodes()
         .only("slug", "name")
@@ -1823,15 +1823,6 @@ def home(request):
         .order_by("-date_joined", "-pk")[:8]
     )
     total_member_count = newest_members[0].total_active if newest_members else 0
-    active_announcement = (
-        SiteAnnouncement.objects.filter(is_active=True)
-        .only(
-            "pk", "title", "body_md", "level", "show_banner",
-            "show_modal", "version", "updated_at",
-        )
-        .order_by("-updated_at", "-pk")
-        .first()
-    )
     economy_summary = None
     user_card_stats = None
     if request.user.is_authenticated:

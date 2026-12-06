@@ -85,6 +85,19 @@ def main() -> None:
         email="e2euser@example.test",
         defaults={"verified": True, "primary": True},
     )
+    feed_giver = User.objects.filter(username="e2efeed").first()
+    if feed_giver is None:
+        feed_giver = RegistrationService.register_email(
+            username="e2efeed",
+            email="e2efeed@example.test",
+            password="E2e-Correct-Horse-2026!",
+        )
+    User.objects.filter(pk=feed_giver.pk).update(status=User.Status.ACTIVE, is_active=True)
+    EmailAddress.objects.update_or_create(
+        user=feed_giver,
+        email="e2efeed@example.test",
+        defaults={"verified": True, "primary": True},
+    )
     RegistrationPolicy.objects.update_or_create(pk=1, defaults={"mode": "CLOSED"})
 
     topic, _ = Topic.objects.update_or_create(
@@ -108,20 +121,6 @@ def main() -> None:
         topic=topic,
         floor_no=1,
         defaults={"author": user, "body_md": "First E2E seeded reply."},
-    )
-
-    feed_giver = User.objects.filter(username="e2efeed").first()
-    if feed_giver is None:
-        feed_giver = RegistrationService.register_email(
-            username="e2efeed",
-            email="e2efeed@example.test",
-            password="E2e-Correct-Horse-2026!",
-        )
-    User.objects.filter(pk=feed_giver.pk).update(status=User.Status.ACTIVE, is_active=True)
-    EmailAddress.objects.update_or_create(
-        user=feed_giver,
-        email="e2efeed@example.test",
-        defaults={"verified": True, "primary": True},
     )
     FreeFeed.objects.get_or_create(
         giver=feed_giver,

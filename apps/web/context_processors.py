@@ -4,11 +4,12 @@ from django.db import DatabaseError
 from django.db.models import Subquery
 from django.utils.functional import SimpleLazyObject
 
-from apps.siteconfig.models import RegistrationPolicy, SiteSettings
+from apps.siteconfig.models import RegistrationPolicy, SiteAnnouncement, SiteSettings
 from apps.web.client_address import client_address
 
 
-def load_site_context():
+def load_site_and_announcement():
+    ann_qs = SiteAnnouncement.objects.filter(is_active=True).order_by("-updated_at", "-pk")
     try:
         row = (
             RegistrationPolicy.objects.filter(pk=1)
@@ -17,23 +18,65 @@ def load_site_context():
                 site_desc=Subquery(
                     SiteSettings.objects.filter(pk=1).values("site_description")[:1]
                 ),
+                ann_id=Subquery(ann_qs.values("pk")[:1]),
+                ann_title=Subquery(ann_qs.values("title")[:1]),
+                ann_body=Subquery(ann_qs.values("body_md")[:1]),
+                ann_level=Subquery(ann_qs.values("level")[:1]),
+                ann_show_banner=Subquery(ann_qs.values("show_banner")[:1]),
+                ann_show_modal=Subquery(ann_qs.values("show_modal")[:1]),
+                ann_version=Subquery(ann_qs.values("version")[:1]),
+                ann_updated_at=Subquery(ann_qs.values("updated_at")[:1]),
             )
-            .values("mode", "site_name", "site_desc")
+            .values(
+                "mode",
+                "site_name",
+                "site_desc",
+                "ann_id",
+                "ann_title",
+                "ann_body",
+                "ann_level",
+                "ann_show_banner",
+                "ann_show_modal",
+                "ann_version",
+                "ann_updated_at",
+            )
             .first()
         )
         if row:
-            return SimpleNamespace(
+            site = SimpleNamespace(
                 site_name=row["site_name"] or "ByteMoot",
                 site_description=row["site_desc"] or "技术讨论社区",
                 reg_mode=row["mode"] or RegistrationPolicy.Mode.CLOSED,
             )
+            ann = None
+            if row["ann_id"] is not None:
+                ann = SiteAnnouncement(
+                    id=row["ann_id"],
+                    title=row["ann_title"] or "",
+                    body_md=row["ann_body"] or "",
+                    level=row["ann_level"] or SiteAnnouncement.Level.INFO,
+                    show_banner=bool(row["ann_show_banner"]),
+                    show_modal=bool(row["ann_show_modal"]),
+                    is_active=True,
+                    version=row["ann_version"] or 1,
+                )
+                ann.updated_at = row["ann_updated_at"]
+            return site, ann
     except DatabaseError:
         pass
-    return SimpleNamespace(
-        site_name="ByteMoot",
-        site_description="技术讨论社区",
-        reg_mode=RegistrationPolicy.Mode.CLOSED,
+    return (
+        SimpleNamespace(
+            site_name="ByteMoot",
+            site_description="技术讨论社区",
+            reg_mode=RegistrationPolicy.Mode.CLOSED,
+        ),
+        None,
     )
+
+
+def load_site_context():
+    site, _ = load_site_and_announcement()
+    return site
 
 
 def site_settings(request):

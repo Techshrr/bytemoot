@@ -41,8 +41,8 @@
     <ul class="plain-list">
       {% for item in page %}
         <li class="feed-item">
-          <a href="{% url 'review-report' item.pk %}">举报 {{ item.pk }} · {{ item.get_category_display }}</a>
-          <span class="meta-text">{{ item.created_at|date:"Y-m-d H:i" }}</span>
+          <a href="{% url 'review-report' item.pk %}"><span class="mono-meta">#{{ item.pk }}</span> · {{ item.get_category_display }}</a>
+          <span class="meta-text mono-meta">{{ item.created_at|date:"Y-m-d H:i" }}</span>
         </li>
       {% empty %}
         <li class="meta-text">没有符合条件的举报。</li>

@@ -23,6 +23,8 @@
         <time class="mono-meta" datetime="{{ topic.created_at|date:'c' }}">{{ topic.created_at|date:"Y-m-d H:i" }}</time>
         <span aria-hidden="true">·</span>
         <span class="mono-meta">{{ topic.reply_count }} 条回复</span>
+        <span aria-hidden="true">·</span>
+        <a class="meta-text" href="{% if can_reply %}#reply-form-heading{% else %}#replies-heading{% endif %}">跳至回复</a>
       </div>
     </header>
     <div class="topic-body">

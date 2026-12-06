@@ -1,7 +1,7 @@
 <li id="notification-item-{{ item.pk }}" class="feed-item{% if not item.read_at %} is-unread{% endif %}">
   <div class="feed-item-main">
     <a href="{% url 'topic-detail' item.topic_id %}{% if item.reply_id %}#reply-{{ item.reply_id }}{% endif %}">{{ item.topic.title }}</a>
-    <span class="meta-text">有新回复 · {{ item.created_at|date:"Y-m-d H:i" }}</span>
+    <span class="meta-text">有新回复 · <time class="mono-meta" datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:"Y-m-d H:i" }}</time></span>
   </div>
   <div class="feed-item-side">
     {% if not item.read_at %}

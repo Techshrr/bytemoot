@@ -261,6 +261,11 @@ async function runEngine(engineName) {
             path: path.join(SCREENSHOT_DIR, `${engineName}-mobile-320-home.png`),
             caret: "initial",
           });
+          await page.goto(`${BASE_URL}/t/1`, { waitUntil: "networkidle" });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-mobile-320-topic.png`),
+            caret: "initial",
+          });
         }
       }
       await ctx.close();

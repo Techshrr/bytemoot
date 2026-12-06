@@ -13,13 +13,13 @@
   </nav>
   <div class="panel-header">
     <h1>{% if is_reply %}回复 #{{ post.floor_no }} 修订历史{% else %}主题修订历史{% endif %}</h1>
-    <a class="btn-link btn-secondary" href="{% url 'topic-detail' topic.pk %}{% if is_reply %}#reply-{{ post.pk }}{% endif %}">返回主题</a>
+    <a class="btn-link btn-secondary btn-sm" href="{% url 'topic-detail' topic.pk %}{% if is_reply %}#reply-{{ post.pk }}{% endif %}">返回主题</a>
   </div>
   {% for rev in page %}
     <article class="revision-item prose">
       <div class="reply-header">
-        <strong>版本 v{{ rev.version }}</strong>
-        <span>
+        <span class="floor-badge">v{{ rev.version }}</span>
+        <span class="mono-meta">
           {% if rev.editor.status == "CLOSED" %}已注销用户{% else %}{{ rev.editor.username }}{% endif %}
           · {{ rev.created_at|date:"Y-m-d H:i" }}
           {% if rev.reason %} · 理由：{{ rev.reason }}{% endif %}

@@ -26,12 +26,12 @@
       {% for invite in page %}
         <li class="feed-item">
           <div>
-            <strong>#{{ invite.pk }}</strong> · 已用 {{ invite.uses }}/{{ invite.max_uses }}
-            {% if invite.expires_at %}<span class="meta-text"> · {{ invite.expires_at|date:"Y-m-d H:i" }} UTC 到期</span>{% endif %}
-            {% if invite.state != "ACTIVE" %}<span class="pill-muted">已撤销</span>{% endif %}
+            <strong class="mono-meta">#{{ invite.pk }}</strong> · <span class="mono-meta">已用 {{ invite.uses }}/{{ invite.max_uses }}</span>
+            {% if invite.expires_at %}<span class="meta-text mono-meta"> · {{ invite.expires_at|date:"Y-m-d H:i" }} UTC 到期</span>{% endif %}
+            {% if invite.state != "ACTIVE" %}<span class="badge badge-done">已撤销</span>{% endif %}
           </div>
           {% if invite.state == "ACTIVE" %}
-            <form class="inline-action" method="post" action="{% url 'manage-invitations' %}">
+            <form class="inline-action-form" method="post" action="{% url 'manage-invitations' %}">
               {% csrf_token %}
               <input type="hidden" name="invitation_id" value="{{ invite.pk }}">
               <label>当前密码 <input type="password" name="password" required></label>

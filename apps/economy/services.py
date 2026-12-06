@@ -36,6 +36,8 @@ CHECKIN_STREAK_BONUS = 5
 INVITE_REDEEM_COST = 150
 INVITE_REDEEM_MIN_LEVEL = 3
 INVITE_REDEEM_30D_LIMIT = 2
+ESCROW_DRUMSTICK_DISCOUNT_COST = 50
+ESCROW_DRUMSTICK_DISCOUNT_CENTS = 500
 
 
 class EconomyError(Exception):
@@ -357,6 +359,44 @@ def redeem_invitation_with_drumsticks(*, user_id: int, cost: int = INVITE_REDEEM
     if entry is None:
         raise EconomyError("REDEEM_FAILED", "兑换失败，请重试。")
     return raw_code
+
+
+@transaction.atomic
+def spend_drumsticks_for_escrow_fee(
+    *, user_id: int, order_id: int, cost: int = ESCROW_DRUMSTICK_DISCOUNT_COST
+) -> LedgerEntry | None:
+    """Deduct drumsticks atomically for escrow fee discount without lowering EXP/level."""
+    _require_active_user(user_id, lock=True)
+    wallet = get_or_create_wallet(user_id, lock=True)
+    return _apply_ledger(
+        wallet,
+        kind=LedgerEntry.Kind.ESCROW_FEE_DISCOUNT,
+        delta_drumsticks=-cost,
+        delta_experience=0,
+        idempotency_key=f"escrow-fee-spend:{order_id}:{user_id}",
+        ref_type="escrow_order",
+        ref_id=order_id,
+        note=f"消耗 {cost} 鸡腿抵扣担保交易手续费",
+    )
+
+
+@transaction.atomic
+def refund_drumsticks_for_escrow_fee(
+    *, user_id: int, order_id: int, cost: int = ESCROW_DRUMSTICK_DISCOUNT_COST
+) -> LedgerEntry | None:
+    """Refund drumsticks atomically if an escrow order is cancelled before funding."""
+    _require_active_user(user_id, lock=True)
+    wallet = get_or_create_wallet(user_id, lock=True)
+    return _apply_ledger(
+        wallet,
+        kind=LedgerEntry.Kind.ESCROW_FEE_DISCOUNT,
+        delta_drumsticks=cost,
+        delta_experience=0,
+        idempotency_key=f"escrow-fee-refund:{order_id}:{user_id}",
+        ref_type="escrow_order",
+        ref_id=order_id,
+        note=f"担保单取消，退还 {cost} 鸡腿抵扣额度",
+    )
 
 
 def get_daily_summary(user_id: int, *, today=None) -> dict:

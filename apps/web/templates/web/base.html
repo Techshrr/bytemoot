@@ -9,7 +9,7 @@
   {% block head_meta %}{% endblock %}
   <title>{% block title %}{{ site.site_name|default:"ByteMoot" }}{% endblock %}</title>
   <link rel="alternate" type="application/rss+xml" title="{{ site.site_name|default:'ByteMoot' }} RSS" href="{% url 'rss-feed' %}">
-  <link rel="alternate" type="text/plain" title="LLMs Context" href="{% url 'llms-txt' %}">
+  {% if site.indexing_enabled %}<link rel="alternate" type="text/plain" title="LLMs Context" href="{% url 'llms-txt' %}">{% endif %}
   {% include "web/site_styles.html" %}
 </head>
 <body>
@@ -19,13 +19,12 @@
       <header class="site-header">
         <div class="site-header-inner">
           <a class="brand" href="{% url 'home' %}">
-            <svg class="brand-mark" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M8 1.75L14.25 13H1.75L8 1.75Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-            </svg>
+            {% include "web/partials/brand_mark.html" %}
             <span>{{ site.site_name|default:"ByteMoot" }}</span>
           </a>
           <nav class="primary-nav" aria-label="主导航">
             <a href="{% url 'home' %}"{% if current_view == 'home' or current_view == 'topic-detail' %} class="is-active" aria-current="page"{% endif %}>讨论</a>
+            <a href="{% url 'escrow-hub' %}"{% if current_view == 'escrow-hub' or current_view == 'escrow-detail' %} class="is-active" aria-current="page"{% endif %}>担保</a>
             <a href="{% url 'lottery-hub' %}"{% if current_view == 'lottery-hub' %} class="is-active" aria-current="page"{% endif %}>抽奖大厅</a>
             <a href="{% url 'node-directory' %}"{% if current_view == 'node-directory' or current_view == 'node-detail' %} class="is-active" aria-current="page"{% endif %}>节点</a>
             <a href="{% url 'checkin-hub' %}"{% if current_view == 'checkin-hub' %} class="is-active" aria-current="page"{% endif %}>签到</a>
@@ -95,9 +94,9 @@
           <h3>站内导航</h3>
           <ul>
             <li><a href="{% url 'about' %}">关于本站</a></li>
+            <li><a href="{% url 'terms' %}">服务条款</a></li>
             <li><a href="{% url 'privacy' %}">隐私与安全准则</a></li>
             <li><a href="{% url 'rss-feed' %}">RSS 订阅</a></li>
-            <li><a href="{% url 'llms-txt' %}">LLMs 检索索引</a></li>
           </ul>
         </div>
         <div class="footer-col">
@@ -105,12 +104,14 @@
           <ul>
             <li><a href="{% url 'partners-directory' %}">合作商家展示</a></li>
             <li><a href="{% url 'home' %}?filter=promo">推广版块聚合</a></li>
-            <li><a href="{% url 'partners-directory' %}#apply">商家入驻与合作规则</a></li>
+            <li><a href="{% url 'partners-directory' %}#rules">商家入驻与合作规则</a></li>
+            <li><a href="{% url 'partners-directory' %}#apply">商家申请与披露规范</a></li>
           </ul>
         </div>
         <div class="footer-col">
           <h3>社区互动</h3>
           <ul>
+            <li><a href="{% url 'escrow-hub' %}">站内担保交易中心</a></li>
             <li><a href="{% url 'lottery-hub' %}">幸运抽奖大厅</a></li>
             <li><a href="{% url 'checkin-hub' %}">每日签到中心</a></li>
             <li><a href="{% url 'invites-hub' %}">邀请好友注册</a></li>
@@ -129,7 +130,7 @@
       <div class="site-footer-bottom">
         <span class="footer-brand mono-meta">{{ site.site_name|default:"ByteMoot" }} · Geek Community</span>
         <span class="footer-ip mono-meta">{% icon "globe" 13 %}<span>IP: {{ client_ip|default:"unknown" }}</span></span>
-        <span class="footer-security mono-meta">Self-Hosted Security Baseline</span>
+        <span class="footer-security mono-meta">© {% now "Y" %} {{ site.site_name|default:"ByteMoot" }} · All Rights Reserved</span>
       </div>
     </footer>
   {% endblock %}

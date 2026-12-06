@@ -1,9 +1,14 @@
+{% load discussion_text %}
 <li id="notification-item-{{ item.pk }}" class="feed-item{% if not item.read_at %} is-unread{% endif %}">
   <div class="feed-item-main">
-    <a href="{% url 'topic-detail' item.topic_id %}{% if item.reply_id %}#reply-{{ item.reply_id }}{% endif %}">{{ item.topic.title }}</a>
-    {% if item.kind == "lottery.won" %}
-      <span class="meta-text">🎉 恭喜在抽奖中胜出（奖品：{{ item.payload.prize_title }} · #{{ item.payload.floor_no }} 楼） · <time class="mono-meta" datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:"Y-m-d H:i" }}</time></span>
+    {% if item.kind == "escrow.updated" and item.payload.order_id %}
+      <a href="{% url 'escrow-detail' item.payload.order_id %}">{{ item.topic.title }}（担保单 {{ item.payload.order_no }}）</a>
+      <span class="meta-text icon-inline-badge">{% icon "shield-check" 13 %}<span>担保状态更新为「{{ item.payload.status_label }}」{% if item.payload.note %} · {{ item.payload.note }}{% endif %} · <time class="mono-meta" datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:"Y-m-d H:i" }}</time></span></span>
+    {% elif item.kind == "lottery.won" %}
+      <a href="{% url 'topic-detail' item.topic_id %}{% if item.reply_id %}#reply-{{ item.reply_id }}{% endif %}">{{ item.topic.title }}</a>
+      <span class="meta-text icon-inline-badge">{% icon "trophy" 13 %}<span>恭喜在抽奖中胜出（奖品：{{ item.payload.prize_title }} · #{{ item.payload.floor_no }} 楼） · <time class="mono-meta" datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:"Y-m-d H:i" }}</time></span></span>
     {% else %}
+      <a href="{% url 'topic-detail' item.topic_id %}{% if item.reply_id %}#reply-{{ item.reply_id }}{% endif %}">{{ item.topic.title }}</a>
       <span class="meta-text">有新回复 · <time class="mono-meta" datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:"Y-m-d H:i" }}</time></span>
     {% endif %}
   </div>

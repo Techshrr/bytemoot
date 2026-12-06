@@ -94,6 +94,21 @@ def _deliver(event, origin):
                 recipient, target_kind=event.payload.get("target_kind", "topic"),
             )
         return
+    if event.event_type == "escrow.status_changed.v1":
+        payload = event.payload or {}
+        recipient = _active_recipient_email(payload.get("recipient_id"))
+        if recipient:
+            detail_url = origin + reverse("escrow-detail", args=[event.aggregate_id])
+            MailService.send_escrow_status(
+                recipient,
+                order_no=payload.get("order_no", ""),
+                topic_title=payload.get("topic_title", ""),
+                status_label=payload.get("status_label", ""),
+                amount_display=payload.get("amount_display", ""),
+                detail_url=detail_url,
+                note=payload.get("note", ""),
+            )
+        return
     try:
         recipient, token = issue_email_verification(event.aggregate_id)
     except EmailVerificationError:

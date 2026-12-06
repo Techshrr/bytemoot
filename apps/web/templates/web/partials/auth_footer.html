@@ -4,7 +4,9 @@
     <span class="footer-brand mono-meta">{{ site.site_name|default:"ByteMoot" }} · Geek Community</span>
     <span class="footer-ip mono-meta">{% icon "globe" 13 %}<span>IP: {{ client_ip|default:"unknown" }}</span></span>
     <span class="auth-footer-meta-links mono-meta">
+      <a href="{% url 'terms' %}">服务条款</a>
       <a href="{% url 'privacy' %}">隐私准则</a>
+      <a href="{% url 'about' %}">关于本站</a>
       <a href="{% url 'home' %}">返回首页</a>
     </span>
   </div>

@@ -88,31 +88,34 @@
   }
 
   // Zero-innerHTML deterministic DOM syntax highlighter compliant with strict CSP.
-  const TOKEN_REGEX = new RegExp(
-    [
-      "(#[^\\n]*)",
-      "(\\/\\/[^\\n]*)",
-      "(\"[^\"\\n]{0,240}\"|'[^'\\n]{0,240}')",
-      "(https?:\\/\\/[^\\s'\"`<>]+)",
-      "(\\|[^\\n]*\\|)",
-      "\\b(SELECT|FROM|WHERE|JOIN|LEFT|ORDER|BY|LIMIT|GROUP|INSERT|INTO|UPDATE|DELETE|CREATE|ALTER|INDEX|AND|OR|NOT|NULL|TRUE|FALSE|def|class|return|import|export|if|then|else|elif|fi|for|while|do|done|case|esac|function|local|sudo|curl|wget|docker|compose|python3?|bash|sh|apt-get|systemctl|nginx|server|location|proxy_pass|proxy_set_header|listen|root|try_files)\\b",
-      "(\\b\\d+(?:\\.\\d+)?(?:\\s?(?:MB\\/s|GB\\/s|KB\\/s|MiB|GiB|KiB|IOPS|Mbps|Gbps|ms|us|s|%|k|MHz|GHz|cores?))?\\b)",
-      "([A-Za-z_][A-Za-z0-9_ .-]{1,32}(?=\\s*:))",
-    ].join("|"),
-    "g"
-  );
+  const HASH_COMMENT_LANGS = new Set([
+    "BASH", "SH", "SHELL", "ZSH", "PYTHON", "PY", "YAML", "YML", "TOML", "CONF", "NGINX", "INI",
+  ]);
+  const BASE_TOKEN_PATTERN = [
+    "(\\/\\/[^\\n]*)",
+    "(\"[^\"\\n]{0,240}\"|'[^'\\n]{0,240}')",
+    "(https?:\\/\\/[^\\s'\"`<>]+)",
+    "(\\|[^\\n]*\\|)",
+    "\\b(SELECT|FROM|WHERE|JOIN|LEFT|ORDER|BY|LIMIT|GROUP|INSERT|INTO|UPDATE|DELETE|CREATE|ALTER|INDEX|AND|OR|NOT|NULL|TRUE|FALSE|def|class|return|import|export|if|then|else|elif|fi|for|while|do|done|case|esac|function|local|sudo|curl|wget|docker|compose|python3?|bash|sh|apt-get|systemctl|nginx|server|location|proxy_pass|proxy_set_header|listen|root|try_files)\\b",
+    "(\\b\\d+(?:\\.\\d+)?(?:\\s?(?:MB\\/s|GB\\/s|KB\\/s|MiB|GiB|KiB|IOPS|Mbps|Gbps|ms|us|s|%|k|MHz|GHz|cores?))?\\b)",
+    "([A-Za-z_][A-Za-z0-9_ .-]{1,32}(?=\\s*:))",
+  ];
+  const TOKEN_REGEX_NO_HASH = new RegExp(BASE_TOKEN_PATTERN.join("|"), "g");
+  const TOKEN_REGEX_WITH_HASH = new RegExp(["(#[^\\n]*)", ...BASE_TOKEN_PATTERN].join("|"), "g");
 
-  function classifyMatch(m) {
-    if (m[1] || m[2]) return "tok-comment";
-    if (m[3] || m[4]) return "tok-string";
-    if (m[5]) return "tok-table";
-    if (m[6]) return "tok-keyword";
-    if (m[7]) return "tok-number";
-    if (m[8]) return "tok-key";
+  function classifyMatch(m, withHash) {
+    const offset = withHash ? 1 : 0;
+    if (withHash && m[1]) return "tok-comment";
+    if (m[1 + offset]) return "tok-comment";
+    if (m[2 + offset] || m[3 + offset]) return "tok-string";
+    if (m[4 + offset]) return "tok-table";
+    if (m[5 + offset]) return "tok-keyword";
+    if (m[6 + offset]) return "tok-number";
+    if (m[7 + offset]) return "tok-key";
     return "";
   }
 
-  function highlightLine(line) {
+  function highlightLine(line, withHash) {
     const frag = document.createDocumentFragment();
     if (/^\s*[-=~+|]{4,}\s*$/.test(line)) {
       const ruleSpan = document.createElement("span");
@@ -121,14 +124,15 @@
       frag.appendChild(ruleSpan);
       return frag;
     }
-    TOKEN_REGEX.lastIndex = 0;
+    const regex = withHash ? TOKEN_REGEX_WITH_HASH : TOKEN_REGEX_NO_HASH;
+    regex.lastIndex = 0;
     let last = 0;
     let match;
-    while ((match = TOKEN_REGEX.exec(line)) !== null) {
+    while ((match = regex.exec(line)) !== null) {
       if (match.index > last) {
         frag.appendChild(document.createTextNode(line.slice(last, match.index)));
       }
-      const cls = classifyMatch(match);
+      const cls = classifyMatch(match, withHash);
       if (cls) {
         const span = document.createElement("span");
         span.className = cls;
@@ -137,7 +141,7 @@
       } else {
         frag.appendChild(document.createTextNode(match[0]));
       }
-      last = TOKEN_REGEX.lastIndex;
+      last = regex.lastIndex;
     }
     if (last < line.length) {
       frag.appendChild(document.createTextNode(line.slice(last)));
@@ -145,17 +149,18 @@
     return frag;
   }
 
-  function highlightCodeElement(codeEl, rawText) {
+  function highlightCodeElement(codeEl, rawText, lang) {
     if (!codeEl || !rawText || rawText.length > 60000) {
       return;
     }
+    const withHash = HASH_COMMENT_LANGS.has((lang || "").toUpperCase());
     const frag = document.createDocumentFragment();
     const lines = rawText.split("\n");
     for (let i = 0; i < lines.length; i += 1) {
       if (i > 0) {
         frag.appendChild(document.createTextNode("\n"));
       }
-      frag.appendChild(highlightLine(lines[i]));
+      frag.appendChild(highlightLine(lines[i], withHash));
     }
     codeEl.textContent = "";
     codeEl.appendChild(frag);
@@ -192,7 +197,7 @@
       const lang = extractLanguageLabel(codeEl);
 
       if (codeEl) {
-        highlightCodeElement(codeEl, rawText);
+        highlightCodeElement(codeEl, rawText, lang);
       }
 
       const shell = document.createElement("div");
@@ -348,19 +353,37 @@
     }
     const kindSelect = document.querySelector("[data-topic-compose-form] select[name='kind']");
     const lotteryPanel = document.querySelector("[data-lottery-panel]");
-    if (kindSelect && lotteryPanel) {
-      kindSelect.addEventListener("change", () => {
-        if (kindSelect.value === "LOTTERY") {
+    const tradePanel = document.querySelector("[data-trade-panel]");
+    if (kindSelect && (lotteryPanel || tradePanel)) {
+      const syncComposePanels = () => {
+        if (lotteryPanel && kindSelect.value === "LOTTERY") {
           lotteryPanel.open = true;
           const enableBox = lotteryPanel.querySelector("input[name='enable_lottery']");
           if (enableBox) {
             enableBox.checked = true;
           }
         }
-      });
+        if (tradePanel) {
+          const isTrade = ["TRADE_SELL", "TRADE_BUY", "TRADE_GROUP"].includes(kindSelect.value);
+          tradePanel.open = isTrade;
+        }
+      };
+      kindSelect.addEventListener("change", syncComposePanels);
+      syncComposePanels();
     }
 
+    const annBar = document.querySelector("[data-announcement-bar]");
     const annDialog = document.getElementById("site-announcement-dialog");
+    if (annBar) {
+      const barKey = annBar.dataset.announcementKey || "";
+      try {
+        if (barKey && window.localStorage.getItem(ANN_STORAGE_KEY) === barKey) {
+          annBar.hidden = true;
+        }
+      } catch {
+        // Ignore storage error.
+      }
+    }
     if (annDialog) {
       const annKey = annDialog.dataset.announcementKey || "";
       const autoOpen = annDialog.dataset.announcementAuto === "1";
@@ -404,6 +427,9 @@
           } catch {
             // Ignore storage restriction.
           }
+          if (annBar) {
+            annBar.hidden = true;
+          }
           if (typeof annDialog.close === "function") {
             annDialog.close();
           } else {
@@ -417,6 +443,92 @@
         }
       });
     }
+
+    const calcBox = document.querySelector("[data-escrow-calc]");
+    if (calcBox) {
+      const amtInput = calcBox.querySelector("[data-calc-amount]");
+      const lvlSelect = calcBox.querySelector("[data-calc-level]");
+      const drumBox = calcBox.querySelector("[data-calc-drumsticks]");
+      const output = calcBox.querySelector("[data-calc-output]");
+      const updateCalc = () => {
+        if (!amtInput || !lvlSelect || !output) return;
+        const yuan = Number(amtInput.value || 0);
+        if (!Number.isFinite(yuan) || yuan < 1) {
+          output.textContent = "请输入不小于 ¥1 的金额";
+          return;
+        }
+        const cents = Math.round(yuan * 100);
+        let tier = "小额普惠档";
+        let base = 500;
+        if (cents >= 1000000) {
+          tier = "超大额封顶档";
+          base = Math.max(18000, Math.min(30000, Math.round(cents * 0.015)));
+        } else if (cents >= 200000) {
+          tier = "大额优享档";
+          base = Math.max(5000, Math.min(18000, Math.round(cents * 0.02)));
+        } else if (cents >= 20000) {
+          tier = "常规标准档";
+          base = Math.max(600, Math.min(5000, Math.round(cents * 0.025)));
+        }
+        const lvl = Number(lvlSelect.value || 0);
+        const mult = lvl >= 5 ? 80 : lvl >= 3 ? 90 : 100;
+        const afterLvl = Math.round((base * mult) / 100);
+        const drumOff = drumBox && drumBox.checked ? Math.min(afterLvl, 500) : 0;
+        const finalCents = Math.max(0, afterLvl - drumOff);
+        const discText = mult === 100 ? "无等级折扣" : "享 " + (mult / 10) + " 折";
+        const drumText = drumOff > 0 ? " + 鸡腿抵扣 ¥" + (drumOff / 100).toFixed(2) : "";
+        output.textContent =
+          "预估手续费：¥" + (finalCents / 100).toFixed(2) + "（" + tier + " · " + discText + drumText + "）";
+      };
+      [amtInput, lvlSelect, drumBox].forEach((el) => {
+        if (el) el.addEventListener("input", updateCalc);
+        if (el) el.addEventListener("change", updateCalc);
+      });
+      updateCalc();
+    }
+
+    document.querySelectorAll("button[data-confirm-dialog], a[data-confirm-dialog]").forEach((trigger) => {
+      if (trigger.dataset.confirmBound === "1") return;
+      trigger.dataset.confirmBound = "1";
+      trigger.addEventListener("click", (event) => {
+        if (trigger.dataset.confirmBypass === "1") {
+          trigger.dataset.confirmBypass = "0";
+          return;
+        }
+        event.preventDefault();
+        const msg = trigger.dataset.confirmDialog || "确认继续执行此操作？";
+        let dlg = document.getElementById("bm-confirm-dialog");
+        if (!dlg) {
+          dlg = document.createElement("dialog");
+          dlg.id = "bm-confirm-dialog";
+          dlg.className = "bm-dialog";
+          dlg.innerHTML =
+            '<div class="announcement-dialog-head"><h2 style="margin:0;font-size:15px;">操作确认</h2></div>' +
+            '<div class="confirm-dialog-body"><p id="bm-confirm-msg" style="margin:0;"></p></div>' +
+            '<div class="confirm-dialog-foot">' +
+            '<button type="button" class="btn-secondary btn-sm" data-confirm-cancel>取消</button>' +
+            '<button type="button" class="btn-sm" data-confirm-ok>确认执行</button>' +
+            "</div>";
+          document.body.appendChild(dlg);
+        }
+        const msgNode = dlg.querySelector("#bm-confirm-msg");
+        if (msgNode) msgNode.textContent = msg;
+        const okBtn = dlg.querySelector("[data-confirm-ok]");
+        const cancelBtn = dlg.querySelector("[data-confirm-cancel]");
+        const cleanup = () => {
+          if (typeof dlg.close === "function" && dlg.open) dlg.close();
+        };
+        okBtn.onclick = () => {
+          cleanup();
+          trigger.dataset.confirmBypass = "1";
+          trigger.click();
+        };
+        cancelBtn.onclick = cleanup;
+        if (typeof dlg.showModal === "function") {
+          dlg.showModal();
+        }
+      });
+    });
   }
 
   document.addEventListener("keydown", (event) => {
@@ -574,7 +686,7 @@
         input.value = replyId;
       }
       if (banner && label) {
-        label.textContent = "正在引用 #" + floor + " 楼（编号 " + replyId + "）";
+        label.textContent = "正在引用 #" + floor + " 楼";
         banner.hidden = false;
       }
       if (textarea) {

@@ -160,5 +160,36 @@
   2. 前端以原生 `<dialog>` 渲染公告弹窗并使用 `localStorage` 记录已读键 `id:version`；管理员未发布新版本前不重复弹窗，同时用户可随时点击首页顶部公告条再次打开查看。
   3. 仅超管可通过 `/manage/announcements/` 创建、启停或刷新公告版本，所有操作记录进 `siteconfig_change_log`。
 
+---
+
+## ADR-032：Cloudflare Turnstile 人机校验与按路由最小 CSP 放宽（2026-12-07）
+
+- **状态**：已批准。
+- **背景**：登录、邮箱动态验证码发送、账号注册、找回密码及低等级交易帖发布属于高频抗自动化滥用入口，同时系统必须延续零外部脚本泄漏与严格 `Content-Security-Policy` 基线。
+- **决策**：
+  1. **环境开关与配置隔离**：通过 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY`（支持 `*_FILE`）、`TURNSTILE_HOSTNAMES` 控制是否启用；未配置时不向前端注入外链脚本并维持严格 `default-src 'self'` CSP，生产开启后严禁在允许主机清单包含 `localhost`/`127.0.0.1`。
+  2. **按路由最小 CSP 放宽**：仅当 Turnstile 启用且命中受保护视图（`login`、`login-code`、`signup`、`recover-account`、`resend-verification`、`new-topic`）时，仅放宽 `script-src`、`frame-src` 与 `connect-src` 到 `https://challenges.cloudflare.com`，严禁 `'unsafe-inline'`；前端通过外置 `static/web/turnstile.js` 显式渲染并在失败/重发时重置一次性 Token。
+  3. **Canonical 服务端 Siteverify 与 S0 事务锁红线**：`apps/accounts/turnstile.py` 强制校验响应 `success === True`、`action` 一致且 `hostname` 命中允许清单，任何超时、非 2xx 或解析异常均 fail-closed 拒绝；所有 `siteverify` 外部 HTTP 校验**必须在进入 `RegistrationService` 或邀请码行锁事务之前完成**，禁止持锁等待外部网络。
+  4. **等级分层交易校验**：认证入口全量防护；主题发布页仅针对未达 Lv.2（`Lv.0–Lv.1`）且非超管成员发布交易帖时附加 Turnstile 校验。
+
+---
+
+## ADR-033：等级分层交易门禁与站内担保交易体系（`apps.escrow`）（2026-12-07）
+
+- **状态**：已批准。
+- **背景**：VPS/闲置资源与拼车交易具有较高信任门槛，仅靠免责文字提示无法防范零成本小号欺诈，且缺少结构化交易要素、托管流程追踪、费率标准与违约惩罚闭环。
+- **决策**：
+  1. **新增有界领域模块 `apps.escrow`（三张持久化表）**：
+     - `escrow_trade_listing`：1:1 关联 `discussions_topic`，存储结构化交易模式（`DIRECT` / `MANDATORY_ESCROW` / `OPTIONAL_ESCROW`）、标价分与币种、交付方式（带原邮/Push/改密过户/拼车位/其他）与强制担保依据。
+     - `escrow_order`：担保托管工单，覆盖完整状态机（`PENDING_ACCEPT` → `AWAITING_DEPOSIT` → `FUNDED` → `DELIVERED` → `COMPLETED` / `DISPUTED` → `REFUNDED` / `CANCELLED`）、`version` 乐观锁、验机倒计时、费率拆分、以及违约方 `violator_id` 标记。
+     - `escrow_event`：不可变全流程状态变迁与审核日志，同步驱动站内通知及 `OutboxEvent`（`escrow.status_changed.v1`）。
+  2. **等级分层发布门禁（服务端唯一裁判）**：
+     - **Lv.0（见习）**：禁止发布 `TRADE_SELL` 与 `TRADE_GROUP`，允许发布受担保求购（`TRADE_BUY` + `MANDATORY_ESCROW`）。
+     - **Lv.1–Lv.2（萌新/正式）**或近 90 天存在仲裁违约记录成员：允许发布全部分类交易帖，但服务端强制锁定为 `MANDATORY_ESCROW`（活跃进行中交易帖上限 2 篇）。
+     - **Lv.3+（活跃及以上）**且无近 90 天违约记录：允许自选直接交易（`DIRECT`）或站内担保（`OPTIONAL_ESCROW` / `MANDATORY_ESCROW`），单笔 ≥ ¥500 强烈提示优先走担保。
+  3. **四档阶梯费率与经济体系联动**：
+     - 按交易金额分级（¥1–199.99 固定 ¥5；¥200–1,999.99 按 2.5% 范围 ¥6–¥50；¥2,000–9,999.99 按 2.0% 范围 ¥50–¥180；≥ ¥10,000 按 1.5% 封顶 ¥300）。
+     - 会员折扣：Lv.3–4 享 9 折、Lv.5–6 享 8 折；在 `economy_ledger.kind` 新增 `ESCROW_FEE_DISCOUNT`，允许消耗 50 鸡腿抵扣 ¥5 手续费（仅扣鸡腿不扣经验；`FUNDED` 前取消订单原路幂等退还）。
+
 
 

@@ -291,3 +291,43 @@ siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆�
 siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,created_by_id,BIGINT FK accounts_user.id,是,,发布或最后编辑的管理员；ON DELETE SET NULL,FK(created_by_id),,关联发布者。
 siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,created_at,TIMESTAMPTZ,否,now(),发布时间,PK(id),,发布时间。
 siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,updated_at,TIMESTAMPTZ,否,now(),更新时间,PK(id),idx_announcement_active,最后更新时间。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,topic_id,BIGINT FK discussions_topic.id,否,无,PK & 1:1 关联交易主题；ON DELETE RESTRICT,PK(topic_id); FK(topic_id),,非交易主题不创建记录。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,trade_mode,VARCHAR(24),否,OPTIONAL_ESCROW,DIRECT / MANDATORY_ESCROW / OPTIONAL_ESCROW,CHECK(trade_mode in enum),,Lv.1–2 或近 90 天违约者强制 MANDATORY_ESCROW。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,price_cents,INTEGER,否,0,标价最小货币单位分（>=0；0 表示面议）,CHECK(price_cents>=0),,展示用结构化交易标价。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,currency,VARCHAR(8),否,CNY,CNY / USD,CHECK(currency in enum),,标价币种。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,delivery_type,VARCHAR(24),否,OTHER,ORIGINAL_EMAIL / ACCOUNT_PUSH / ACCOUNT_HANDOVER / SHARED_SLOT / OTHER,CHECK(delivery_type in enum),,VPS/资源交割方式标识。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,escrow_required_reason,VARCHAR(120),否,'',系统判定强制担保原因摘要,PK(topic_id),,透明说明为何锁定担保。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,created_at,TIMESTAMPTZ,否,now(),创建时间,PK(topic_id),,创建时间。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,updated_at,TIMESTAMPTZ,否,now(),更新时间,PK(topic_id),,更新时间。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_escrow_topic_status,担保订单主键。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,order_no,VARCHAR(32),否,无,唯一人类可读订单号,UQ(order_no),,格式 BM-ESC-YYYYMMDD-XXXXXX。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,topic_id,BIGINT FK discussions_topic.id,否,无,关联交易主题；ON DELETE RESTRICT,FK(topic_id),idx_escrow_topic_status,归属交易主题。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,seller_id,BIGINT FK accounts_user.id,否,无,卖家；ON DELETE RESTRICT,FK(seller_id); CHECK(seller_id<>buyer_id),idx_escrow_seller,交易卖方。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,buyer_id,BIGINT FK accounts_user.id,否,无,买家；ON DELETE RESTRICT,FK(buyer_id); CHECK(seller_id<>buyer_id),idx_escrow_buyer,交易买方。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,arbiter_id,BIGINT FK accounts_user.id,是,,核验/仲裁担保专员；ON DELETE RESTRICT,FK(arbiter_id),,到账核验或争议裁决执行人。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,amount_cents,INTEGER,否,无,担保交易金额分（>=100）,CHECK(amount_cents>=100),,最低 ¥1.00。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,base_fee_cents,INTEGER,否,0,四档阶梯基准手续费分,CHECK(base_fee_cents>=0),,折扣前基准费。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,discount_cents,INTEGER,否,0,社区等级折扣减免分,CHECK(discount_cents>=0),,Lv.3–4 九折 / Lv.5–6 八折。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,drumstick_discount_cents,INTEGER,否,0,鸡腿抵扣减免分,CHECK(drumstick_discount_cents>=0),,50 鸡腿最高抵扣 ¥5.00。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,drumsticks_spent,INTEGER,否,0,本单消耗鸡腿数,CHECK(drumsticks_spent>=0),,FUNDED 前取消原路退还。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,fee_cents,INTEGER,否,0,实收手续费分,CHECK(fee_cents>=0),,最终担保服务费。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,fee_payer,VARCHAR(16),否,BUYER,BUYER / SELLER / SPLIT,CHECK(fee_payer in enum),,手续费承担方约定。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,status,VARCHAR(24),否,PENDING_ACCEPT,PENDING_ACCEPT / AWAITING_DEPOSIT / FUNDED / DELIVERED / COMPLETED / DISPUTED / REFUNDED / CANCELLED,CHECK(status in enum),idx_escrow_topic_status,严格状态机。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,inspection_hours,SMALLINT,否,24,买家验机周期小时数（1..168）,CHECK(inspection_hours BETWEEN 1 AND 168),,交付后验机时限。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,delivery_summary,VARCHAR(300),否,'',脱敏交付说明,PK(id),,严禁保存明文密码或原邮私钥。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,dispute_reason,VARCHAR(500),否,'',争议申请理由,PK(id),,买卖双方争议说明。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,resolution_note,VARCHAR(500),否,'',放款/仲裁/取消结案备注,PK(id),,结案依据。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,violator_id,BIGINT FK accounts_user.id,是,,仲裁判定违约方；ON DELETE RESTRICT,FK(violator_id),idx_escrow_violator,用于 90 天强制担保降级。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,version,INTEGER,否,1,并发乐观锁版本号（>=1）,CHECK(version>=1),,防止并发状态跃迁覆盖。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,expires_at,TIMESTAMPTZ,是,,当前阶段期限时间戳,PK(id),,待确认/付款/验机参考截止。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,completed_at,TIMESTAMPTZ,是,,成交放款时间戳,PK(id),,仅 COMPLETED 状态填充。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,created_at,TIMESTAMPTZ,否,now(),创建时间,PK(id),idx_escrow_buyer,订单创建时间。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,updated_at,TIMESTAMPTZ,否,now(),更新时间,PK(id),idx_escrow_violator,最后状态变更时间。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_escrow_event_order,事件主键。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,order_id,BIGINT FK escrow_order.id,否,无,关联担保单；ON DELETE RESTRICT,FK(order_id),idx_escrow_event_order,所属订单。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,actor_id,BIGINT FK accounts_user.id,否,无,操作人；ON DELETE RESTRICT,FK(actor_id),,触发变更的成员或担保专员。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,action,VARCHAR(32),否,无,CREATED / ACCEPTED / DEPOSIT_CONFIRMED / DELIVERED / COMPLETED / DISPUTED / ARBITRATED_RELEASE / ARBITRATED_REFUND / CANCELLED,PK(id),,状态变迁动作名。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,from_status,VARCHAR(24),否,'',变更前状态,PK(id),,初始创建为空。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,to_status,VARCHAR(24),否,无,变更后状态,PK(id),,目标状态。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,note,VARCHAR(500),否,'',流转说明或仲裁备注,PK(id),,展示于订单时间线。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,created_at,TIMESTAMPTZ,否,now(),事件时间戳,PK(id),idx_escrow_event_order,不可变记录时间。

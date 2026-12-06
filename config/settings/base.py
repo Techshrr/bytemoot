@@ -53,7 +53,7 @@ INSTALLED_APPS = [
     'allauth.socialaccount.providers.google', 'allauth.socialaccount.providers.github',
     'apps.siteconfig', 'apps.invitations', 'apps.notifications',
     'apps.nodes', 'apps.discussions', 'apps.interactions', 'apps.moderation', 'apps.media',
-    'apps.economy', 'apps.lotteries',
+    'apps.economy', 'apps.lotteries', 'apps.escrow',
 ]
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -152,7 +152,7 @@ PASSWORD_RESET_TIMEOUT = 1800
 SEARCH_PROVIDER = 'apps.search.providers.PostgreSQLSearchProvider'
 ALLOW_ROBOTS_INDEXING = False
 CHECK_SITE_MAINTENANCE = True
-DEFAULT_FROM_EMAIL = os.environ.get('SMTP_FROM_EMAIL', 'webmaster@localhost')
+DEFAULT_FROM_EMAIL = os.environ.get('SMTP_FROM_EMAIL', 'ByteMoot <noreply@bytemoot.local>')
 ACCOUNT_LOGIN_METHODS = {'email'}
 ACCOUNT_SIGNUP_FIELDS = ['username*', 'email*', 'password1*', 'password2*']
 ACCOUNT_UNIQUE_EMAIL = True
@@ -179,3 +179,14 @@ if os.environ.get('INVITATION_CODE_KEY') or os.environ.get('INVITATION_CODE_KEY_
     INVITATION_CODE_KEYS[1] = secret('INVITATION_CODE_KEY')
 if os.environ.get('INVITATION_EMAIL_KEY') or os.environ.get('INVITATION_EMAIL_KEY_FILE'):
     INVITATION_EMAIL_KEYS[1] = secret('INVITATION_EMAIL_KEY')
+
+TURNSTILE_SITE_KEY = os.environ.get('TURNSTILE_SITE_KEY', '').strip()
+TURNSTILE_SECRET_KEY = (
+    secret('TURNSTILE_SECRET_KEY')
+    if (os.environ.get('TURNSTILE_SECRET_KEY') or os.environ.get('TURNSTILE_SECRET_KEY_FILE'))
+    else ''
+)
+TURNSTILE_HOSTNAMES = tuple(env_list('TURNSTILE_HOSTNAMES'))
+TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
+TURNSTILE_TIMEOUT_SECONDS = 8
+TURNSTILE_ENABLED = bool(TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY)

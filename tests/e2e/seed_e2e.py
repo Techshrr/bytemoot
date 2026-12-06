@@ -142,6 +142,18 @@ def main() -> None:
             "next_floor_no": 5,
         },
     )
+    from apps.escrow.models import TradeListing
+
+    TradeListing.objects.update_or_create(
+        topic_id=2,
+        defaults={
+            "trade_mode": TradeListing.TradeMode.MANDATORY_ESCROW,
+            "price_cents": 28800,
+            "currency": TradeListing.Currency.CNY,
+            "delivery_type": TradeListing.DeliveryType.ORIGINAL_EMAIL,
+            "escrow_required_reason": "Lv.1 等级发布交易默认强制站内担保",
+        },
+    )
     Topic.objects.update_or_create(
         id=3,
         defaults={

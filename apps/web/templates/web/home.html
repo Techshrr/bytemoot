@@ -50,14 +50,15 @@
 {% block content %}
   {% if active_announcement %}
     {% if active_announcement.show_banner %}
-      <div class="announcement-bar is-{{ active_announcement.level|lower }}" role="region" aria-label="社区公告">
+      <div class="announcement-bar is-{{ active_announcement.level|lower }}" role="region" aria-label="社区公告" data-announcement-bar data-announcement-key="{{ active_announcement.pk }}:{{ active_announcement.version }}">
         <span class="announcement-bar-icon">{% icon "megaphone" 14 %}</span>
         <span class="badge {% if active_announcement.level == 'WARNING' %}badge-progress{% elif active_announcement.level == 'EVENT' %}badge-lottery{% else %}badge-tech{% endif %}">{{ active_announcement.get_level_display }}</span>
         <span class="announcement-bar-title">{{ active_announcement.title }}</span>
         <button type="button" class="btn-secondary btn-sm announcement-open-btn" data-open-announcement>查看详情</button>
+        <button type="button" class="icon-btn announcement-bar-close" data-dismiss-announcement aria-label="收起公告栏" title="收起此公告">{% icon "x" 14 %}</button>
       </div>
     {% endif %}
-    <dialog id="site-announcement-dialog" class="announcement-dialog" aria-labelledby="announcement-dialog-title" data-announcement-key="{{ active_announcement.pk }}:{{ active_announcement.version }}" data-announcement-auto="{% if active_announcement.show_modal %}1{% else %}0{% endif %}">
+    <dialog id="site-announcement-dialog" class="announcement-dialog bm-dialog" aria-labelledby="announcement-dialog-title" data-announcement-key="{{ active_announcement.pk }}:{{ active_announcement.version }}" data-announcement-auto="{% if active_announcement.show_modal %}1{% else %}0{% endif %}">
       <div class="announcement-dialog-head">
         <div class="announcement-dialog-title-wrap">
           <span class="badge {% if active_announcement.level == 'WARNING' %}badge-progress{% elif active_announcement.level == 'EVENT' %}badge-lottery{% else %}badge-tech{% endif %}">{{ active_announcement.get_level_display }}</span>
@@ -79,11 +80,11 @@
     {% if page.paginator.num_pages > 1 %}
       <nav class="pagination pagination-compact" aria-label="顶部分页">
         {% if page.has_previous %}
-          <a href="?page={{ page.previous_page_number }}{% if active_filter != 'all' %}&amp;filter={{ active_filter }}{% endif %}{% if active_sort != 'active' %}&amp;sort={{ active_sort }}{% endif %}{% if hide_done %}&amp;hide_done=1{% endif %}">‹</a>
+          <a href="?page={{ page.previous_page_number }}{% if active_filter != 'all' %}&amp;filter={{ active_filter }}{% endif %}{% if active_sort != 'active' %}&amp;sort={{ active_sort }}{% endif %}{% if hide_done %}&amp;hide_done=1{% endif %}" aria-label="上一页">{% icon "chevron-left" 14 %}</a>
         {% endif %}
         <span class="mono-meta">{{ page.number }} / {{ page.paginator.num_pages }}</span>
         {% if page.has_next %}
-          <a href="?page={{ page.next_page_number }}{% if active_filter != 'all' %}&amp;filter={{ active_filter }}{% endif %}{% if active_sort != 'active' %}&amp;sort={{ active_sort }}{% endif %}{% if hide_done %}&amp;hide_done=1{% endif %}">›</a>
+          <a href="?page={{ page.next_page_number }}{% if active_filter != 'all' %}&amp;filter={{ active_filter }}{% endif %}{% if active_sort != 'active' %}&amp;sort={{ active_sort }}{% endif %}{% if hide_done %}&amp;hide_done=1{% endif %}" aria-label="下一页">{% icon "chevron-right" 14 %}</a>
         {% endif %}
       </nav>
     {% endif %}
@@ -177,6 +178,7 @@
     <section class="sidebar-panel quick-hub-panel" aria-label="快捷功能区">
       <h2 class="sidebar-subhead">快捷功能区</h2>
       <ul class="quick-hub-list">
+        <li><a href="{% url 'escrow-hub' %}"><span class="hub-link-label">{% icon "scale" 14 %}<span>担保交易</span></span><span class="mono-meta">保障</span></a></li>
         <li><a href="{% url 'featured-topics' %}"><span class="hub-link-label">{% icon "sparkles" 14 %}<span>推荐阅读</span></span><span class="mono-meta">精选</span></a></li>
         <li><a href="{% url 'moderation-log' %}"><span class="hub-link-label">{% icon "shield-check" 14 %}<span>管理记录</span></span><span class="mono-meta">公示</span></a></li>
         <li><a href="{% url 'lottery-hub' %}"><span class="hub-link-label">{% icon "gift" 14 %}<span>幸运抽奖</span></span><span class="mono-meta">活动</span></a></li>

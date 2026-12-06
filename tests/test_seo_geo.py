@@ -103,6 +103,9 @@ def test_llms_geo_endpoints_and_sitemap_respect_indexing_and_privacy(settings):
     assert llms_resp.status_code == 200
     assert llms_resp["Content-Type"].startswith("text/markdown")
     assert "X-Robots-Tag" not in llms_resp
+    assert 'rel="alternate" type="text/plain" title="LLMs Context"' in anon.get(
+        reverse("home")
+    ).content.decode("utf-8")
     llms_body = llms_resp.content.decode("utf-8")
     assert pub_topic.title in llms_body
     assert f"/t/{pub_topic.pk}" in llms_body
@@ -174,7 +177,6 @@ def test_jsonld_og_meta_crawl_budget_and_kind_resolution_filtering(settings):
     assert "X-Robots-Tag" not in home_resp
     home_html = home_resp.content.decode("utf-8")
     assert 'property="og:type" content="website"' in home_html
-    assert 'rel="alternate" type="text/plain" title="LLMs Context"' in home_html
     home_ld = _extract_json_ld(home_html)
     assert any(
         any(item.get("@type") == "WebSite" for item in block.get("@graph", []))

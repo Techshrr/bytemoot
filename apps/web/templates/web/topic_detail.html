@@ -12,8 +12,8 @@
   <meta property="article:section" content="{{ topic.node.name }}">
   <meta name="twitter:title" content="{{ topic.title }}">
   <meta name="twitter:description" content="{% if topic.read_permission == 'PUBLIC' %}{{ topic.body_md|plain_excerpt:160 }}{% else %}{{ topic.title }}{% endif %}">
-  {% if page.has_previous %}<link rel="prev" href="?page={{ page.previous_page_number }}">{% endif %}
-  {% if page.has_next %}<link rel="next" href="?page={{ page.next_page_number }}">{% endif %}
+    {% if page.has_previous %}<link rel="prev" href="?{% if author_only %}author_only=1&{% endif %}page={{ page.previous_page_number }}">{% endif %}
+    {% if page.has_next %}<link rel="next" href="?{% if author_only %}author_only=1&{% endif %}page={{ page.next_page_number }}">{% endif %}
   {% json_ld json_ld_data %}
 {% endblock %}
 {% block title %}{{ topic.title }} · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
@@ -80,7 +80,7 @@
                 {% endif %}
               {% endif %}
             {% else %}
-              <a class="btn-link btn-sm" href="{% url 'login' %}">登录后评论参与抽奖</a>
+              <a class="btn-link btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">登录后评论参与抽奖</a>
             {% endif %}
           </div>
         {% elif lottery.status == "DRAWN" %}
@@ -109,6 +109,74 @@
         {% endif %}
       </section>
     {% endif %}
+    {% if is_trade %}
+      <section class="trade-spec-card" aria-label="交易要素与担保入口">
+        <div class="trade-spec-head">
+          <div class="trade-spec-badges">
+            {% if trade_listing %}
+              <span class="badge {% if trade_listing.trade_mode == 'MANDATORY_ESCROW' %}badge-warn{% elif trade_listing.trade_mode == 'OPTIONAL_ESCROW' %}badge-open{% else %}badge-tech{% endif %} icon-inline-badge">
+                {% icon "shield-check" 12 %}<span>{{ trade_listing.get_trade_mode_display }}</span>
+              </span>
+              <span class="badge badge-tech">{{ trade_listing.get_delivery_type_display }}</span>
+            {% else %}
+              <span class="badge badge-open icon-inline-badge">{% icon "shield-check" 12 %}<span>支持站内担保</span></span>
+            {% endif %}
+          </div>
+          {% if trade_listing %}
+            <strong class="trade-spec-price mono-meta">{{ trade_listing.price_display }}</strong>
+          {% endif %}
+        </div>
+        {% if trade_listing and trade_listing.escrow_required_reason %}
+          <p class="meta-text">{{ trade_listing.escrow_required_reason }}</p>
+        {% endif %}
+        {% if escrow_feedback %}
+          <p class="status-banner {% if escrow_feedback.ok %}is-success{% else %}is-error{% endif %}" role="status">{{ escrow_feedback.message }}</p>
+        {% endif %}
+        <div class="trade-spec-actions">
+          {% if active_escrow %}
+            <a class="btn-link btn-sm icon-inline-btn" href="{% url 'escrow-detail' active_escrow.pk %}">{% icon "shield-check" 13 %}<span>查看担保订单（{{ active_escrow.get_status_display }}）</span></a>
+          {% elif has_active_escrow %}
+            <span class="meta-text">该主题当前已有正在进行中的担保订单。</span>
+          {% elif can_create_escrow %}
+            <details class="escrow-create-details">
+              <summary class="btn-secondary btn-sm icon-inline-btn">{% icon "shield-check" 13 %}<span>发起站内担保交易</span></summary>
+              <form method="post" action="{% url 'escrow-create' topic.pk %}" class="escrow-create-form">
+                {% csrf_token %}
+                <div class="compose-grid-3">
+                  <p>
+                    <label for="id_escrow_amount">交易金额 (¥)</label>
+                    <input id="id_escrow_amount" type="number" name="amount_yuan" min="1" max="1000000" step="0.01" required placeholder="输入协商成交金额">
+                  </p>
+                  <p>
+                    <label for="id_escrow_payer">手续费承担方</label>
+                    <select id="id_escrow_payer" name="fee_payer">
+                      <option value="BUYER">买家承担</option>
+                      <option value="SELLER">卖家承担</option>
+                      <option value="SPLIT">双方各担 50%</option>
+                    </select>
+                  </p>
+                  <p>
+                    <label for="id_escrow_hours">验机周期（小时）</label>
+                    <input id="id_escrow_hours" type="number" name="inspection_hours" min="1" max="168" value="24" required>
+                  </p>
+                </div>
+                {% if viewer_drumsticks >= 50 %}
+                  <p class="checkbox-inline">
+                    <label><input type="checkbox" name="use_drumsticks" value="1"> 消耗 50 鸡腿抵扣 ¥5 担保手续费（当前余额 {{ viewer_drumsticks }}）</label>
+                  </p>
+                {% endif %}
+                <div class="form-actions">
+                  <button type="submit" class="btn-sm">确认提交担保订单</button>
+                  <a class="meta-text" href="{% url 'escrow-hub' %}" target="_blank" rel="noopener">查看阶梯费率说明</a>
+                </div>
+              </form>
+            </details>
+          {% elif not request.user.is_authenticated %}
+            <a class="btn-link btn-secondary btn-sm icon-inline-btn" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">{% icon "shield-check" 13 %}<span>登录后发起站内担保</span></a>
+          {% endif %}
+        </div>
+      </section>
+    {% endif %}
     {% if can_view_content %}
       <div class="topic-body">
         {{ topic.body_md|discussion_markdown }}
@@ -120,10 +188,9 @@
       <section class="permission-gate-box" role="status" aria-label="查看权限限制">
         {% if topic.read_permission == "LOGIN" %}
           <p class="permission-gate-title">{% icon "lock" 15 %}<span>此主题仅限已登录社区成员查看正文</span></p>
-          <p class="meta-text">登录后即可阅读完整讨论与附件。</p>
+          <p class="meta-text">登录后即可阅读完整讨论与附件（支持密码或邮箱动态验证码）。</p>
           <div class="form-actions">
-            <a class="btn-link btn-sm" href="{% url 'login' %}">密码登录</a>
-            <a class="btn-link btn-secondary btn-sm" href="{% url 'login-code' %}">邮箱验证码登录</a>
+            <a class="btn-link btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">登录查看内容</a>
           </div>
         {% elif topic.read_permission == "REPLY" %}
           <p class="permission-gate-title">{% icon "message-square" 15 %}<span>此主题已开启「回复后可见」</span></p>
@@ -132,7 +199,7 @@
             {% if request.user.is_authenticated %}
               <a class="btn-link btn-sm" href="#reply-form-heading">前往发表回复</a>
             {% else %}
-              <a class="btn-link btn-sm" href="{% url 'login' %}">登录后回复解锁</a>
+              <a class="btn-link btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">登录后回复解锁</a>
             {% endif %}
           </div>
         {% elif topic.read_permission == "LEVEL" %}
@@ -142,7 +209,7 @@
             {% if request.user.is_authenticated %}
               <a class="btn-link btn-sm" href="{% url 'checkin-hub' %}">前往签到中心提升等级</a>
             {% else %}
-              <a class="btn-link btn-sm" href="{% url 'login' %}">登录后查看等级</a>
+              <a class="btn-link btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">登录后查看等级</a>
             {% endif %}
           </div>
         {% endif %}
@@ -312,9 +379,9 @@
     {% endfor %}
     {% if page.has_previous or page.has_next %}
       <nav class="pagination" aria-label="分页">
-        {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">上一页</a>{% endif %}
+        {% if page.has_previous %}<a href="?{% if author_only %}author_only=1&{% endif %}page={{ page.previous_page_number }}#replies-heading">上一页</a>{% endif %}
         <span class="meta-text mono-meta">第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
-        {% if page.has_next %}<a href="?page={{ page.next_page_number }}">下一页</a>{% endif %}
+        {% if page.has_next %}<a href="?{% if author_only %}author_only=1&{% endif %}page={{ page.next_page_number }}#replies-heading">下一页</a>{% endif %}
       </nav>
     {% endif %}
     {% if can_reply %}
@@ -349,13 +416,12 @@
       </section>
     {% elif not request.user.is_authenticated and not topic.is_locked %}
       <section class="reply-guest-cta" aria-label="登录参与讨论">
-        <div>
+        <div class="reply-guest-copy">
           <strong>登录后即可参与讨论或解锁回复可见内容</strong>
-          <p class="meta-text">支持账号密码或 6 位邮箱动态验证码登录。</p>
+          <p class="meta-text">支持账号密码或 6 位邮箱动态验证码登录，登录后自动返回本帖。</p>
         </div>
-        <div class="form-actions">
-          <a class="btn-link btn-sm" href="{% url 'login' %}">密码登录</a>
-          <a class="btn-link btn-secondary btn-sm" href="{% url 'login-code' %}">验证码登录</a>
+        <div class="reply-guest-actions">
+          <a class="btn-link btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">登录参与讨论</a>
         </div>
       </section>
     {% endif %}
@@ -383,13 +449,21 @@
       {% endif %}
     </section>
 
-    {% if topic.kind == "TRADE_SELL" or topic.kind == "TRADE_BUY" or topic.kind == "TRADE_GROUP" %}
-      <section class="sidebar-panel trade-safety-card" aria-label="交易安全提示">
-        <h2 class="sidebar-subhead">{% icon "shield-alert" 14 %}<span>二手交易安全提示</span></h2>
+    {% if is_trade %}
+      <section class="sidebar-panel trade-safety-card" aria-label="交易安全提示与卖家信用">
+        <h2 class="sidebar-subhead">{% icon "shield-alert" 14 %}<span>卖家交易信用快照</span></h2>
+        {% if seller_credit %}
+          <dl class="seller-credit-grid mono-meta">
+            <div><dt>注册时长</dt><dd>{{ seller_credit.joined_days }} 天</dd></div>
+            <div><dt>当前等级</dt><dd>Lv.{{ seller_credit.level }}</dd></div>
+            <div><dt>完成担保</dt><dd>{{ seller_credit.completed_escrows }} 笔</dd></div>
+            <div><dt>近90天违约</dt><dd>{{ seller_credit.recent_violations }} 次</dd></div>
+          </dl>
+        {% endif %}
         <ul>
-          <li>请优先核实对方注册时长、历史发帖与节点信用，勿盲信低价诱导。</li>
-          <li>涉及原邮/Push/改密交易，务必全程留存站内凭证并使用可信担保渠道。</li>
-          <li>交易完成后请及时由发帖人或版主将状态标记为「已成交」。</li>
+          <li>请优先核实对方注册时长、历史成交与节点信用，勿盲信低价诱导。</li>
+          <li>涉及原邮/Push/改密交易，务必通过站内担保托管留存全程状态凭据。</li>
+          <li>担保费率与等级权限规则详见 <a href="{% url 'escrow-hub' %}">站内担保交易中心</a>。</li>
         </ul>
       </section>
     {% endif %}

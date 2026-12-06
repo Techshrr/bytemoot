@@ -11,7 +11,7 @@
   </nav>
   <div class="panel-header">
     <div>
-      <h1>🎁 {{ lottery.prize_title }}</h1>
+      <h1 class="icon-inline-badge">{% icon "gift" 18 %}<span>{{ lottery.prize_title }}</span></h1>
       <p class="meta-text mono-meta">状态：{{ lottery.get_status_display }} · 名额 {{ lottery.winner_count }} 份 · 有效参与 {{ entries|length }} 人 · 预计开奖 {{ lottery.draw_at|date:"Y-m-d H:i" }}</p>
     </div>
     <a class="btn-link btn-secondary btn-sm" href="{% url 'topic-detail' lottery.topic_id %}">查看原主题</a>
@@ -26,7 +26,7 @@
       <div class="form-actions">
         <form method="post" action="{% url 'lottery-draw' lottery.pk %}" class="inline-action">
           {% csrf_token %}
-          <button type="submit">🎲 立即公平开奖</button>
+          <button type="submit" class="icon-inline-btn" data-confirm-dialog="确认立即开奖并锁定中奖结果？开奖后不可撤销。">{% icon "sparkles" 14 %}<span>立即公平开奖</span></button>
         </form>
         <form method="post" action="{% url 'lottery-cancel' lottery.pk %}" class="inline-action">
           {% csrf_token %}
@@ -37,7 +37,7 @@
     </section>
   {% elif lottery.status == "DRAWN" %}
     <section class="lottery-card is-drawn" aria-label="中奖者发奖管理">
-      <h2>🏆 中奖名单与发奖管理</h2>
+      <h2 class="icon-inline-badge">{% icon "trophy" 16 %}<span>中奖名单与发奖管理</span></h2>
       {% if lottery.draw_seed %}
         <p class="meta-text mono-meta">公开随机种子：<code>{{ lottery.draw_seed }}</code></p>
       {% endif %}

@@ -1,0 +1,6 @@
+{% extends "emails/base.html" %}
+{% block email_body %}
+  <p style="margin:0 0 12px 0;">你在 {{ site_name }} 发布的某条<strong>{{ kind_label }}</strong>经社区管理团队审核处理后，已设为非公开隐藏状态。</p>
+  <p style="margin:0;font-size:13px;color:#475569;">如有异议或需补充说明，请查看社区公开管理记录或通过合规举报反馈渠道联系管理员。</p>
+{% endblock %}
+{% block security_text %}请共同遵守《{{ site_name }} 服务条款》与社区内容发布规范，维护真实有序的极客交流环境。{% endblock %}

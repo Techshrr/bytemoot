@@ -35,3 +35,10 @@ erDiagram
   accounts_user ||--o{ lotteries_winner : wins
   discussions_reply ||--o{ lotteries_winner : qualifies
   accounts_user ||--o{ siteconfig_announcement : publishes
+  discussions_topic ||--o| escrow_trade_listing : specifies
+  discussions_topic ||--o{ escrow_order : escrows
+  accounts_user ||--o{ escrow_order : sells
+  accounts_user ||--o{ escrow_order : buys
+  accounts_user ||--o{ escrow_order : arbitrates
+  escrow_order ||--o{ escrow_event : audits
+  accounts_user ||--o{ escrow_event : acts

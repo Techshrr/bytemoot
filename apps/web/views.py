@@ -21,6 +21,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.cache import patch_vary_headers
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
@@ -37,6 +38,7 @@ from apps.accounts.recovery import queue_password_reset, reset_password
 from apps.accounts.security_events import record_security_event
 from apps.accounts.services import RegistrationError, RegistrationService
 from apps.accounts.social_links import revoke_other_sessions
+from apps.accounts.turnstile import needs_trade_turnstile, verify_turnstile_token
 from apps.accounts.verification import (
     EmailVerificationError,
     confirm_email_verification,
@@ -67,6 +69,12 @@ from apps.economy.services import (
     level_progress,
     perform_daily_checkin,
     redeem_invitation_with_drumsticks,
+)
+from apps.escrow.models import EscrowOrder, TradeListing
+from apps.escrow.services import (
+    is_trade_kind,
+    seller_credit_summary,
+    user_trade_privilege_info,
 )
 from apps.interactions.models import Bookmark, TopicFollow
 from apps.interactions.services import (
@@ -1028,7 +1036,7 @@ def topic_detail(request, topic_id):
     topic = get_object_or_404(
         public_topics()
         .select_related(
-            "node__group", "author__profile", "author__economy_wallet", "lottery"
+            "node__group", "author__profile", "author__economy_wallet", "lottery", "trade_listing"
         )
         .annotate(
             author_is_admin=Exists(
@@ -1163,6 +1171,45 @@ def topic_detail(request, topic_id):
         if best_reply is not None and best_count >= 1:
             hot_reply = best_reply
             hot_reply_feed_count = best_count
+    is_trade = is_trade_kind(topic.kind)
+    trade_listing = topic._state.fields_cache.get("trade_listing") if is_trade else None
+    seller_credit = seller_credit_summary(topic.author_id) if is_trade else None
+    active_escrow = None
+    can_create_escrow = False
+    viewer_drumsticks = 0
+    if is_trade:
+        active_escrow = (
+            EscrowOrder.objects.filter(
+                topic_id=topic.pk,
+                status__in=EscrowOrder.ACTIVE_STATUSES,
+            )
+            .only("id", "order_no", "status", "buyer_id", "seller_id")
+            .order_by("-created_at")
+            .first()
+        )
+        can_view_active_escrow = bool(
+            active_escrow is not None
+            and request.user.is_authenticated
+            and (
+                request.user.pk in (active_escrow.buyer_id, active_escrow.seller_id)
+                or can_moderate
+            )
+        )
+        can_create_escrow = bool(
+            request.user.is_authenticated
+            and not topic.is_locked
+            and topic.author_id != request.user.pk
+            and topic.resolution_status not in (
+                Topic.ResolutionStatus.COMPLETED, Topic.ResolutionStatus.SOLVED
+            )
+            and active_escrow is None
+        )
+        if can_create_escrow:
+            viewer_wallet = getattr(request.user, "economy_wallet", None)
+            viewer_drumsticks = int(viewer_wallet.drumsticks) if viewer_wallet else 0
+    else:
+        can_view_active_escrow = False
+    escrow_feedback = request.session.pop("escrow_feedback", None) if is_trade else None
     response = render(
         request, "web/topic_detail.html",
         {"topic": topic, "page": page, "can_reply": can_reply, "form": form,
@@ -1178,6 +1225,14 @@ def topic_detail(request, topic_id):
          "winner_reply_ids": winner_reply_ids,
          "user_lottery_entry": user_lottery_entry,
          "can_manage_lottery": can_manage_lottery_flag,
+         "is_trade": is_trade,
+         "trade_listing": trade_listing,
+         "seller_credit": seller_credit,
+         "active_escrow": active_escrow if can_view_active_escrow else None,
+         "has_active_escrow": active_escrow is not None,
+         "can_create_escrow": can_create_escrow,
+         "viewer_drumsticks": viewer_drumsticks,
+         "escrow_feedback": escrow_feedback,
          "canonical_url": request.build_absolute_uri(reverse("topic-detail", args=[topic.pk])),
          "can_edit_topic": can_edit(topic, topic, request.user.pk),
          "can_update_resolution": can_update_resolution,
@@ -1521,6 +1576,34 @@ class TopicLotteryForm(forms.Form):
     )
 
 
+class TopicTradeForm(forms.Form):
+    trade_mode = forms.ChoiceField(
+        label="担保方式",
+        choices=TradeListing.TradeMode.choices,
+        initial=TradeListing.TradeMode.OPTIONAL_ESCROW,
+        required=False,
+    )
+    price_yuan = forms.DecimalField(
+        label="标价金额（选填，留空或 0 表示面议）",
+        min_value=0,
+        max_value=1000000,
+        decimal_places=2,
+        required=False,
+    )
+    currency = forms.ChoiceField(
+        label="币种",
+        choices=TradeListing.Currency.choices,
+        initial=TradeListing.Currency.CNY,
+        required=False,
+    )
+    delivery_type = forms.ChoiceField(
+        label="交付方式",
+        choices=TradeListing.DeliveryType.choices,
+        initial=TradeListing.DeliveryType.OTHER,
+        required=False,
+    )
+
+
 @require_http_methods(["GET", "HEAD", "POST"])
 @never_cache
 @csrf_protect
@@ -1532,21 +1615,44 @@ def new_topic(request, slug):
         raise PermissionDenied()
     form = TopicForm(request.POST if request.method == "POST" else None)
     lottery_form = TopicLotteryForm(request.POST if request.method == "POST" else None)
+    trade_form = TopicTradeForm(request.POST if request.method == "POST" else None)
+    trade_privilege = user_trade_privilege_info(request.user)
+    show_trade_turnstile = needs_trade_turnstile(request.user)
     status = 200
     if request.method == "POST":
         status = 400
-        wants_lottery = (
-            request.POST.get("kind") == Topic.Kind.LOTTERY
-            or bool(request.POST.get("enable_lottery"))
-        )
-        if form.is_valid() and (not wants_lottery or lottery_form.is_valid()):
+        posted_kind = request.POST.get("kind") or Topic.Kind.DISCUSSION
+        wants_lottery = posted_kind == Topic.Kind.LOTTERY or bool(request.POST.get("enable_lottery"))
+        wants_trade = is_trade_kind(posted_kind)
+        turnstile_ok = True
+        if wants_trade and show_trade_turnstile:
+            turnstile_ok, turnstile_err = verify_turnstile_token(
+                request, expected_action="topic_trade"
+            )
+            if not turnstile_ok:
+                form.add_error(None, turnstile_err)
+        if (
+            turnstile_ok
+            and form.is_valid()
+            and (not wants_lottery or lottery_form.is_valid())
+            and (not wants_trade or trade_form.is_valid())
+        ):
             try:
                 if not _auth_budget(request, "publish-topic"):
                     status = 429
                 else:
+                    tdata = trade_form.cleaned_data if wants_trade else {}
+                    raw_price = tdata.get("price_yuan")
+                    price_cents = int((raw_price or 0) * 100) if raw_price else 0
                     with transaction.atomic():
                         topic = publish_topic(
-                            node_id=node.pk, author_id=request.user.pk, **form.cleaned_data,
+                            node_id=node.pk,
+                            author_id=request.user.pk,
+                            **form.cleaned_data,
+                            trade_mode=tdata.get("trade_mode") or "",
+                            price_cents=price_cents,
+                            currency=tdata.get("currency") or TradeListing.Currency.CNY,
+                            delivery_type=tdata.get("delivery_type") or TradeListing.DeliveryType.OTHER,
                         )
                         if wants_lottery:
                             ldata = lottery_form.cleaned_data
@@ -1573,7 +1679,14 @@ def new_topic(request, slug):
     response = render(
         request,
         "web/topic_new.html",
-        {"node": node, "form": form, "lottery_form": lottery_form},
+        {
+            "node": node,
+            "form": form,
+            "lottery_form": lottery_form,
+            "trade_form": trade_form,
+            "trade_privilege": trade_privilege,
+            "show_trade_turnstile": show_trade_turnstile,
+        },
         status=status,
     )
     if status == 429:
@@ -1590,6 +1703,17 @@ class SignupForm(forms.Form):
     invite_code = forms.CharField(label="邀请码", max_length=49, required=False)
 
 
+def _safe_next_url(request) -> str:
+    candidate = (request.POST.get("next") or request.GET.get("next") or "").strip()
+    if candidate and url_has_allowed_host_and_scheme(
+        candidate,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return candidate
+    return ""
+
+
 @require_http_methods(["GET", "HEAD", "POST"])
 @never_cache
 @csrf_protect
@@ -1598,22 +1722,28 @@ def recover_account(request, resend=False):
     status, message = 200, None
     if request.method == "POST":
         email = request.POST.get("email", "")
-        try:
-            if not _auth_budget(
-                request,
-                "resend-verification" if resend else "recover",
-                email=email,
-            ):
-                status = 429
-        except RedisError:
-            status = 503
-        if status == 200:
-            if 0 < len(email) <= 254 and "\x00" not in email:
-                queue = queue_verification_resend if resend else queue_password_reset
-                queue(email)
-            message = "如账户需要确认，请查收邮件。" if resend else "如账户可恢复，请查收重置邮件。"
+        action_name = "resend_verification" if resend else "recover_password"
+        turnstile_ok, turnstile_err = verify_turnstile_token(request, expected_action=action_name)
+        if not turnstile_ok:
+            status = 400
+            message = turnstile_err
         else:
-            message = "暂时无法提交，请稍后再试。"
+            try:
+                if not _auth_budget(
+                    request,
+                    "resend-verification" if resend else "recover",
+                    email=email,
+                ):
+                    status = 429
+            except RedisError:
+                status = 503
+            if status == 200:
+                if 0 < len(email) <= 254 and "\x00" not in email:
+                    queue = queue_verification_resend if resend else queue_password_reset
+                    queue(email)
+                message = "如账户需要确认，请查收邮件。" if resend else "如账户可恢复，请查收重置邮件。"
+            else:
+                message = "暂时无法提交，请稍后再试。"
     response = render(
         request, "web/recovery.html", {"message": message, "resend": resend}, status=status,
     )
@@ -1684,48 +1814,59 @@ class SignInForm(forms.Form):
 @sensitive_post_parameters("email", "password")
 @csrf_protect
 def sign_in(request):
+    next_url = _safe_next_url(request)
     if request.user.is_authenticated:
-        return redirect("home")
+        return redirect(next_url or "home")
     status = 200
     message = None
     if request.method == "POST":
         raw_email = request.POST.get("email", "")
-        try:
-            allowed = _auth_budget(request, "login", email=raw_email)
-        except RedisError:
-            allowed, status = False, 503
-        if not allowed:
-            status = 429 if status == 200 else status
-            message = "暂时无法登录，请稍后再试。"
-        else:
-            form = SignInForm(request.POST)
-            user = None
-            if form.is_valid():
-                try:
-                    email = User.objects.normalize_email(form.cleaned_data["email"])
-                except ValidationError:
-                    email = ""
-                candidate = User.objects.filter(email=email).only("username", "password").first()
-                if candidate is not None and not candidate.has_usable_password():
-                    # Equalize hash work so OAuth-only accounts cannot be distinguished by timing.
-                    User().set_password(form.cleaned_data["password"])
-                else:
-                    user = authenticate(
-                        request,
-                        username=candidate.username if candidate else "",
-                        password=form.cleaned_data["password"],
-                    )
-            if user is not None:
-                record_security_event(
-                    user.pk, SecurityEvent.Kind.LOGIN_SUCCEEDED, address=client_address(request),
-                )
-                login(request, user)
-                return redirect("home")
+        turnstile_ok, turnstile_err = verify_turnstile_token(request, expected_action="login")
+        if not turnstile_ok:
             status = 400
-            message = "无法登录，请检查邮箱、密码和账户状态。"
+            message = turnstile_err
+        else:
+            try:
+                allowed = _auth_budget(request, "login", email=raw_email)
+            except RedisError:
+                allowed, status = False, 503
+            if not allowed:
+                status = 429 if status == 200 else status
+                message = "暂时无法登录，请稍后再试。"
+            else:
+                form = SignInForm(request.POST)
+                user = None
+                if form.is_valid():
+                    try:
+                        email = User.objects.normalize_email(form.cleaned_data["email"])
+                    except ValidationError:
+                        email = ""
+                    candidate = User.objects.filter(email=email).only("username", "password").first()
+                    if candidate is not None and not candidate.has_usable_password():
+                        # Equalize hash work so OAuth-only accounts cannot be distinguished by timing.
+                        User().set_password(form.cleaned_data["password"])
+                    else:
+                        user = authenticate(
+                            request,
+                            username=candidate.username if candidate else "",
+                            password=form.cleaned_data["password"],
+                        )
+                if user is not None:
+                    record_security_event(
+                        user.pk, SecurityEvent.Kind.LOGIN_SUCCEEDED, address=client_address(request),
+                    )
+                    login(request, user)
+                    return redirect(next_url or "home")
+                status = 400
+                message = "无法登录，请检查邮箱、密码和账户状态。"
     response = render(
         request, "web/login.html",
-        {"form": SignInForm(), "message": message, "providers": settings.SOCIALACCOUNT_PROVIDERS},
+        {
+            "form": SignInForm(),
+            "message": message,
+            "providers": settings.SOCIALACCOUNT_PROVIDERS,
+            "next_url": next_url,
+        },
         status=status,
     )
     if status == 429:
@@ -1753,27 +1894,32 @@ def signup(request):
     message = None
     form = SignupForm()
     if request.method == "POST":
-        try:
-            allowed = _signup_budget(request)
-        except RedisError:
-            allowed, status = False, 503
-        if not allowed:
-            status = status if status == 503 else 429
-            message = "暂时无法提交，请稍后再试。"
+        turnstile_ok, turnstile_err = verify_turnstile_token(request, expected_action="signup")
+        if not turnstile_ok:
+            status = 400
+            message = turnstile_err
         else:
-            submitted = SignupForm(request.POST)
             try:
-                if not submitted.is_valid():
-                    raise RegistrationError("INVALID_INPUT")
-                RegistrationService.register_email(**submitted.cleaned_data)
-            except RegistrationError as exc:
-                if exc.code == "IDENTITY_CONFLICT":
-                    message = "如注册成功，请查收确认邮件。"
-                else:
-                    status = 400
-                    message = "无法完成注册，请检查账户资料、密码和邀请码。"
+                allowed = _signup_budget(request)
+            except RedisError:
+                allowed, status = False, 503
+            if not allowed:
+                status = status if status == 503 else 429
+                message = "暂时无法提交，请稍后再试。"
             else:
-                message = "如注册成功，请查收确认邮件。"
+                submitted = SignupForm(request.POST)
+                try:
+                    if not submitted.is_valid():
+                        raise RegistrationError("INVALID_INPUT")
+                    RegistrationService.register_email(**submitted.cleaned_data)
+                except RegistrationError as exc:
+                    if exc.code == "IDENTITY_CONFLICT":
+                        message = "如注册成功，请查收确认邮件。"
+                    else:
+                        status = 400
+                        message = "无法完成注册，请检查账户资料、密码和邀请码。"
+                else:
+                    message = "如注册成功，请查收确认邮件。"
     response = render(
         request, "web/signup.html", {"form": form, "message": message}, status=status,
     )
@@ -1895,8 +2041,9 @@ class LoginCodeVerifyForm(forms.Form):
 @sensitive_post_parameters("email", "code")
 @csrf_protect
 def sign_in_code(request):
+    next_url = _safe_next_url(request)
     if request.user.is_authenticated:
-        return redirect("home")
+        return redirect(next_url or "home")
     status = 200
     message = None
     is_success = False
@@ -1905,25 +2052,32 @@ def sign_in_code(request):
         action = request.POST.get("action", "verify")
         submitted_email = request.POST.get("email", "").strip()
         if action == "send":
-            form = LoginCodeSendForm(request.POST)
-            if form.is_valid():
-                try:
-                    allowed = _auth_budget(request, "login-code-send", email=submitted_email)
-                except RedisError:
-                    allowed, status = False, 503
-                if not allowed:
-                    status = 429 if status == 200 else status
-                    message = "请求过于频繁，请稍后再试。"
-                else:
-                    request_login_code(form.cleaned_data["email"])
-                    is_success = True
-                    message = (
-                        "如果该邮箱对应账户已激活，6 位一次性登录验证码已加入发送队列，"
-                        "请在 10 分钟内查收。"
-                    )
-            else:
+            turnstile_ok, turnstile_err = verify_turnstile_token(
+                request, expected_action="login_code_send"
+            )
+            if not turnstile_ok:
                 status = 400
-                message = "请输入有效的邮箱地址。"
+                message = turnstile_err
+            else:
+                form = LoginCodeSendForm(request.POST)
+                if form.is_valid():
+                    try:
+                        allowed = _auth_budget(request, "login-code-send", email=submitted_email)
+                    except RedisError:
+                        allowed, status = False, 503
+                    if not allowed:
+                        status = 429 if status == 200 else status
+                        message = "请求过于频繁，请稍后再试。"
+                    else:
+                        request_login_code(form.cleaned_data["email"])
+                        is_success = True
+                        message = (
+                            "如果该邮箱对应账户已激活，6 位一次性登录验证码已加入发送队列，"
+                            "请在 10 分钟内查收。"
+                        )
+                else:
+                    status = 400
+                    message = "请输入有效的邮箱地址。"
         else:
             form = LoginCodeVerifyForm(request.POST)
             if form.is_valid():
@@ -1950,7 +2104,7 @@ def sign_in_code(request):
                             user,
                             backend="django.contrib.auth.backends.ModelBackend",
                         )
-                        return redirect("home")
+                        return redirect(next_url or "home")
             else:
                 status = 400
                 message = "请完整填写邮箱与 6 位数字验证码。"
@@ -1962,6 +2116,7 @@ def sign_in_code(request):
             "is_success": is_success,
             "submitted_email": submitted_email,
             "providers": settings.SOCIALACCOUNT_PROVIDERS,
+            "next_url": next_url,
         },
         status=status,
     )

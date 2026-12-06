@@ -95,7 +95,17 @@ def publish_topic(
     resolution_status=Topic.ResolutionStatus.OPEN,
     read_permission=Topic.ReadPermission.PUBLIC,
     min_read_level=0,
+    trade_mode="",
+    price_cents=0,
+    currency="CNY",
+    delivery_type="OTHER",
 ):
+    from apps.escrow.services import (
+        evaluate_trade_posting_policy,
+        is_trade_kind,
+        sync_trade_listing_for_topic,
+    )
+
     title, body_md = title.strip(), body_md.strip()
     if not title or len(title) > 180 or not body_md or len(body_md) > 30000:
         raise ValidationError("Invalid topic content.")
@@ -125,6 +135,13 @@ def publish_topic(
     resolved_perm, resolved_min_lvl = _normalize_read_permission(
         read_permission, min_read_level, actor_user=author, node_id=node.pk
     )
+    resolved_trade = None
+    if is_trade_kind(resolved_kind):
+        resolved_trade = evaluate_trade_posting_policy(
+            user=author,
+            kind=resolved_kind,
+            requested_mode=trade_mode,
+        )
     topic = Topic.objects.create(
         node=node,
         author=author,
@@ -135,6 +152,16 @@ def publish_topic(
         read_permission=resolved_perm,
         min_read_level=resolved_min_lvl,
     )
+    if resolved_trade is not None:
+        final_mode, reason = resolved_trade
+        sync_trade_listing_for_topic(
+            topic=topic,
+            trade_mode=final_mode,
+            price_cents=price_cents,
+            currency=currency,
+            delivery_type=delivery_type,
+            reason=reason,
+        )
     TopicRevision.objects.create(
         topic=topic,
         editor=author,
@@ -293,7 +320,17 @@ def edit_post(
     resolution_status=None,
     read_permission=None,
     min_read_level=None,
+    trade_mode="",
+    price_cents=None,
+    currency=None,
+    delivery_type=None,
 ):
+    from apps.escrow.services import (
+        evaluate_trade_posting_policy,
+        is_trade_kind,
+        sync_trade_listing_for_topic,
+    )
+
     body_md, reason = body_md.strip(), reason.strip()
     if not body_md or len(body_md) > 30000 or len(reason) > 300:
         raise ValidationError("Invalid edit content.")
@@ -308,6 +345,7 @@ def edit_post(
             if kind not in Topic.Kind.values:
                 raise ValidationError("Invalid topic kind.")
             changes["kind"] = kind
+        effective_kind = changes.get("kind", topic.kind)
         if resolution_status is not None and resolution_status != "":
             if resolution_status not in Topic.ResolutionStatus.values:
                 raise ValidationError("Invalid topic resolution status.")
@@ -328,9 +366,20 @@ def edit_post(
                 topic.read_permission, min_read_level, actor_user=actor, node_id=node_id
             )
             changes["min_read_level"] = min_lvl
+        resolved_trade = None
+        if is_trade_kind(effective_kind):
+            editor_user = User.objects.filter(pk=author_id).first()
+            if editor_user is not None:
+                resolved_trade = evaluate_trade_posting_policy(
+                    user=editor_user,
+                    kind=effective_kind,
+                    requested_mode=trade_mode,
+                    exclude_topic_id=topic.pk,
+                )
     else:
         revisions, target = ReplyRevision, {"reply": post}
         previous, changes = {}, {"edited_at": timezone.now()}
+        resolved_trade = None
     if post.version != version:
         raise EditConflict()
     revisions.objects.get_or_create(
@@ -342,6 +391,23 @@ def edit_post(
     for field, value in changes.items():
         setattr(post, field, value)
     post.save(update_fields=[*changes, *(["updated_at"] if reply_id is None else [])])
+    if reply_id is None and resolved_trade is not None:
+        existing_listing = getattr(topic, "trade_listing", None)
+        final_mode, mode_reason = resolved_trade
+        sync_trade_listing_for_topic(
+            topic=topic,
+            trade_mode=final_mode,
+            price_cents=(
+                price_cents
+                if price_cents is not None
+                else (existing_listing.price_cents if existing_listing else 0)
+            ),
+            currency=currency or (existing_listing.currency if existing_listing else "CNY"),
+            delivery_type=(
+                delivery_type or (existing_listing.delivery_type if existing_listing else "OTHER")
+            ),
+            reason=mode_reason,
+        )
     snapshot = {"title": title} if reply_id is None else {}
     revisions.objects.create(
         **target,

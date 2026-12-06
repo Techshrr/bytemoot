@@ -1,0 +1,162 @@
+{% extends "web/base.html" %}
+{% load discussion_text %}
+{% block title %}担保订单 {{ order.order_no }} · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <div>
+      <h1>担保订单 <span class="mono-meta">{{ order.order_no }}</span></h1>
+      <p class="meta-text">关联主题：<a href="{% url 'topic-detail' order.topic_id %}">{{ order.topic.title }}</a></p>
+    </div>
+    <a class="btn-link btn-secondary btn-sm" href="{% url 'escrow-hub' %}">返回担保中心</a>
+  </div>
+
+  {% if feedback %}
+    <p class="status-banner {% if feedback.ok %}is-success{% else %}is-error{% endif %}" role="status">{{ feedback.message }}</p>
+  {% endif %}
+
+  <section class="hub-card" aria-label="担保进度流程">
+    <div class="escrow-stepper">
+      {% for step_code, step_label in steps %}
+        <div class="escrow-step {% if current_step == forloop.counter0 %}is-current{% elif current_step > forloop.counter0 %}is-done{% endif %}">
+          <span class="escrow-step-index mono-meta">{{ forloop.counter }}</span>
+          <span class="escrow-step-label">{{ step_label }}</span>
+        </div>
+      {% endfor %}
+    </div>
+    <p class="meta-text escrow-current-status">
+      当前状态：<span class="badge {% if order.status == 'DISPUTED' %}badge-danger{% elif order.status == 'COMPLETED' %}badge-solved{% else %}badge-trade{% endif %}">{{ order.get_status_display }}</span>
+      {% if order.expires_at %} · 阶段参考时限：<time class="mono-meta">{{ order.expires_at|date:"Y-m-d H:i" }} UTC</time>{% endif %}
+    </p>
+  </section>
+
+  <section class="hub-card" aria-label="订单详情与费率明细">
+    <h2>订单与服务费明细</h2>
+    <dl class="escrow-kv-grid">
+      <div><dt>卖方</dt><dd><a href="{% url 'member-profile' order.seller_id %}">{{ order.seller.username }}</a></dd></div>
+      <div><dt>买方</dt><dd><a href="{% url 'member-profile' order.buyer_id %}">{{ order.buyer.username }}</a></dd></div>
+      <div><dt>交易金额</dt><dd class="mono-meta"><strong>{{ order.amount_display }}</strong></dd></div>
+      <div><dt>最终手续费</dt><dd class="mono-meta"><strong>{{ order.fee_display }}</strong>（{{ order.get_fee_payer_display }}）</dd></div>
+      <div><dt>验机周期</dt><dd class="mono-meta">{{ order.inspection_hours }} 小时</dd></div>
+      <div><dt>优惠抵扣</dt><dd class="meta-text">等级减免 {{ order.discount_display }} · 鸡腿抵扣 {{ order.drumstick_discount_display }}（{{ order.drumsticks_spent }} 枚）</dd></div>
+    </dl>
+    {% if order.delivery_summary %}
+      <div class="escrow-note-box">
+        <strong>卖家交付说明：</strong>
+        <p>{{ order.delivery_summary }}</p>
+      </div>
+    {% endif %}
+    {% if order.dispute_reason %}
+      <div class="escrow-note-box is-warn">
+        <strong>争议原因说明：</strong>
+        <p>{{ order.dispute_reason }}</p>
+      </div>
+    {% endif %}
+    {% if order.resolution_note %}
+      <div class="escrow-note-box">
+        <strong>结案 / 仲裁备注：</strong>
+        <p>{{ order.resolution_note }}</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="hub-card" aria-label="当前可执行操作">
+    <h2>订单操作台</h2>
+    <div class="escrow-actions-stack">
+      {% if can_accept %}
+        <form method="post" action="{% url 'escrow-action' order.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="accept">
+          <input type="hidden" name="version" value="{{ order.version }}">
+          <button type="submit">确认接单条款，进入待付款托管</button>
+        </form>
+      {% endif %}
+
+      {% if can_confirm_deposit %}
+        <form method="post" action="{% url 'escrow-action' order.pk %}" class="escrow-inline-form">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="confirm_deposit">
+          <input type="hidden" name="version" value="{{ order.version }}">
+          <input type="text" name="note" maxlength="300" placeholder="核验凭证/流水备注（选填）">
+          <button type="submit">担保专员确认付款已到账</button>
+        </form>
+      {% endif %}
+
+      {% if can_deliver %}
+        <form method="post" action="{% url 'escrow-action' order.pk %}" class="escrow-inline-form">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="deliver">
+          <input type="hidden" name="version" value="{{ order.version }}">
+          <input type="text" name="delivery_summary" maxlength="300" required placeholder="填写脱敏交付说明（如已完成 Push，严禁填入明文密码）">
+          <button type="submit">标记已交付并开启验机期</button>
+        </form>
+      {% endif %}
+
+      {% if can_complete %}
+        <form method="post" action="{% url 'escrow-action' order.pk %}" class="escrow-inline-form">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="complete">
+          <input type="hidden" name="version" value="{{ order.version }}">
+          <input type="text" name="note" maxlength="300" placeholder="确认验机无误备注（选填）">
+          <button type="submit" data-confirm-dialog="确认已验机无误并通知放款给卖家？该操作不可撤销。">确认验机无误并放款</button>
+        </form>
+      {% endif %}
+
+      {% if can_dispute %}
+        <form method="post" action="{% url 'escrow-action' order.pk %}" class="escrow-inline-form">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="dispute">
+          <input type="hidden" name="version" value="{{ order.version }}">
+          <input type="text" name="reason" maxlength="500" required placeholder="请详细说明争议原因，担保专员将介入冻结放款">
+          <button type="submit" class="btn-danger">发起争议仲裁</button>
+        </form>
+      {% endif %}
+
+      {% if can_arbitrate %}
+        <form method="post" action="{% url 'escrow-action' order.pk %}" class="escrow-arbitrate-form">
+          {% csrf_token %}
+          <input type="hidden" name="version" value="{{ order.version }}">
+          <p>
+            <label for="id_arb_note">仲裁裁决依据</label>
+            <input id="id_arb_note" type="text" name="note" maxlength="500" required placeholder="请填写明确裁决理由（将公示核心结果）">
+          </p>
+          <p>
+            <label for="id_violator">违约责任认定（被认定方 90 天内强制担保）</label>
+            <select id="id_violator" name="violator_role">
+              <option value="NONE">无单方违约 / 协商一致</option>
+              <option value="SELLER">卖方违约</option>
+              <option value="BUYER">买方违约</option>
+            </select>
+          </p>
+          <div class="form-actions">
+            <button type="submit" name="action" value="arbitrate_release">裁决放款给卖家</button>
+            <button type="submit" name="action" value="arbitrate_refund" class="btn-danger">裁决退款给买家</button>
+          </div>
+        </form>
+      {% endif %}
+
+      {% if can_cancel %}
+        <form method="post" action="{% url 'escrow-action' order.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="cancel">
+          <input type="hidden" name="version" value="{{ order.version }}">
+          <button type="submit" class="btn-secondary" data-confirm-dialog="确认取消本担保订单？已使用的鸡腿抵扣将原路退还。">取消担保订单</button>
+        </form>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="hub-card" aria-label="订单流转日志">
+    <h2>不可变状态审计时间线</h2>
+    <ul class="escrow-timeline">
+      {% for ev in events %}
+        <li>
+          <div class="escrow-timeline-head">
+            <strong>{{ ev.get_action_display }}</strong>
+            <span class="meta-text">{{ ev.actor.username }} · <time class="mono-meta">{{ ev.created_at|date:"Y-m-d H:i" }}</time></span>
+          </div>
+          {% if ev.note %}<p class="meta-text">{{ ev.note }}</p>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endblock %}

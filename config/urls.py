@@ -1,6 +1,7 @@
 from django.urls import path
 
 from apps.accounts import oauth_views
+from apps.escrow import views as escrow_views
 from apps.web import community_views, seo, views
 
 urlpatterns = [
@@ -104,7 +105,12 @@ urlpatterns = [
         name='manage-announcements',
     ),
     path('about/', community_views.static_about, name='about'),
+    path('terms/', community_views.static_terms, name='terms'),
     path('privacy/', community_views.static_privacy, name='privacy'),
+    path('escrow/', escrow_views.escrow_hub, name='escrow-hub'),
+    path('topics/<int:topic_id>/escrow/create/', escrow_views.escrow_create, name='escrow-create'),
+    path('escrow/orders/<int:order_id>/', escrow_views.escrow_detail, name='escrow-detail'),
+    path('escrow/orders/<int:order_id>/action/', escrow_views.escrow_action, name='escrow-action'),
     path('feed.xml', community_views.rss_feed, name='rss-feed'),
     path('lotteries/', community_views.lottery_hub, name='lottery-hub'),
     path('lotteries/manage/', community_views.lottery_manage_list, name='lottery-manage-list'),

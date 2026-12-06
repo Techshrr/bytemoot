@@ -130,7 +130,9 @@ async function runEngine(engineName) {
         "/partners/",
         "/links/",
         "/about/",
+        "/terms/",
         "/privacy/",
+        "/escrow/",
         "/accounts/login/code/",
         "/search/?q=ByteMoot",
       ]) {
@@ -192,7 +194,7 @@ async function runEngine(engineName) {
         }));
         assert(homeLayout.hasLeftDock, "Missing 3-column .left-dock on home");
         assert(homeLayout.svgAvatars >= 1, "Expected SVG cartoon avatars on home");
-        assert(homeLayout.quickLinks === 6, `Expected 6 quick hub links, got ${homeLayout.quickLinks}`);
+        assert(homeLayout.quickLinks === 7, `Expected 7 quick hub links, got ${homeLayout.quickLinks}`);
         assert(homeLayout.footerCols === 5, `Expected 5 footer columns, got ${homeLayout.footerCols}`);
         assert(homeLayout.footerIpText.startsWith("IP:"), `Missing footer center IP, got "${homeLayout.footerIpText}"`);
         assert(homeLayout.hasPinFlag, "Missing trailing Pin flag on pinned topic");
@@ -201,6 +203,59 @@ async function runEngine(engineName) {
         assert(homeLayout.hasReplyCol, "Missing fixed right-edge reply count badge on topic row");
         assert.equal(homeLayout.duplicateFeedTabs, 0, "Expected redundant .feed-tabs removed on home");
         assert(homeLayout.jsonLdCount >= 1, "Expected JSON-LD structured data on home");
+
+        // Verify 1240px global container alignment & zero double-border on .header-search.
+        const homeGeom = await page.evaluate(() => {
+          const header = document.querySelector(".site-header-inner")?.getBoundingClientRect();
+          const shell = document.querySelector(".page-shell")?.getBoundingClientRect();
+          const footer = document.querySelector(".site-footer-grid")?.getBoundingClientRect();
+          const searchInput = document.querySelector('.header-search input[type="search"]');
+          const searchCs = searchInput ? getComputedStyle(searchInput) : null;
+          return {
+            headerLeft: header ? Math.round(header.left) : -1,
+            headerWidth: header ? Math.round(header.width) : -1,
+            shellLeft: shell ? Math.round(shell.left) : -1,
+            shellWidth: shell ? Math.round(shell.width) : -1,
+            footerLeft: footer ? Math.round(footer.left) : -1,
+            footerWidth: footer ? Math.round(footer.width) : -1,
+            searchBorderTop: searchCs ? searchCs.borderTopWidth : "",
+            searchBg: searchCs ? searchCs.backgroundColor : "",
+          };
+        });
+        assert(
+          Math.abs(homeGeom.headerLeft - homeGeom.shellLeft) <= 1 &&
+            Math.abs(homeGeom.headerWidth - homeGeom.shellWidth) <= 1,
+          `Home container misaligned with header: ${JSON.stringify(homeGeom)}`
+        );
+        assert(
+          Math.abs(homeGeom.headerWidth - homeGeom.footerWidth) <= 1,
+          `Footer misaligned with header: ${JSON.stringify(homeGeom)}`
+        );
+        assert.equal(homeGeom.searchBorderTop, "0px", `Header search input has double border: ${homeGeom.searchBorderTop}`);
+
+        await page.goto(`${BASE_URL}/t/1`, { waitUntil: "networkidle" });
+        const detailGeom = await page.evaluate(() => {
+          const header = document.querySelector(".site-header-inner")?.getBoundingClientRect();
+          const shell = document.querySelector(".page-shell.layout-with-sidebar")?.getBoundingClientRect();
+          const cta = document.querySelector(".reply-guest-cta a.btn-link");
+          return {
+            headerLeft: header ? Math.round(header.left) : -1,
+            headerWidth: header ? Math.round(header.width) : -1,
+            shellLeft: shell ? Math.round(shell.left) : -1,
+            shellWidth: shell ? Math.round(shell.width) : -1,
+            ctaHref: cta ? cta.getAttribute("href") : "",
+          };
+        });
+        assert(
+          Math.abs(detailGeom.headerLeft - detailGeom.shellLeft) <= 1 &&
+            Math.abs(detailGeom.headerWidth - detailGeom.shellWidth) <= 1,
+          `Topic detail 1240px alignment broken: ${JSON.stringify(detailGeom)}`
+        );
+        assert(
+          detailGeom.ctaHref.includes("?next="),
+          `Expected ?next= on guest reply CTA, got ${detailGeom.ctaHref}`
+        );
+        await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
 
         await page.locator(".topic-title-link").first().hover();
         const lightHoverDecoration = await page.evaluate(() => {

@@ -1,0 +1,8 @@
+{% extends "emails/base.html" %}
+{% block email_body %}
+  <p style="margin:0 0 14px 0;">你正在使用邮箱一次性验证码登录 {{ site_name }}，本次 6 位动态登录验证码为：</p>
+  <div style="margin:18px 0;padding:14px 18px;background-color:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:26px;font-weight:700;letter-spacing:0.28em;color:#0f172a;">
+    {{ code }}
+  </div>
+  <p style="margin:0;font-size:13px;color:#475569;">验证码 <strong>10 分钟内</strong>有效，单次使用后即失效，请勿向他人泄露。</p>
+{% endblock %}

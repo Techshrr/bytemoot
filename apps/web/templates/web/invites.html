@@ -1,30 +1,31 @@
 {% extends "web/base.html" %}
+{% load discussion_text %}
 {% block title %}邀请好友 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">
     <div>
       <h1>邀请好友加入社区</h1>
-      <p class="meta-text">当前注册策略：<strong>{{ policy.get_mode_display }}</strong>（由社区策略门禁统一控制）</p>
+      <p class="meta-text">当前注册策略：<strong>{{ policy.get_mode_display }}</strong>（由社区注册策略统一管理）</p>
     </div>
     <a class="btn-link btn-secondary btn-sm" href="{% url 'checkin-hub' %}">前往签到中心</a>
   </div>
   <section class="hub-card" aria-label="鸡腿兑换邀请码规则">
     <h2>使用鸡腿兑换单次邀请码</h2>
-    <p class="meta-text">达到 <strong>Lv.{{ redeem_min_level }}+</strong> 且系统处于「仅邀请注册（INVITE_ONLY）」模式时，可消耗 <strong>{{ redeem_cost }} 🍗</strong> 兑换 1 枚单次邀请码（近 30 天上限 2 枚；消耗鸡腿不影响已有社区等级）。</p>
+    <p class="meta-text">达到 <strong>Lv.{{ redeem_min_level }}+</strong> 且系统处于「仅邀请注册」模式时，可消耗 <strong>{{ redeem_cost }} 枚鸡腿</strong>兑换 1 枚单次邀请码（近 30 天上限 2 枚；消耗鸡腿不影响已有社区等级）。</p>
     {% if request.user.is_authenticated %}
-      <p class="mono-meta">当前状态：Lv.{{ progress.level }} · 🍗 {{ progress.drumsticks }} 鸡腿</p>
+      <p class="mono-meta icon-inline-badge">{% icon "coins" 14 %}<span>当前状态：Lv.{{ progress.level }} · {{ progress.drumsticks }} 鸡腿</span></p>
       {% if progress.level >= redeem_min_level and policy.mode == "INVITE_ONLY" and progress.drumsticks >= redeem_cost %}
         <form method="post" action="{% url 'checkin-redeem-invite' %}">
           {% csrf_token %}
-          <button type="submit">消耗 {{ redeem_cost }} 🍗 兑换 1 枚邀请码</button>
+          <button type="submit">消耗 {{ redeem_cost }} 鸡腿兑换 1 枚邀请码</button>
         </form>
       {% elif policy.mode != "INVITE_ONLY" %}
-        <span class="pill-muted">当前注册模式为 {{ policy.mode }}，暂未开启会员兑换</span>
+        <span class="pill-muted">当前注册模式为「{{ policy.get_mode_display }}」，暂未开启会员兑换</span>
       {% else %}
-        <span class="pill-muted">需 Lv.{{ redeem_min_level }}+ 且余额 ≥ {{ redeem_cost }} 🍗</span>
+        <span class="pill-muted">需 Lv.{{ redeem_min_level }}+ 且余额 ≥ {{ redeem_cost }} 鸡腿</span>
       {% endif %}
     {% else %}
-      <a class="btn-link btn-sm" href="{% url 'login' %}">登录后查看兑换资格</a>
+      <a class="btn-link btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">登录后查看兑换资格</a>
     {% endif %}
   </section>
   {% if request.user.is_authenticated %}

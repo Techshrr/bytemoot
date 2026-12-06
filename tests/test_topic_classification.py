@@ -17,6 +17,7 @@ from apps.accounts.models import User
 from apps.accounts.services import RegistrationService
 from apps.discussions.models import Topic
 from apps.discussions.services import edit_post, publish_topic, update_topic_resolution
+from apps.economy.models import Wallet
 from apps.moderation.services import set_node_moderator
 from apps.nodes.models import Group, Node
 from apps.siteconfig.models import RegistrationPolicy
@@ -25,7 +26,7 @@ pytestmark = pytest.mark.django_db
 PASSWORD = "classification-test-horse-921!"
 
 
-def _create_user(username: str, email: str) -> User:
+def _create_user(username: str, email: str, *, level: int = 1) -> User:
     RegistrationPolicy.objects.update_or_create(
         pk=1, defaults={"mode": "OPEN", "email_signup_enabled": True}
     )
@@ -33,6 +34,7 @@ def _create_user(username: str, email: str) -> User:
         username=username, email=email, password=PASSWORD
     )
     User.objects.filter(pk=user.pk).update(status=User.Status.ACTIVE, is_active=True)
+    Wallet.objects.update_or_create(pk=user.pk, defaults={"level": level, "experience": level * 60})
     user.refresh_from_db()
     return user
 

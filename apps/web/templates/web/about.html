@@ -1,0 +1,54 @@
+{% extends "web/base.html" %}
+{% load discussion_text %}
+{% block title %}关于本站 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <div>
+      <h1>关于 {{ site.site_name|default:"ByteMoot" }}</h1>
+      <p class="meta-text">{{ site.site_description }}</p>
+    </div>
+    <a class="btn-link btn-secondary btn-sm" href="{% url 'home' %}">返回讨论流</a>
+  </div>
+
+  <div class="legal-stack">
+    <section class="hub-card prose">
+      <h2>社区定位与核心理念</h2>
+      <p>{{ site.site_name|default:"ByteMoot" }} 致力于打造专注基础设施技术探讨、网络路线实测、服务器硬件基准评估及安全可控资源流通的中文极客社区。我们推崇实测数据说话、真实经验共享与可追踪的交易信用体系。</p>
+      <div class="legal-stat-grid">
+        <div class="legal-stat-item">
+          <span class="meta-text">公开主题</span>
+          <strong class="mono-meta">{{ topic_count }}</strong>
+        </div>
+        <div class="legal-stat-item">
+          <span class="meta-text">讨论节点</span>
+          <strong class="mono-meta">{{ node_count }}</strong>
+        </div>
+        <div class="legal-stat-item">
+          <span class="meta-text">社区成员</span>
+          <strong class="mono-meta">{{ member_count }}</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="hub-card prose">
+      <h2>内容原则与社区治理</h2>
+      <ul>
+        <li><strong>真实客观</strong>：鼓励贴出完整基准测试脚本输出、网络路由追踪与客观使用评价，禁止恶意刷屏、引战与伪造测评数据。</li>
+        <li><strong>透明公正</strong>：版主及管理团队对内容隐藏、置顶、抽奖补抽与担保争议裁决的处理记录均接受社区公开查阅（详见<a href="{% url 'moderation-log' %}">公开管理记录</a>）。</li>
+        <li><strong>分级信任</strong>：社区通过日常签到、优质分享与历史交易记录沉淀成员等级与信用度，并针对交易内容设立分等级站内担保规则。</li>
+      </ul>
+    </section>
+
+    <section class="hub-card prose">
+      <h2>合规文档与联系渠道</h2>
+      <p>在使用社区服务前，建议查阅以下公开协议与规范文档：</p>
+      <ul>
+        <li><a href="{% url 'terms' %}">服务条款与用户协议</a> — 明确账号使用、内容规范、等级激励定义及交易免责边界。</li>
+        <li><a href="{% url 'privacy' %}">隐私与安全准则</a> — 说明数据最小化收集原则、登录安全机制与个人数据控制权。</li>
+        <li><a href="{% url 'partners-directory' %}#apply">合作商家与信息披露规范</a> — 规范服务器厂商推广帖必填指标及违规清退流程。</li>
+        <li><a href="{% url 'escrow-hub' %}">站内担保交易中心与费率标准</a> — 了解各等级交易权限、四档阶梯费率与争议仲裁流程。</li>
+      </ul>
+      <p class="meta-text">如发现违规推广、虚假交易、安全漏洞或侵权内容，请使用帖子底部「举报」入口提交工单，社区管理团队将在核实后依法依规处理。</p>
+    </section>
+  </div>
+{% endblock %}

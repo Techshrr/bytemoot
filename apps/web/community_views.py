@@ -233,6 +233,7 @@ def public_moderation_log(request):
                 "lottery_drawn",
                 "lottery_redrawn",
                 "lottery_cancelled",
+                "escrow_arbitrated",
                 "registration_policy_updated",
                 "directory_updated",
                 "announcement_updated",
@@ -360,17 +361,13 @@ def manage_directory(request):
 
 @require_safe
 def static_about(request):
-    policy = RegistrationPolicy.objects.filter(pk=1).first() or RegistrationPolicy()
     node_count = public_nodes().count()
     topic_count = public_topics().count()
     member_count = User.objects.filter(status=User.Status.ACTIVE).count()
     return render(
         request,
-        "web/static_page.html",
+        "web/about.html",
         {
-            "page_kind": "about",
-            "page_title": "关于社区",
-            "policy": policy,
             "node_count": node_count,
             "topic_count": topic_count,
             "member_count": member_count,
@@ -379,15 +376,13 @@ def static_about(request):
 
 
 @require_safe
+def static_terms(request):
+    return render(request, "web/terms.html")
+
+
+@require_safe
 def static_privacy(request):
-    return render(
-        request,
-        "web/static_page.html",
-        {
-            "page_kind": "privacy",
-            "page_title": "隐私与安全准则",
-        },
-    )
+    return render(request, "web/privacy.html")
 
 
 @require_safe

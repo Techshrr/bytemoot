@@ -53,7 +53,17 @@ class StaticPagesSitemap(Sitemap):
     priority = 0.6
 
     def items(self):
-        return ["home", "node-directory", "featured-topics", "lottery-hub", "about"]
+        return [
+            "home",
+            "node-directory",
+            "featured-topics",
+            "lottery-hub",
+            "escrow-hub",
+            "partners-directory",
+            "about",
+            "terms",
+            "privacy",
+        ]
 
     def location(self, route_name):
         return reverse(route_name)

@@ -1,4 +1,5 @@
 {% extends "web/base.html" %}
+{% load discussion_text %}
 {% block title %}友站链接 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">
@@ -21,7 +22,7 @@
         {% if item.description %}<p class="meta-text">{{ item.description }}</p>{% endif %}
         <div class="hub-card-foot">
           <span class="meta-text mono-meta">{{ item.url|truncatechars:42 }}</span>
-          <a class="btn-link btn-secondary btn-sm" href="{{ item.url }}" target="_blank" rel="noopener noreferrer ugc">前往访问 ↗</a>
+          <a class="btn-link btn-secondary btn-sm icon-inline-btn" href="{{ item.url }}" target="_blank" rel="noopener noreferrer ugc"><span>前往访问</span>{% icon "external-link" 13 %}</a>
         </div>
       </article>
     {% empty %}

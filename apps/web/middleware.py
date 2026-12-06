@@ -4,6 +4,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.utils.cache import add_never_cache_headers
 
+from apps.accounts.turnstile import turnstile_enabled
 from apps.siteconfig.indexing import indexing_enabled
 from apps.siteconfig.models import SiteSettings
 
@@ -15,8 +16,20 @@ PUBLIC_INDEXABLE_VIEWS = {
     "member-profile",
     "featured-topics",
     "about",
+    "terms",
+    "privacy",
+    "partners-directory",
+    "escrow-hub",
     "llms-txt",
     "llms-full-txt",
+}
+TURNSTILE_VIEW_NAMES = {
+    "login",
+    "login-code",
+    "signup",
+    "recover-account",
+    "resend-verification",
+    "new-topic",
 }
 _NOISY_FEED_PARAMS = ("filter", "sort", "hide_done", "author_only")
 OAUTH_FORM_ACTION_ORIGINS = {
@@ -38,10 +51,24 @@ class SecurityHeadersMiddleware:
             origin = OAUTH_FORM_ACTION_ORIGINS.get(provider)
             if origin:
                 form_action = f"'self' {origin}"
-        response['Content-Security-Policy'] = (
-            "default-src 'self'; object-src 'none'; base-uri 'self'; "
-            f"frame-ancestors 'none'; form-action {form_action}"
-        )
+        if (
+            turnstile_enabled()
+            and match is not None
+            and match.view_name in TURNSTILE_VIEW_NAMES
+        ):
+            response['Content-Security-Policy'] = (
+                "default-src 'self'; "
+                "script-src 'self' https://challenges.cloudflare.com; "
+                "frame-src https://challenges.cloudflare.com; "
+                "connect-src 'self' https://challenges.cloudflare.com; "
+                "object-src 'none'; base-uri 'self'; "
+                f"frame-ancestors 'none'; form-action {form_action}"
+            )
+        else:
+            response['Content-Security-Policy'] = (
+                "default-src 'self'; object-src 'none'; base-uri 'self'; "
+                f"frame-ancestors 'none'; form-action {form_action}"
+            )
         if match is not None and match.view_name == "search":
             response["Referrer-Policy"] = "no-referrer"
         if (

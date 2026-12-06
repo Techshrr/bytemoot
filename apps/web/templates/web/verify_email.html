@@ -7,9 +7,7 @@
 {% block content %}
   <div class="auth-card-head auth-card-head-centered">
     <a class="brand" href="{% url 'home' %}">
-      <svg class="brand-mark" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d="M8 1.75L14.25 13H1.75L8 1.75Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-      </svg>
+      {% include "web/partials/brand_mark.html" %}
       <span>{{ site.site_name|default:"ByteMoot" }}</span>
     </a>
   </div>

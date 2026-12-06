@@ -27,3 +27,10 @@ if os.environ.get('DJANGO_TRUST_PROXY') == '1':
             'DJANGO_TRUSTED_CLIENT_IP_PROXIES is required when DJANGO_TRUST_PROXY=1'
         )
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+if TURNSTILE_ENABLED:  # noqa: F405
+    if not TURNSTILE_HOSTNAMES or any(  # noqa: F405
+        h.lower() in ('localhost', '127.0.0.1') for h in TURNSTILE_HOSTNAMES  # noqa: F405
+    ):
+        raise ImproperlyConfigured(
+            'Production TURNSTILE_HOSTNAMES must be set and cannot include localhost or 127.0.0.1'
+        )

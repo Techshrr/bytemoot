@@ -7,9 +7,7 @@
 {% block content %}
   <div class="auth-card-head auth-card-head-centered">
     <a class="brand" href="{% url 'home' %}">
-      <svg class="brand-mark" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d="M8 1.75L14.25 13H1.75L8 1.75Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-      </svg>
+      {% include "web/partials/brand_mark.html" %}
       <span>{{ site.site_name|default:"ByteMoot" }}</span>
     </a>
   </div>
@@ -28,11 +26,17 @@
                autocomplete="new-password"></p>
     {% else %}
       <p><label for="email">邮箱</label>
-        <input id="email" name="email" type="email" required maxlength="254"></p>
+        <input id="email" name="email" type="email" required maxlength="254" placeholder="输入注册绑定邮箱"></p>
+      {% if resend %}
+        {% include "web/partials/turnstile_widget.html" with turnstile_action="resend_verification" %}
+      {% else %}
+        {% include "web/partials/turnstile_widget.html" with turnstile_action="recover_password" %}
+      {% endif %}
     {% endif %}
     <div class="form-actions">
       <button type="submit" class="btn-full">{% if reset %}重置密码{% else %}发送邮件{% endif %}</button>
     </div>
+    <p class="auth-legal-note meta-text">继续操作即代表你同意并遵守<a href="{% url 'terms' %}" target="_blank" rel="noopener">《服务条款》</a>与<a href="{% url 'privacy' %}" target="_blank" rel="noopener">《隐私与安全准则》</a>。</p>
   </form>
   <div class="auth-footer-links">
     <a href="{% url 'login' %}">返回密码登录</a>
@@ -43,4 +47,8 @@
 {% block footer %}{% include "web/partials/auth_footer.html" %}{% endblock %}
 {% block extra_scripts %}
   {% if reset %}<script src="{% static 'web/verify_email.js' %}" defer></script>{% endif %}
+  {% if not reset and turnstile_site_key %}
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+    <script src="{% static 'web/turnstile.js' %}" defer></script>
+  {% endif %}
 {% endblock %}

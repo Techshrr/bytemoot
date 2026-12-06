@@ -52,6 +52,7 @@ class LedgerEntry(models.Model):
         REPLY_REWARD = "REPLY_REWARD", "评论奖励"
         FREE_FEED_RECEIVED = "FREE_FEED_RECEIVED", "收到投喂"
         INVITE_REDEEM = "INVITE_REDEEM", "兑换邀请码"
+        ESCROW_FEE_DISCOUNT = "ESCROW_FEE_DISCOUNT", "担保手续费抵扣"
         ADMIN_ADJUST = "ADMIN_ADJUST", "系统调整"
 
     user = models.ForeignKey(
@@ -88,6 +89,7 @@ class LedgerEntry(models.Model):
                         "REPLY_REWARD",
                         "FREE_FEED_RECEIVED",
                         "INVITE_REDEEM",
+                        "ESCROW_FEE_DISCOUNT",
                         "ADMIN_ADJUST",
                     ]
                 ),

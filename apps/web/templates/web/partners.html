@@ -5,12 +5,13 @@
   <div class="panel-header">
     <div>
       <h1>合作商家与基础设施推广</h1>
-      <p class="meta-text">精选合规 VPS、云厂商、网络测速与开发者基础设施合作伙伴。</p>
+      <p class="meta-text">甄选合规云服务商、网络基础设施与开发者工具伙伴，坚持先披露后推广的透明准则。</p>
     </div>
     {% if request.user.is_superuser %}
       <a class="btn-link btn-secondary btn-sm" href="{% url 'manage-directory' %}">管理目录</a>
     {% endif %}
   </div>
+
   <div class="hub-card-grid">
     {% for item in partners %}
       <article class="hub-card">
@@ -22,13 +23,16 @@
         {% if item.description %}<p class="meta-text">{{ item.description }}</p>{% endif %}
         <div class="hub-card-foot">
           <span class="meta-text mono-meta">{{ item.url|truncatechars:42 }}</span>
-          <a class="btn-link btn-secondary btn-sm" href="{{ item.url }}" target="_blank" rel="noopener noreferrer ugc">访问商家 ↗</a>
+          <a class="btn-link btn-secondary btn-sm icon-inline-btn" href="{{ item.url }}" target="_blank" rel="noopener noreferrer ugc">
+            <span>访问商家</span>{% icon "external-link" 13 %}
+          </a>
         </div>
       </article>
     {% empty %}
       <p class="meta-text">暂未收录合作商家，管理员可通过目录管理台维护。</p>
     {% endfor %}
   </div>
+
   {% if promo_topics %}
     <section aria-labelledby="promo-topics-heading">
       <h2 id="promo-topics-heading" class="sidebar-subhead">推广版块最新帖</h2>
@@ -39,8 +43,31 @@
       </ul>
     </section>
   {% endif %}
-  <section id="apply" class="hub-card" aria-label="商家申请与合作规则">
-    <h2>商家申请与信息披露规范</h2>
-    <p class="meta-text">商家推广帖需选择「推广」类型并如实注明线路、配置、退款条款与计费周期；禁止虚标配置与诱导消费，违规帖子经审核核实将纳入公开管理记录。</p>
-  </section>
+
+  <div class="legal-stack">
+    <section class="hub-card prose" aria-label="合作商家与基础设施推广说明">
+      <h2>一、合作商家与基础设施推广说明</h2>
+      <p>本页面收录的服务商及「推广」版块帖文均由对应厂商或授权代表提交并经基础资质核验，用于向社区成员展示优惠活动与基础设施产品。商业合作展示不构成对服务质量、线路稳定性或长期履约能力的无条件背书，选购前建议参考社区成员发布的独立测评记录，并留意对应退款政策与服务等级协议（SLA）。</p>
+    </section>
+
+    <section id="rules" class="hub-card prose" aria-label="商家入驻与合作规则">
+      <h2>二、商家入驻与合作规则</h2>
+      <ul>
+        <li><strong>准入核验</strong>：申请合作展示了须具备可验证的官网域名、清晰运维主体与有效客户支持渠道；高风险或无历史运营记录的新站需经过观察期审核。</li>
+        <li><strong>内容与频次边界</strong>：商家优惠必须统一发布在对应推广分类并带有清晰「推广」标签，严禁在技术讨论或测评区伪装普通用户发软广或刷屏。</li>
+        <li><strong>违规清退与公示</strong>：若出现大面积无故删号、恶意变更承诺配置、虚标带宽或长期失联不售后等经核实投诉，社区将撤销合作标识、下线推广展示并同步记入<a href="{% url 'moderation-log' %}">公开管理记录</a>。</li>
+      </ul>
+    </section>
+
+    <section id="apply" class="hub-card prose" aria-label="商家申请与信息披露规范">
+      <h2>三、商家申请与信息披露规范</h2>
+      <p>所有商家推广帖在提交前须如实披露以下关键要素，便于极客用户快速核对真实成本与适用场景：</p>
+      <ul>
+        <li><strong>基础规格与网络线路</strong>：准确写明机房位置、虚拟化架构（KVM/LXC 等）、CPU/内存/磁盘类型、月流量及限速规则、上游网络特性（如直连/BGP/CN2 GIA）。</li>
+        <li><strong>计费周期与续费规则</strong>：区分首购优惠价与常规续费价，明确付款方式、是否含税或手续费及支持货币。</li>
+        <li><strong>服务条款与退款约定</strong>：明示退款时限与条件、滥用禁止范围及是否支持账单到期前转移（Push）。</li>
+        <li><strong>验证方式与申请途径</strong>：建议随帖提供测试 IP 或 Looking Glass 链接；合规厂商如欲入驻首页或本页展示目录，可携带官网主体证明、节点信息与公开服务条款链接联系站点管理团队提交审核。</li>
+      </ul>
+    </section>
+  </div>
 {% endblock %}

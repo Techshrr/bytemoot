@@ -1,9 +1,11 @@
 from types import SimpleNamespace
 
+from django.conf import settings
 from django.db import DatabaseError
 from django.db.models import Subquery
 from django.utils.functional import SimpleLazyObject
 
+from apps.accounts.turnstile import turnstile_enabled, turnstile_site_key
 from apps.siteconfig.models import RegistrationPolicy, SiteAnnouncement, SiteSettings
 from apps.web.client_address import client_address
 
@@ -18,6 +20,9 @@ def load_site_and_announcement():
                 site_desc=Subquery(
                     SiteSettings.objects.filter(pk=1).values("site_description")[:1]
                 ),
+                site_allow_indexing=Subquery(
+                    SiteSettings.objects.filter(pk=1).values("robots_indexing_enabled")[:1]
+                ),
                 ann_id=Subquery(ann_qs.values("pk")[:1]),
                 ann_title=Subquery(ann_qs.values("title")[:1]),
                 ann_body=Subquery(ann_qs.values("body_md")[:1]),
@@ -31,6 +36,7 @@ def load_site_and_announcement():
                 "mode",
                 "site_name",
                 "site_desc",
+                "site_allow_indexing",
                 "ann_id",
                 "ann_title",
                 "ann_body",
@@ -45,8 +51,12 @@ def load_site_and_announcement():
         if row:
             site = SimpleNamespace(
                 site_name=row["site_name"] or "ByteMoot",
-                site_description=row["site_desc"] or "技术讨论社区",
+                site_description=row["site_desc"] or "极客技术、基础设施测评与可信资源交易社区",
                 reg_mode=row["mode"] or RegistrationPolicy.Mode.CLOSED,
+                indexing_enabled=bool(
+                    getattr(settings, "ALLOW_ROBOTS_INDEXING", False)
+                    and row["site_allow_indexing"]
+                ),
             )
             ann = None
             if row["ann_id"] is not None:
@@ -67,8 +77,9 @@ def load_site_and_announcement():
     return (
         SimpleNamespace(
             site_name="ByteMoot",
-            site_description="技术讨论社区",
+            site_description="极客技术、基础设施测评与可信资源交易社区",
             reg_mode=RegistrationPolicy.Mode.CLOSED,
+            indexing_enabled=False,
         ),
         None,
     )
@@ -83,4 +94,5 @@ def site_settings(request):
     return {
         "site": SimpleLazyObject(load_site_context),
         "client_ip": SimpleLazyObject(lambda: client_address(request)),
+        "turnstile_site_key": turnstile_site_key() if turnstile_enabled() else "",
     }

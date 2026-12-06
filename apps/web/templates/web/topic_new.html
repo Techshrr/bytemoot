@@ -1,4 +1,5 @@
 {% extends "web/base.html" %}
+{% load discussion_text static %}
 {% block title %}发布主题 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <nav class="breadcrumb" aria-label="导航路径">
@@ -9,22 +10,121 @@
     <span>发布主题</span>
   </nav>
   <h1>发布主题</h1>
-  <p class="meta-text">每天前 2 篇公开主题各奖励 +5 🍗；达到 Lv.1+ 可设置查看权限；选择「抽奖」或勾选启用评论区抽奖可自动生成开奖管理台。</p>
-  <form method="post" data-topic-compose-form>
+  <p class="meta-text icon-inline-badge">{% icon "coins" 14 %}<span>每天前 2 篇公开主题各奖励 +5 鸡腿；达到 Lv.1+ 可设置查看权限；选择交易或抽奖类型自动匹配对应卡片。</span></p>
+
+  {% if form.non_field_errors %}
+    <div class="status-banner is-error" role="status">{{ form.non_field_errors }}</div>
+  {% endif %}
+
+  <form method="post" data-topic-compose-form class="compose-structured-form">
     {% csrf_token %}
-    {{ form.as_p }}
+    <section class="compose-section">
+      <p>
+        <label for="id_title">标题</label>
+        <input id="id_title" name="title" type="text" value="{{ form.title.value|default:'' }}" required maxlength="180" placeholder="清晰概括技术主题、测评对象或交易要素">
+        {{ form.title.errors }}
+      </p>
+      <div class="compose-grid-3">
+        <p>
+          <label for="id_kind">主题类型</label>
+          <select id="id_kind" name="kind" data-compose-kind>
+            {% for val, label in form.fields.kind.choices %}
+              <option value="{{ val }}"{% if form.kind.value == val or not form.kind.value and val == "DISCUSSION" %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          {{ form.kind.errors }}
+        </p>
+        <p>
+          <label for="id_read_permission">查看权限</label>
+          <select id="id_read_permission" name="read_permission">
+            {% for val, label in form.fields.read_permission.choices %}
+              <option value="{{ val }}"{% if form.read_permission.value == val or not form.read_permission.value and val == "PUBLIC" %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          {{ form.read_permission.errors }}
+        </p>
+        <p>
+          <label for="id_min_read_level">等级门槛（仅指定等级生效）</label>
+          <select id="id_min_read_level" name="min_read_level">
+            {% for val, label in form.fields.min_read_level.choices %}
+              <option value="{{ val }}"{% if form.min_read_level.value|stringformat:"s" == val|stringformat:"s" %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          {{ form.min_read_level.errors }}
+        </p>
+      </div>
+      <input type="hidden" name="resolution_status" value="{{ form.resolution_status.value|default:'OPEN' }}">
+    </section>
+
+    {% if trade_form %}
+      <details class="trade-config-panel" data-trade-panel{% if form.kind.value == "TRADE_SELL" or form.kind.value == "TRADE_BUY" or form.kind.value == "TRADE_GROUP" %} open{% endif %}>
+        <summary class="icon-inline-badge">{% icon "shield-check" 14 %}<span>交易要素与担保方式配置（出售 / 求购 / 拼车生效）</span></summary>
+        <div class="trade-config-body">
+          <p class="escrow-policy-note meta-text" role="note">
+            <strong>当前等级权限（Lv.{{ trade_privilege.level }}）：</strong>{{ trade_privilege.summary }}
+            <a href="{% url 'escrow-hub' %}" target="_blank" rel="noopener">查看费率与等级规则</a>
+          </p>
+          <div class="compose-grid-3">
+            <p>
+              <label for="id_trade_mode">担保方式</label>
+              <select id="id_trade_mode" name="trade_mode"{% if trade_privilege.mandatory_escrow %} data-mandatory-escrow="1"{% endif %}>
+                {% if trade_privilege.can_direct_trade %}
+                  {% for val, label in trade_form.fields.trade_mode.choices %}
+                    <option value="{{ val }}"{% if trade_form.trade_mode.value == val or not trade_form.trade_mode.value and val == "OPTIONAL_ESCROW" %} selected{% endif %}>{{ label }}</option>
+                  {% endfor %}
+                {% else %}
+                  <option value="MANDATORY_ESCROW" selected>强制担保交易（当前等级锁定）</option>
+                {% endif %}
+              </select>
+            </p>
+            <p>
+              <label for="id_price_yuan">标价金额（选填）</label>
+              <input id="id_price_yuan" name="price_yuan" type="number" min="0" max="1000000" step="0.01" value="{{ trade_form.price_yuan.value|default:'' }}" placeholder="如 120.00（留空面议）">
+            </p>
+            <p>
+              <label for="id_delivery_type">交付方式</label>
+              <select id="id_delivery_type" name="delivery_type">
+                {% for val, label in trade_form.fields.delivery_type.choices %}
+                  <option value="{{ val }}"{% if trade_form.delivery_type.value == val %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </p>
+          </div>
+          <input type="hidden" name="currency" value="{{ trade_form.currency.value|default:'CNY' }}">
+          {% if show_trade_turnstile %}
+            {% include "web/partials/turnstile_widget.html" with turnstile_action="topic_trade" %}
+          {% endif %}
+        </div>
+      </details>
+    {% endif %}
+
     {% if lottery_form %}
       <details class="lottery-config-panel" data-lottery-panel{% if form.kind.value == "LOTTERY" or lottery_form.enable_lottery.value %} open{% endif %}>
-        <summary>🎁 附带 / 配置评论区抽奖活动</summary>
+        <summary class="icon-inline-badge">{% icon "gift" 14 %}<span>附带 / 配置评论区抽奖活动</span></summary>
         <div class="lottery-config-body">
           {{ lottery_form.as_p }}
         </div>
       </details>
     {% endif %}
+
+    <section class="compose-section">
+      <p>
+        <label for="id_body_md">正文（支持 Markdown 与代码块）</label>
+        <textarea id="id_body_md" name="body_md" rows="12" required maxlength="30000" placeholder="输入讨论内容、评测脚本输出或交易配置说明…">{{ form.body_md.value|default:'' }}</textarea>
+        {{ form.body_md.errors }}
+      </p>
+    </section>
+
     <div class="form-actions">
-      <button type="submit">发布</button>
+      <button type="submit">发布主题</button>
       <button type="button" class="btn-secondary" data-preview-url="{% url 'markdown-preview' %}" data-preview-target="topic-markdown-preview">预览 Markdown</button>
     </div>
     <div id="topic-markdown-preview" class="markdown-preview-pane prose" hidden></div>
   </form>
+{% endblock %}
+{% block extra_scripts %}
+  {% if show_trade_turnstile and turnstile_site_key %}
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+    <script src="{% static 'web/turnstile.js' %}" defer></script>
+  {% endif %}
 {% endblock %}

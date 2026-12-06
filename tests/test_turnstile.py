@@ -53,6 +53,7 @@ def test_turnstile_disabled_keeps_strict_csp():
     TURNSTILE_HOSTNAMES=("testserver",),
     TURNSTILE_ENABLED=True,
     INVITATION_CODE_KEYS={1: "turnstile-test-invitation-code-key!"},
+    INVITATION_EMAIL_KEYS={1: "turnstile-test-invitation-email-key!"},
 )
 def test_turnstile_enabled_scopes_csp_and_gates_auth_before_invite_consumption():
     admin = User.objects.create_superuser("ts_admin", "ts_admin@example.test", PASSWORD)
@@ -164,6 +165,7 @@ def test_turnstile_enabled_scopes_csp_and_gates_auth_before_invite_consumption()
     TURNSTILE_HOSTNAMES=("testserver",),
     TURNSTILE_ENABLED=True,
     INVITATION_CODE_KEYS={1: "turnstile-test-invitation-code-key!"},
+    INVITATION_EMAIL_KEYS={1: "turnstile-test-invitation-email-key!"},
 )
 def test_turnstile_trade_topic_gates_lv1_and_skips_lv2():
     group = Group.objects.create(slug="ts-g", name="TS")

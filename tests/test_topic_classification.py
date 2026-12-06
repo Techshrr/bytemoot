@@ -93,8 +93,10 @@ def test_update_topic_resolution_permissions_and_locked_guard():
     )
     author = _create_user("alice_t", "alice_t@example.test")
     other = _create_user("bob_t", "bob_t@example.test")
+    admin = _create_user("admin_t", "admin_t@example.test")
+    User.objects.filter(pk=admin.pk).update(is_superuser=True)
     mod = _create_user("mod_t", "mod_t@example.test")
-    set_node_moderator(user_id=mod.pk, node_id=node.pk, granted_by_id=mod.pk)
+    set_node_moderator(actor_id=admin.pk, user_id=mod.pk, node_id=node.pk, enabled=True)
 
     topic = publish_topic(
         author_id=author.pk,

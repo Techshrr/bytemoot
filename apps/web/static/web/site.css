@@ -199,6 +199,10 @@ html[data-theme="dark"] {
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 ::selection {
   background: var(--color-accent-soft);
   color: var(--color-text);

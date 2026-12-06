@@ -89,9 +89,10 @@ async function loginWithForm(page) {
   await page.fill('input[name="email"]', EMAIL);
   await page.fill('input[name="password"]', PASSWORD);
   await Promise.all([
-    page.waitForLoadState("networkidle"),
+    page.waitForEvent("load"),
     page.click('main button[type="submit"]'),
   ]);
+  await page.waitForLoadState("networkidle");
   assert(!page.url().includes("/accounts/login/"), `Login did not redirect: ${page.url()}`);
 }
 
@@ -242,6 +243,7 @@ async function runEngine(engineName) {
             caret: "initial",
           });
         } else if (vp.name === "desktop-light") {
+          await page.goto(`${BASE_URL}/t/1`, { waitUntil: "networkidle" });
           await page.screenshot({
             path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-topic.png`),
             fullPage: false,
@@ -278,9 +280,10 @@ async function runEngine(engineName) {
     // Toggle bookmark twice without JS: MUST stay on /t/1 both times.
     for (let i = 0; i < 2; i++) {
       await Promise.all([
-        noJsPage.waitForLoadState("networkidle"),
+        noJsPage.waitForEvent("load"),
         noJsPage.locator('form[action*="/bookmark/"] button[type="submit"]').first().click(),
       ]);
+      await noJsPage.waitForLoadState("networkidle");
       assert(
         new URL(noJsPage.url()).pathname === "/t/1",
         `No-JS bookmark toggle #${i + 1} jumped away from /t/1 to ${noJsPage.url()}`
@@ -291,17 +294,19 @@ async function runEngine(engineName) {
     const marker = `No-JS reply ${engineName} ${Date.now()}`;
     await noJsPage.fill('textarea[name="body_md"]', marker);
     await Promise.all([
-      noJsPage.waitForLoadState("networkidle"),
+      noJsPage.waitForEvent("load"),
       noJsPage.locator('form[action="/t/1"] button[type="submit"]').click(),
     ]);
+    await noJsPage.waitForLoadState("networkidle");
     const bodyText = await noJsPage.textContent("body");
     assert(bodyText.includes(marker), `No-JS reply did not persist on ${engineName}`);
 
     // Global logout without JS.
     await Promise.all([
-      noJsPage.waitForLoadState("networkidle"),
+      noJsPage.waitForEvent("load"),
       noJsPage.locator('header form[action="/accounts/logout/"] button[type="submit"]').click(),
     ]);
+    await noJsPage.waitForLoadState("networkidle");
     assert.deepEqual(noJsErrors, [], `No-JS errors in ${engineName}: ${noJsErrors.join("; ")}`);
     await noJsCtx.close();
 

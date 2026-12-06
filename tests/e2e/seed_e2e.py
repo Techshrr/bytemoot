@@ -18,12 +18,27 @@ import django  # noqa: E402
 django.setup()
 
 from allauth.account.models import EmailAddress  # noqa: E402
+from django.core.management.color import no_style  # noqa: E402
+from django.db import connection  # noqa: E402
 
 from apps.accounts.models import User  # noqa: E402
 from apps.accounts.services import RegistrationService  # noqa: E402
 from apps.discussions.models import Reply, Topic  # noqa: E402
 from apps.nodes.models import Group, Node  # noqa: E402
 from apps.siteconfig.models import RegistrationPolicy, SiteSettings  # noqa: E402
+
+LONG_BASH_SAMPLE = "\n".join(
+    [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "# Long diagnostic command and benchmark log for E2E copy & fold verification",
+        *[
+            f"echo 'step-{i:02d}: checking latency=12.{i:02d}ms "
+            f"node=tokyo-cn2-gia-rack-{i:02d}-very-long-hostname.example.test'"
+            for i in range(1, 21)
+        ],
+    ]
+)
 
 
 def main() -> None:
@@ -63,13 +78,18 @@ def main() -> None:
     )
     RegistrationPolicy.objects.update_or_create(pk=1, defaults={"mode": "CLOSED"})
 
-    topic, _ = Topic.objects.get_or_create(
+    topic, _ = Topic.objects.update_or_create(
         id=1,
         defaults={
             "node": node,
             "author": user,
             "title": "Welcome to ByteMoot E2E",
-            "body_md": "Testing **Markdown**, [link](https://example.com), and ADR-009 routes.",
+            "kind": Topic.Kind.BENCHMARK,
+            "resolution_status": Topic.ResolutionStatus.OPEN,
+            "body_md": (
+                "Testing **Markdown**, [link](https://example.com), and ADR-009 routes.\n\n"
+                f"```bash\n{LONG_BASH_SAMPLE}\n```"
+            ),
             "reply_count": 1,
             "next_floor_no": 2,
         },
@@ -79,6 +99,53 @@ def main() -> None:
         floor_no=1,
         defaults={"author": user, "body_md": "First E2E seeded reply."},
     )
+
+    Topic.objects.update_or_create(
+        id=2,
+        defaults={
+            "node": node,
+            "author": user,
+            "title": "JP Tokyo 2C2G CN2-GIA 年付剩余价值出",
+            "kind": Topic.Kind.TRADE_SELL,
+            "resolution_status": Topic.ResolutionStatus.IN_PROGRESS,
+            "body_md": "Push 自出，带原邮，详情私信。",
+            "reply_count": 4,
+            "next_floor_no": 5,
+        },
+    )
+    Topic.objects.update_or_create(
+        id=3,
+        defaults={
+            "node": node,
+            "author": user,
+            "title": "HK BGP 三网测试机已出留档",
+            "kind": Topic.Kind.TRADE_SELL,
+            "resolution_status": Topic.ResolutionStatus.COMPLETED,
+            "body_md": "已成交归档。",
+            "reply_count": 2,
+            "next_floor_no": 3,
+        },
+    )
+    Topic.objects.update_or_create(
+        id=4,
+        defaults={
+            "node": node,
+            "author": user,
+            "title": "Docker Compose Nginx 真实 IP 转发报错求助",
+            "kind": Topic.Kind.HELP,
+            "resolution_status": Topic.ResolutionStatus.SOLVED,
+            "body_md": "已配置 real_ip_header CF-Connecting-IP 解决。",
+            "reply_count": 3,
+            "next_floor_no": 4,
+        },
+    )
+
+    # Reset DB sequences after explicit pk seeding so subsequent POSTs never collide.
+    sql_list = connection.ops.sequence_reset_sql(no_style(), [Topic, Reply])
+    with connection.cursor() as cursor:
+        for sql in sql_list:
+            cursor.execute(sql)
+
     print(f"SEEDED user_id={user.pk} topic_id={topic.pk} node={node.slug}")
 
 

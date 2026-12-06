@@ -113,7 +113,15 @@ async function runEngine(engineName) {
       const page = await ctx.newPage();
       const errors = attachTrackers(page);
 
-      for (const route of ["/", "/nodes", "/go/general", "/t/1", "/search/?q=ByteMoot"]) {
+      for (const route of [
+        "/",
+        "/?filter=trade",
+        "/?sort=replies&hide_done=1",
+        "/nodes",
+        "/go/general",
+        "/t/1",
+        "/search/?q=ByteMoot",
+      ]) {
         await page.goto(`${BASE_URL}${route}`, { waitUntil: "networkidle" });
         await checkLayout(page, `${engineName}/${vp.name}${route}`);
       }
@@ -135,12 +143,26 @@ async function runEngine(engineName) {
       }
 
       if (vp.name === "desktop-light") {
+        // Verify filtered feed and semantic badges on home page.
+        await page.goto(`${BASE_URL}/?filter=trade`, { waitUntil: "networkidle" });
+        const homeText = await page.textContent("#main-content");
+        assert(homeText.includes("JP Tokyo 2C2G CN2-GIA"), "Trade filter missing expected trade topic");
+        assert(!homeText.includes("Nginx 真实 IP"), "Trade filter leaked HELP topic");
+
         // Legacy 301 redirect to canonical ADR-009 URL (F-05).
         await page.goto(`${BASE_URL}/topics/1/`, { waitUntil: "networkidle" });
         assert(
           new URL(page.url()).pathname === "/t/1",
           `Expected /topics/1/ -> /t/1, got ${page.url()}`
         );
+
+        // Verify progressive code block copy & collapse/expand controls.
+        await page.locator(".code-copy-btn").first().waitFor({ timeout: 5000 });
+        const foldBtn = page.locator(".code-fold-btn").first();
+        await foldBtn.waitFor({ timeout: 5000 });
+        assert.equal(await foldBtn.getAttribute("aria-expanded"), "false");
+        await foldBtn.click();
+        assert.equal(await foldBtn.getAttribute("aria-expanded"), "true");
 
         // Topic author link points to /u/<id> and external Markdown link carries rel=nofollow ugc.
         const topicChecks = await page.evaluate(() => {
@@ -214,9 +236,20 @@ async function runEngine(engineName) {
             path: path.join(SCREENSHOT_DIR, `${engineName}-dark-login.png`),
             caret: "initial",
           });
+          await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-dark-home.png`),
+            caret: "initial",
+          });
         } else if (vp.name === "desktop-light") {
           await page.screenshot({
             path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-topic.png`),
+            fullPage: false,
+            caret: "initial",
+          });
+          await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-home.png`),
             fullPage: false,
             caret: "initial",
           });

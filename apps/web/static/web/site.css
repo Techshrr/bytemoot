@@ -2323,14 +2323,13 @@ img {
 .lottery-card {
   margin: var(--space-4) 0;
   padding: 14px 16px;
-  border: 1px solid var(--badge-lottery-bd, var(--color-border-strong));
-  border-left: 3px solid #e11d48;
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface-subtle);
 }
 
 .lottery-card.is-drawn {
-  border-left-color: #16a34a;
+  border-color: var(--badge-solved-bd);
 }
 
 .lottery-card-head {
@@ -2395,8 +2394,8 @@ img {
 }
 
 .reply-card.is-lottery-winner {
-  border-color: #f43f5e;
-  box-shadow: inset 3px 0 0 #f43f5e;
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
 }
 
 .lottery-config-panel {

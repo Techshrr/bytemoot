@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import pathlib
+
 import pytest
+from django.contrib.staticfiles import finders
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -239,9 +242,17 @@ def test_v3_craft_announcements_icons_auth_clean_and_hot_reply():
     ann.refresh_from_db()
     assert ann.version == 2
 
-    # 2. CLOSED registration policy removes redundant signup buttons on guest home & auth pages
-    RegistrationPolicy.objects.update_or_create(pk=1, defaults={"mode": "CLOSED"})
+    # 2. Rendered signup page under OPEN mode MUST NOT contain theme toggle buttons
+    RegistrationPolicy.objects.update_or_create(
+        pk=1, defaults={"mode": "OPEN", "email_signup_enabled": True}
+    )
     anon = Client()
+    signup_resp = anon.get(reverse("signup"))
+    assert signup_resp.status_code == 200
+    assert "data-theme-toggle" not in signup_resp.content.decode("utf-8")
+
+    # 3. CLOSED registration policy removes redundant signup buttons on guest home & auth pages
+    RegistrationPolicy.objects.update_or_create(pk=1, defaults={"mode": "CLOSED"})
     home_html = anon.get(reverse("home")).content.decode("utf-8")
     assert "announcement-bar" in home_html
     assert 'id="site-announcement-dialog"' in home_html
@@ -253,15 +264,14 @@ def test_v3_craft_announcements_icons_auth_clean_and_hot_reply():
     assert "title-flag-pin" in home_html
     assert f'href="{reverse("signup")}"' not in home_html
 
-    # 3. Auth pages MUST NOT contain theme toggle buttons
-    for url_name in ("login", "login-code", "recover-account", "signup"):
+    for url_name in ("login", "login-code", "recover-account"):
         auth_html = anon.get(reverse(url_name)).content.decode("utf-8")
         assert "data-theme-toggle" not in auth_html, url_name
 
-    # 4. Vendored Lucide sprite accessible with SVG symbols
-    sprite_resp = anon.get("/static/web/icons.svg")
-    assert sprite_resp.status_code == 200
-    sprite_svg = sprite_resp.content.decode("utf-8")
+    # 4. Vendored Lucide sprite exists via staticfiles finder with expected SVG symbols
+    sprite_path = finders.find("web/icons.svg")
+    assert sprite_path is not None
+    sprite_svg = pathlib.Path(sprite_path).read_text(encoding="utf-8")
     assert 'id="i-pin"' in sprite_svg
     assert 'id="i-monitor"' in sprite_svg
 

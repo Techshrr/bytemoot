@@ -83,19 +83,34 @@ trap 'rc=$?; write_metrics "$rc"; exit "$rc"' EXIT
 mkdir -p "$BACKUP_OUT_DIR"
 chmod 700 "$BACKUP_OUT_DIR"
 
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-OUT_FILE="${BACKUP_OUT_DIR}/${PROJECT}-${STAMP}.tar.gz"
-ENC_FILE="${OUT_FILE}.enc"
+run_dir="$(mktemp -d "${BACKUP_OUT_DIR}/run.XXXXXXXX")"
+chmod 700 "$run_dir"
+cleanup_run_dir() { rm -rf -- "$run_dir"; }
 
 echo "Starting scheduled BMENC1 full backup for ${PROJECT}..."
-bash deploy/backup.sh \
+if ! bash deploy/backup.sh \
   --env-file "$ENV_FILE" \
   --project "$PROJECT" \
   --include-media \
   --encrypt-passphrase-file "$PASSPHRASE_FILE" \
-  --out "$OUT_FILE"
+  --output-dir "$run_dir"; then
+  cleanup_run_dir
+  exit 1
+fi
 
-[[ -s "$ENC_FILE" ]] || { echo "ERROR: expected encrypted archive missing: $ENC_FILE" >&2; exit 1; }
+mapfile -t RUN_ENCS < <(find "$run_dir" -maxdepth 1 -type f -name "bytemoot-${PROJECT}-*.tar.gz.enc")
+if [[ ${#RUN_ENCS[@]} -ne 1 || ! -s "${RUN_ENCS[0]}" ]]; then
+  echo "ERROR: expected exactly one encrypted archive in ${run_dir}" >&2
+  cleanup_run_dir
+  exit 1
+fi
+src_enc="${RUN_ENCS[0]}"
+ENC_FILE="${BACKUP_OUT_DIR}/$(basename "$src_enc")"
+mv -f "$src_enc" "$ENC_FILE"
+if [[ -f "${src_enc}.sha256" ]]; then
+  mv -f "${src_enc}.sha256" "${ENC_FILE}.sha256"
+fi
+cleanup_run_dir
 LAST_SIZE_BYTES="$(wc -c < "$ENC_FILE" | tr -d ' ')"
 
 REMOTE_KEY="${FULL_PREFIX%/}/$(basename "$ENC_FILE")"
@@ -105,6 +120,13 @@ bytemoot_run_offsite_backup "$ENV_FILE" upload \
   --bucket "$BUCKET" \
   --key "$REMOTE_KEY" \
   --file "$ENC_FILE"
+if [[ -f "${ENC_FILE}.sha256" ]]; then
+  bytemoot_run_offsite_backup "$ENV_FILE" upload \
+    --endpoint-url "$ENDPOINT_URL" \
+    --bucket "$BUCKET" \
+    --key "${REMOTE_KEY}.sha256" \
+    --file "${ENC_FILE}.sha256"
+fi
 
 echo "Applying safe retention policy on ${FULL_PREFIX} (keep_min=${KEEP_MIN}, max_age_days=${MAX_AGE_DAYS})..."
 bytemoot_run_offsite_backup "$ENV_FILE" prune \

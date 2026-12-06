@@ -84,7 +84,6 @@ def unseal_login_code_payload(payload: dict) -> tuple[str, str] | None:
 
 
 @sensitive_variables()
-@transaction.atomic
 def verify_login_code(email: str, code: str, *, address: str | None = None) -> User:
     clean_code = (code or "").strip()
     if len(clean_code) != 6 or not clean_code.isdigit():
@@ -94,41 +93,48 @@ def verify_login_code(email: str, code: str, *, address: str | None = None) -> U
     except ValidationError:
         raise LoginCodeError("验证码无效或已过期。") from None
 
-    user = (
-        User.objects.select_for_update()
-        .filter(email=normalized, status=User.Status.ACTIVE, is_active=True)
-        .first()
-    )
-    if user is None:
-        salted_hmac(CODE_HASH_SALT, clean_code, algorithm="sha256").hexdigest()
-        raise LoginCodeError("验证码无效或已过期。")
+    error_message: str | None = None
+    verified_user: User | None = None
+    with transaction.atomic():
+        user = (
+            User.objects.select_for_update()
+            .filter(email=normalized, status=User.Status.ACTIVE, is_active=True)
+            .first()
+        )
+        if user is None:
+            salted_hmac(CODE_HASH_SALT, clean_code, algorithm="sha256").hexdigest()
+            error_message = "验证码无效或已过期。"
+        else:
+            now = timezone.now()
+            record = (
+                LoginCode.objects.select_for_update()
+                .filter(user=user, consumed_at__isnull=True, expires_at__gt=now)
+                .order_by("-created_at", "-pk")
+                .first()
+            )
+            if record is None or record.attempts >= MAX_ATTEMPTS:
+                error_message = "验证码无效或已过期，请重新获取。"
+            else:
+                expected_hash = _hash_code(user.pk, clean_code)
+                if not constant_time_compare(record.code_hash, expected_hash):
+                    record.attempts += 1
+                    update_fields = ["attempts"]
+                    if record.attempts >= MAX_ATTEMPTS:
+                        record.consumed_at = now
+                        update_fields.append("consumed_at")
+                    record.save(update_fields=update_fields)
+                    error_message = "验证码不正确，请检查后重试。"
+                else:
+                    record.consumed_at = now
+                    record.save(update_fields=["consumed_at"])
+                    record_security_event(
+                        user.pk,
+                        SecurityEvent.Kind.LOGIN_SUCCEEDED,
+                        address=address,
+                        metadata={"method": "email_code"},
+                    )
+                    verified_user = user
 
-    now = timezone.now()
-    record = (
-        LoginCode.objects.select_for_update()
-        .filter(user=user, consumed_at__isnull=True, expires_at__gt=now)
-        .order_by("-created_at", "-pk")
-        .first()
-    )
-    if record is None or record.attempts >= MAX_ATTEMPTS:
-        raise LoginCodeError("验证码无效或已过期，请重新获取。")
-
-    expected_hash = _hash_code(user.pk, clean_code)
-    if not constant_time_compare(record.code_hash, expected_hash):
-        record.attempts += 1
-        update_fields = ["attempts"]
-        if record.attempts >= MAX_ATTEMPTS:
-            record.consumed_at = now
-            update_fields.append("consumed_at")
-        record.save(update_fields=update_fields)
-        raise LoginCodeError("验证码不正确，请检查后重试。")
-
-    record.consumed_at = now
-    record.save(update_fields=["consumed_at"])
-    record_security_event(
-        user.pk,
-        SecurityEvent.Kind.LOGIN_SUCCEEDED,
-        address=address,
-        metadata={"method": "email_code"},
-    )
-    return user
+    if error_message is not None or verified_user is None:
+        raise LoginCodeError(error_message or "验证码无效或已过期。")
+    return verified_user

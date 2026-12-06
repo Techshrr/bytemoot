@@ -36,6 +36,7 @@ class TopicSitemap(Sitemap):
         return list(
             public_topics()
             .filter(read_permission=Topic.ReadPermission.PUBLIC)
+            .select_related(None)
             .order_by("pk")
             .only("pk", "last_activity_at")
         )
@@ -142,7 +143,7 @@ def build_topic_jsonld(request, topic, replies_page, reply_feed_counts, can_view
     node_url = request.build_absolute_uri(reverse("node-detail", args=[topic.node.slug]))
     topic_url = request.build_absolute_uri(reverse("topic-detail", args=[topic.pk]))
 
-    author_name = "已注销用户" if topic.author.status == "CLOSED" else topic.author.username
+    author_name = "匿名用户" if topic.author.status == "CLOSED" else topic.author.username
     author_obj = {"@type": "Person", "name": author_name}
     if topic.author.status != "CLOSED":
         author_obj["url"] = request.build_absolute_uri(
@@ -171,7 +172,7 @@ def build_topic_jsonld(request, topic, replies_page, reply_feed_counts, can_view
         comments = []
         for reply in list(replies_page)[:10]:
             r_author_name = (
-                "已注销用户" if reply.author.status == "CLOSED" else reply.author.username
+                "匿名用户" if reply.author.status == "CLOSED" else reply.author.username
             )
             r_author = {"@type": "Person", "name": r_author_name}
             if reply.author.status != "CLOSED":

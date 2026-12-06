@@ -369,7 +369,7 @@
         {% include "web/partials/user_avatar.html" with author=topic.author size="md" %}
         <div class="detail-author-meta">
           {% if topic.author.status == "CLOSED" %}
-            <span class="detail-author-name">已注销用户</span>
+            <span class="detail-author-name">账户已关闭</span>
           {% else %}
             <a class="detail-author-name" href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a>
             <div class="detail-author-badges">

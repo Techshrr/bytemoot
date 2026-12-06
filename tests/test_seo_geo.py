@@ -15,6 +15,7 @@ from apps.accounts.models import User
 from apps.accounts.services import RegistrationService
 from apps.discussions.models import Topic
 from apps.discussions.services import publish_reply, publish_topic
+from apps.economy.models import Wallet
 from apps.nodes.models import Group, Node
 from apps.siteconfig.models import RegistrationPolicy
 
@@ -49,6 +50,7 @@ def _extract_json_ld(html: str) -> list[dict]:
 def test_llms_geo_endpoints_and_sitemap_respect_indexing_and_privacy(settings):
     admin = _create_user("seoadmin", "seoadmin@example.test", superuser=True)
     member = _create_user("seomember", "seomember@example.test")
+    Wallet.objects.update_or_create(user=member, defaults={"level": 1, "experience": 60})
     group = Group.objects.create(slug="seo-grp", name="SEO 板块")
     pub_node = Node.objects.create(group=group, slug="seo-pub", name="公开节点")
     hidden_node = Node.objects.create(
@@ -138,6 +140,7 @@ def test_llms_geo_endpoints_and_sitemap_respect_indexing_and_privacy(settings):
 def test_jsonld_og_meta_crawl_budget_and_kind_resolution_filtering(settings):
     admin = _create_user("jsonadmin", "jsonadmin@example.test", superuser=True)
     member = _create_user("jsonmember", "jsonmember@example.test")
+    Wallet.objects.update_or_create(user=member, defaults={"level": 1, "experience": 60})
     _enable_indexing(admin, settings)
 
     group = Group.objects.create(slug="j-grp", name="结构化数据")

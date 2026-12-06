@@ -11,27 +11,48 @@
     <span>/</span>
     <a href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a>
   </nav>
-  <article class="prose">
-    <header class="panel-header">
-      <div>
-        <h1>{% if topic.is_pinned %}<span class="pill-badge">置顶</span> {% endif %}{{ topic.title }}</h1>
-        <p class="topic-row-meta">{% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a>{% endif %}</p>
-        <p class="topic-row-meta">{{ topic.created_at|date:"Y-m-d H:i" }} · {{ topic.reply_count }} 条回复</p>
+  <article class="prose topic-article">
+    <header class="topic-detail-header">
+      <div class="topic-detail-badges">
+        {% include "web/partials/topic_badges.html" %}
+      </div>
+      <h1>{{ topic.title }}</h1>
+      <div class="topic-detail-meta">
+        <span>{% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a> <span class="badge badge-op">OP</span>{% endif %}</span>
+        <span aria-hidden="true">·</span>
+        <time class="mono-meta" datetime="{{ topic.created_at|date:'c' }}">{{ topic.created_at|date:"Y-m-d H:i" }}</time>
+        <span aria-hidden="true">·</span>
+        <span class="mono-meta">{{ topic.reply_count }} 条回复</span>
       </div>
     </header>
-    {{ topic.body_md|discussion_markdown }}
+    <div class="topic-body">
+      {{ topic.body_md|discussion_markdown }}
+    </div>
     {% for image in topic_images %}
       <p><a href="{% url 'attachment-image' image.asset_id %}">查看附件 {{ forloop.counter }}</a></p>
     {% endfor %}
+    {% if can_update_resolution %}
+      <section class="resolution-bar" aria-label="状态流转">
+        <span class="meta-text mono-meta">状态流转</span>
+        <form method="post" action="{% url 'update-topic-resolution' topic.pk %}" class="resolution-form">
+          {% csrf_token %}
+          {% for value, label in resolution_choices %}
+            <button type="submit" name="resolution_status" value="{{ value }}"
+                    class="btn-sm {% if topic.resolution_status == value %}is-current{% else %}btn-secondary{% endif %}"
+                    {% if topic.resolution_status == value %}aria-pressed="true"{% endif %}>{{ label }}</button>
+          {% endfor %}
+        </form>
+      </section>
+    {% endif %}
     {% if can_edit_topic %}
       <div class="form-actions">
-        <a class="btn-link btn-secondary" href="{% url 'edit-topic' topic.pk %}">编辑主题</a>
+        <a class="btn-link btn-secondary btn-sm" href="{% url 'edit-topic' topic.pk %}">编辑主题</a>
       </div>
       {% url 'upload-topic-attachment' topic.pk as attachment_url %}
       {% include 'web/attachment_form.html' %}
     {% endif %}
   </article>
-  {% if topic.is_locked %}<p class="status-banner">此主题已锁定。</p>{% endif %}
+  {% if topic.is_locked %}<p class="status-banner">此主题已锁定，当前不可继续回复或变更状态。</p>{% endif %}
   {% if request.user.is_authenticated or can_view_topic_revisions %}
     <div class="action-bar">
       {% if request.user.is_authenticated %}
@@ -47,48 +68,53 @@
     </div>
   {% endif %}
   {% if can_moderate_topic %}
-    <section aria-label="版主操作">
+    <section class="mod-box" aria-label="版主操作">
       <form method="post" action="{% url 'moderate-topic' topic.pk %}">
         {% csrf_token %}
         <label>处置理由 <input name="reason" required maxlength="1000"></label>
         <div class="form-actions">
           {% if topic.is_locked %}
-            <button name="action" value="UNLOCK_TOPIC" class="btn-secondary">解锁主题</button>
+            <button name="action" value="UNLOCK_TOPIC" class="btn-secondary btn-sm">解锁主题</button>
           {% else %}
-            <button name="action" value="LOCK_TOPIC" class="btn-secondary">锁定主题</button>
+            <button name="action" value="LOCK_TOPIC" class="btn-secondary btn-sm">锁定主题</button>
           {% endif %}
           {% if topic.is_pinned %}
-            <button name="action" value="UNPIN_TOPIC" class="btn-secondary">取消置顶</button>
+            <button name="action" value="UNPIN_TOPIC" class="btn-secondary btn-sm">取消置顶</button>
           {% else %}
-            <button name="action" value="PIN_TOPIC" class="btn-secondary">置顶主题</button>
+            <button name="action" value="PIN_TOPIC" class="btn-secondary btn-sm">置顶主题</button>
           {% endif %}
         </div>
       </form>
     </section>
   {% endif %}
-  <section aria-labelledby="replies-heading">
-    <h2 id="replies-heading">回复（{{ topic.reply_count }}）</h2>
+  <section class="replies-section" aria-labelledby="replies-heading">
+    <div class="replies-section-head">
+      <h2 id="replies-heading">全部回复 <span class="mono-meta">({{ topic.reply_count }})</span></h2>
+    </div>
     {% for reply in page %}
       <article id="reply-{{ reply.pk }}" class="reply-card prose">
         <div class="reply-header">
-          <span>
-            <span class="pill-muted">{{ reply.floor_no }} 楼</span>
-            {% if reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' reply.author_id %}">{{ reply.author.username }}</a>{% endif %}
-            · {{ reply.created_at|date:"Y-m-d H:i" }}
-            {% if reply.edited_at %} · 已编辑{% endif %}
+          <span class="reply-author-group">
+            <span class="floor-badge">#{{ reply.floor_no }}</span>
+            {% if reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' reply.author_id %}">{{ reply.author.username }}</a>{% if reply.author_id == topic.author_id %} <span class="badge badge-op">OP</span>{% endif %}{% endif %}
+            <span aria-hidden="true">·</span>
+            <time class="mono-meta" datetime="{{ reply.created_at|date:'c' }}">{{ reply.created_at|date:"Y-m-d H:i" }}</time>
+            {% if reply.edited_at %}<span class="meta-text">· 已编辑</span>{% endif %}
           </span>
-          <a class="meta-text" href="#reply-{{ reply.pk }}">#{{ reply.floor_no }}</a>
+          <a class="meta-text mono-meta" href="#reply-{{ reply.pk }}">#{{ reply.floor_no }} 楼</a>
         </div>
         {% if reply.reply_to_id %}
           <div class="reply-quote-ref">
             {% if reply.reply_to.status == "PUBLISHED" %}
-              引用 <a href="#reply-{{ reply.reply_to_id }}">#{{ reply.reply_to.floor_no }} 楼</a> · {% if reply.reply_to.author.status == "CLOSED" %}已注销用户{% else %}{{ reply.reply_to.author.username }}{% endif %}
+              <span class="mono-meta">↳</span> 引用 <a href="#reply-{{ reply.reply_to_id }}">#{{ reply.reply_to.floor_no }} 楼</a> · {% if reply.reply_to.author.status == "CLOSED" %}已注销用户{% else %}{{ reply.reply_to.author.username }}{% endif %}
             {% else %}
-              引用 #{{ reply.reply_to.floor_no }} 楼（原回复已不可见）
+              <span class="mono-meta">↳</span> 引用 #{{ reply.reply_to.floor_no }} 楼（原回复已不可见）
             {% endif %}
           </div>
         {% endif %}
-        {{ reply.body_md|discussion_markdown }}
+        <div class="reply-body">
+          {{ reply.body_md|discussion_markdown }}
+        </div>
         {% for image in reply.visible_images %}
           <p><a href="{% url 'attachment-image' image.asset_id %}">查看附件 {{ forloop.counter }}</a></p>
         {% endfor %}
@@ -97,10 +123,10 @@
             <button type="button" class="btn-secondary btn-sm" data-reply-to-id="{{ reply.pk }}" data-reply-floor="{{ reply.floor_no }}">回复此楼</button>
           {% endif %}
           {% if request.user.is_authenticated %}
-            <a class="meta-text" href="{% url 'report-reply' topic.pk reply.pk %}">举报回复</a>
+            <a class="meta-text" href="{% url 'report-reply' topic.pk reply.pk %}">举报</a>
           {% endif %}
           {% if reply.can_edit %}
-            <a class="meta-text" href="{% url 'edit-reply' topic.pk reply.pk %}">编辑回复</a>
+            <a class="meta-text" href="{% url 'edit-reply' topic.pk reply.pk %}">编辑</a>
           {% endif %}
           {% if reply.can_view_revisions %}
             <a class="meta-text" href="{% url 'reply-revisions' topic.pk reply.pk %}">修订历史</a>
@@ -117,11 +143,12 @@
     {% if page.has_previous or page.has_next %}
       <nav class="pagination" aria-label="分页">
         {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">上一页</a>{% endif %}
+        <span class="meta-text mono-meta">第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
         {% if page.has_next %}<a href="?page={{ page.next_page_number }}">下一页</a>{% endif %}
       </nav>
     {% endif %}
     {% if can_reply %}
-      <section aria-labelledby="reply-form-heading">
+      <section class="reply-composer" aria-labelledby="reply-form-heading">
         <h3 id="reply-form-heading">发表回复</h3>
         <div id="reply-quote-banner" class="reply-quote-banner" hidden>
           <span id="reply-quote-label"></span>

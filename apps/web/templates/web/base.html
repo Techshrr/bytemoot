@@ -12,22 +12,28 @@
   {% block topbar %}
     <header class="site-header">
       <div class="site-header-inner">
-        <a class="brand" href="{% url 'home' %}">{{ site.site_name|default:"ByteMoot" }}</a>
+        <a class="brand" href="{% url 'home' %}">
+          <svg class="brand-mark" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 1.75L14.25 13H1.75L8 1.75Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>
+          <span>{{ site.site_name|default:"ByteMoot" }}</span>
+        </a>
         <nav class="primary-nav" aria-label="社区">
-          <a href="{% url 'home' %}">讨论</a>
-          <a href="{% url 'node-directory' %}">浏览节点</a>
-          <a href="{% url 'search' %}">搜索主题</a>
+          <a href="{% url 'home' %}">讨论流</a>
+          <a href="{% url 'node-directory' %}">节点</a>
+          <a href="{% url 'search' %}">搜索</a>
         </nav>
         {% block account_nav %}
           <nav class="account-links" aria-label="账户">
+            <button type="button" class="btn-secondary btn-sm theme-toggle" data-theme-toggle hidden>主题: 自动</button>
             {% if request.user.is_authenticated %}
-              <a href="{% url 'member-profile' request.user.pk %}">{{ request.user.username }}</a>
-              <a href="{% url 'bookmarks' %}">我的收藏</a>
-              <a href="{% url 'followed-nodes' %}">关注的节点</a>
+              <a class="account-handle" href="{% url 'member-profile' request.user.pk %}">{{ request.user.username }}</a>
+              <a href="{% url 'bookmarks' %}">收藏</a>
+              <a href="{% url 'followed-nodes' %}">关注</a>
               <a href="{% url 'notifications' %}">通知</a>
-              <a href="{% url 'edit-profile' %}">个人资料</a>
-              {% if can_review_reports %}<a href="{% url 'report-queue' %}">举报审核</a>{% endif %}
-              {% if request.user.is_superuser %}<a href="{% url 'manage-registration' %}">注册设置</a>{% endif %}
+              <a href="{% url 'edit-profile' %}">设置</a>
+              {% if can_review_reports %}<a href="{% url 'report-queue' %}">审核</a>{% endif %}
+              {% if request.user.is_superuser %}<a href="{% url 'manage-registration' %}">管理</a>{% endif %}
               {% block logout_control %}
                 <form method="post" action="{% url 'logout' %}">
                   {% csrf_token %}
@@ -35,8 +41,8 @@
                 </form>
               {% endblock %}
             {% else %}
-              <a href="{% url 'login' %}">登录</a>
-              <a href="{% url 'signup' %}">注册</a>
+              <a class="btn-link btn-secondary btn-sm" href="{% url 'login' %}">登录</a>
+              <a class="btn-link btn-sm" href="{% url 'signup' %}">注册</a>
             {% endif %}
           </nav>
         {% endblock %}
@@ -51,9 +57,9 @@
   </div>
   {% block footer %}
     <footer class="site-footer">
-      <span>{{ site.site_name|default:"ByteMoot" }}</span>
+      <span class="mono-meta">{{ site.site_name|default:"ByteMoot" }}</span>
       <a href="{% url 'node-directory' %}">节点导航</a>
-      <a href="{% url 'search' %}">搜索</a>
+      <a href="{% url 'search' %}">搜索主题</a>
     </footer>
   {% endblock %}
   {% block extra_scripts %}{% endblock %}

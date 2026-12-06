@@ -31,6 +31,8 @@ urlpatterns = [
     path('accounts/nodes/', views.followed_nodes, name='followed-nodes'),
     path('nodes/<slug:slug>/new/', views.new_topic, name='new-topic'),
     path('topics/<int:topic_id>/moderate/', views.moderate_topic, name='moderate-topic'),
+    path('topics/<int:topic_id>/resolution/', views.update_topic_resolution_view,
+         name='update-topic-resolution'),
     path('topics/<int:topic_id>/report/', views.report_post, name='report-topic'),
     path('topics/<int:topic_id>/replies/<int:reply_id>/report/',
          views.report_post, name='report-reply'),

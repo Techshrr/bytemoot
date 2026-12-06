@@ -1,0 +1,24 @@
+{% load discussion_text %}
+<li class="topic-item{% if topic.resolution_status == 'COMPLETED' or topic.resolution_status == 'SOLVED' %} is-resolved{% endif %}">
+  <div class="topic-item-main">
+    <div class="topic-row-title">
+      {% include "web/partials/topic_badges.html" %}
+      <a class="topic-title-link" href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
+    </div>
+    <div class="topic-row-meta">
+      {% if show_node %}
+        <a class="node-tag" href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a>
+      {% endif %}
+      <span>{% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a class="meta-author" href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a>{% endif %}</span>
+      <span class="meta-sep" aria-hidden="true">·</span>
+      <time class="meta-time" datetime="{{ topic.last_activity_at|date:'c' }}">{{ topic.last_activity_at|date:"Y-m-d H:i" }}</time>
+      {% if topic.excerpt %}
+        <details class="topic-excerpt">
+          <summary>摘要</summary>
+          <p>{{ topic.excerpt|plain_excerpt:150 }}</p>
+        </details>
+      {% endif %}
+    </div>
+  </div>
+  <a class="reply-count" href="{% url 'topic-detail' topic.pk %}" aria-label="{{ topic.reply_count }} 条回复">{{ topic.reply_count }}</a>
+</li>

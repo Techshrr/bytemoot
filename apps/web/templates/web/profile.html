@@ -47,15 +47,16 @@
       <h2 id="member-topics-heading">最近发布的主题</h2>
       <ul class="topic-feed">
         {% for topic in recent_topics %}
-          <li>
-            <div>
+          <li class="topic-item">
+            <div class="topic-item-main">
               <div class="topic-row-title">
-                <a href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
+                {% include "web/partials/topic_badges.html" %}
+                <a class="topic-title-link" href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
               </div>
               <div class="topic-row-meta">
                 <a class="node-tag" href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a>
-                <span>·</span>
-                <span>{{ topic.created_at|date:"Y-m-d H:i" }}</span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <time class="meta-time" datetime="{{ topic.created_at|date:'c' }}">{{ topic.created_at|date:"Y-m-d H:i" }}</time>
               </div>
             </div>
             <span class="reply-count">{{ topic.reply_count }}</span>

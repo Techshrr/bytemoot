@@ -6,6 +6,7 @@ from django.core.paginator import Paginator
 from django.db import connection
 from django.db.migrations import executor
 from django.db.models import F, Prefetch
+from django.db.models.functions import Substr
 from django.http import (
     FileResponse,
     Http404,
@@ -47,6 +48,7 @@ from apps.discussions.services import (
     edit_post,
     publish_reply,
     publish_topic,
+    update_topic_resolution,
 )
 from apps.interactions.models import TopicFollow
 from apps.interactions.services import (
@@ -663,7 +665,10 @@ def member_profile(request, user_id):
         .filter(author=user)
         .select_related(None)
         .select_related("node")
-        .only("pk", "title", "reply_count", "created_at", "node__slug", "node__name")
+        .only(
+            "pk", "title", "kind", "resolution_status", "is_pinned", "is_locked",
+            "reply_count", "created_at", "node__slug", "node__name",
+        )
         .order_by("-created_at", "-pk")[:15]
     )
     recent_replies = list(
@@ -783,6 +788,50 @@ def node_directory(request):
     )
 
 
+FEED_FILTER_TABS = (
+    ("all", "全部", None),
+    ("trade", "交易/拼车", (Topic.Kind.TRADE_SELL, Topic.Kind.TRADE_BUY, Topic.Kind.TRADE_GROUP)),
+    ("tech", "测评/线路", (Topic.Kind.BENCHMARK, Topic.Kind.ROUTE)),
+    ("discuss", "技术讨论", (Topic.Kind.DISCUSSION, Topic.Kind.GUIDE)),
+    ("help", "求助问答", (Topic.Kind.HELP,)),
+)
+_FEED_FILTER_MAP = {key: kinds for key, _label, kinds in FEED_FILTER_TABS}
+
+FEED_SORT_OPTIONS = (
+    ("active", "最新回复", ("-is_pinned", "-last_activity_at", "-pk")),
+    ("newest", "最新发布", ("-is_pinned", "-created_at", "-pk")),
+    ("replies", "最多回复", ("-is_pinned", "-reply_count", "-last_activity_at", "-pk")),
+)
+_FEED_SORT_MAP = {key: order for key, _label, order in FEED_SORT_OPTIONS}
+
+
+def _apply_feed_controls(queryset, query_params):
+    raw_filter = query_params.get("filter", "all")
+    active_filter = raw_filter if raw_filter in _FEED_FILTER_MAP else "all"
+    raw_sort = query_params.get("sort", "active")
+    active_sort = raw_sort if raw_sort in _FEED_SORT_MAP else "active"
+    hide_done = query_params.get("hide_done") == "1"
+
+    kinds = _FEED_FILTER_MAP[active_filter]
+    if kinds is not None:
+        queryset = queryset.filter(kind__in=kinds)
+    if hide_done:
+        queryset = queryset.exclude(
+            resolution_status__in=(
+                Topic.ResolutionStatus.COMPLETED,
+                Topic.ResolutionStatus.SOLVED,
+            )
+        )
+    queryset = queryset.order_by(*_FEED_SORT_MAP[active_sort])
+    return queryset, {
+        "filter_tabs": [(key, label) for key, label, _kinds in FEED_FILTER_TABS],
+        "sort_options": [(key, label) for key, label, _order in FEED_SORT_OPTIONS],
+        "active_filter": active_filter,
+        "active_sort": active_sort,
+        "hide_done": hide_done,
+    }
+
+
 @require_safe
 @never_cache
 def node_detail(request, slug):
@@ -798,10 +847,13 @@ def node_detail(request, slug):
         .select_related(None)
         .select_related("author")
         .only(
-            "pk", "title", "is_pinned", "reply_count", "last_activity_at",
+            "pk", "title", "kind", "resolution_status", "is_pinned", "is_locked",
+            "reply_count", "last_activity_at", "created_at",
             "author__username", "author__status",
         )
+        .annotate(excerpt=Substr("body_md", 1, 180))
     )
+    topics, feed_ctx = _apply_feed_controls(topics, request.GET)
     page = Paginator(topics, 30).get_page(request.GET.get("page"))
     followed = request.user.is_authenticated and visible_node_follows(
         request.user.pk,
@@ -814,6 +866,7 @@ def node_detail(request, slug):
             "page": page,
             "followed": followed,
             "canonical_url": request.build_absolute_uri(reverse("node-detail", args=[node.slug])),
+            **feed_ctx,
         },
     )
 
@@ -905,11 +958,19 @@ def topic_detail(request, topic_id):
         reply.can_view_revisions = request.user.is_authenticated and (
             reply.author_id == request.user.pk or can_moderate
         )
+    can_update_resolution = (
+        request.user.is_authenticated
+        and not topic.is_locked
+        and topic.node.status == Node.Status.ACTIVE
+        and (topic.author_id == request.user.pk or can_moderate)
+    )
     response = render(
         request, "web/topic_detail.html",
         {"topic": topic, "page": page, "can_reply": can_reply, "form": form,
          "canonical_url": request.build_absolute_uri(reverse("topic-detail", args=[topic.pk])),
          "can_edit_topic": can_edit(topic, topic, request.user.pk),
+         "can_update_resolution": can_update_resolution,
+         "resolution_choices": Topic.ResolutionStatus.choices,
          "can_view_topic_revisions": request.user.is_authenticated and (
              topic.author_id == request.user.pk or can_moderate
          ),
@@ -1017,6 +1078,37 @@ def moderate_topic(request, topic_id):
 @require_http_methods(["POST"])
 @never_cache
 @csrf_protect
+def update_topic_resolution_view(request, topic_id):
+    if not request.user.is_authenticated:
+        return _hx_login_required() if _is_hx(request) else redirect("login")
+    topic = get_object_or_404(public_topics(), pk=topic_id)
+    try:
+        if not _auth_budget(request, "update-topic-resolution", limit=30):
+            response = HttpResponse("操作过于频繁，请稍后再试。", status=429)
+            response["Retry-After"] = "60"
+            return response
+    except RedisError:
+        return HttpResponse("暂时无法更新状态，请稍后再试。", status=503)
+    is_mod = can_moderate_node(request.user, topic.node_id)
+    try:
+        update_topic_resolution(
+            actor_id=request.user.pk,
+            topic_id=topic.pk,
+            resolution_status=request.POST.get("resolution_status", ""),
+            can_moderate=is_mod,
+        )
+    except ValidationError:
+        return HttpResponseBadRequest("请选择有效的主题状态。")
+    if _is_hx(request):
+        response = HttpResponse("", status=204)
+        response["HX-Redirect"] = reverse("topic-detail", args=[topic.pk])
+        return response
+    return redirect("topic-detail", topic_id=topic.pk)
+
+
+@require_http_methods(["POST"])
+@never_cache
+@csrf_protect
 def bookmark_topic(request, topic_id):
     if not request.user.is_authenticated:
         return _hx_login_required() if _is_hx(request) else redirect("login")
@@ -1074,6 +1166,18 @@ def follow_topic(request, topic_id):
 
 class TopicForm(forms.Form):
     title = forms.CharField(label="标题", max_length=180)
+    kind = forms.ChoiceField(
+        label="主题类型",
+        choices=Topic.Kind.choices,
+        required=False,
+        initial=Topic.Kind.DISCUSSION,
+    )
+    resolution_status = forms.ChoiceField(
+        label="状态",
+        choices=Topic.ResolutionStatus.choices,
+        required=False,
+        initial=Topic.ResolutionStatus.OPEN,
+    )
     body_md = forms.CharField(label="正文", max_length=30000, widget=forms.Textarea)
 
 
@@ -1121,10 +1225,18 @@ def edit_topic_post(request, topic_id, reply_id=None):
         return redirect("topic-detail", topic_id=topic.pk)
     form = EditPostForm(
         request.POST if request.method == "POST" else None,
-        initial={"body_md": post.body_md, "version": post.version, "title": topic.title},
+        initial={
+            "body_md": post.body_md,
+            "version": post.version,
+            "title": topic.title,
+            "kind": topic.kind,
+            "resolution_status": topic.resolution_status,
+        },
     )
     if reply_id is not None:
         del form.fields["title"]
+        del form.fields["kind"]
+        del form.fields["resolution_status"]
     status = 200
     if request.method == "POST":
         status = 400
@@ -1421,10 +1533,13 @@ def home(request):
         .select_related(None)
         .select_related("node", "author")
         .only(
-            "pk", "title", "is_pinned", "reply_count", "last_activity_at",
+            "pk", "title", "kind", "resolution_status", "is_pinned", "is_locked",
+            "reply_count", "last_activity_at", "created_at",
             "node__slug", "node__name", "author__username", "author__status",
         )
+        .annotate(excerpt=Substr("body_md", 1, 180))
     )
+    topics, feed_ctx = _apply_feed_controls(topics, request.GET)
     page = Paginator(topics, 30).get_page(request.GET.get("page"))
     site = SiteSettings.objects.filter(pk=1).first() or SiteSettings()
     sidebar_nodes = list(
@@ -1432,12 +1547,20 @@ def home(request):
         .only("slug", "name")
         .order_by("group__sort_order", "sort_order", "pk")[:24]
     )
+    hot_topics = list(
+        public_topics()
+        .select_related(None)
+        .only("pk", "title", "kind", "resolution_status", "reply_count")
+        .order_by("-reply_count", "-last_activity_at", "-pk")[:6]
+    )
     return render(request, "web/home.html", {
         "can_review_reports": can_review(request.user),
         "page": page,
         "site": site,
         "sidebar_nodes": sidebar_nodes,
+        "hot_topics": hot_topics,
         "canonical_url": request.build_absolute_uri(reverse("home")),
+        **feed_ctx,
     })
 
 
@@ -1450,7 +1573,8 @@ def robots(request):
             f"Allow: {path}\n" for path in ("/$", "/nodes$", "/go/", "/t/", "/u/")
         )
         for action in (
-            "new", "edit", "revisions", "report", "moderate", "bookmark", "follow", "attachments",
+            "new", "edit", "revisions", "report", "moderate", "resolution",
+            "bookmark", "follow", "attachments",
         ):
             body += f"Disallow: /*/{action}/\n"
         body += "Allow: /sitemap.xml\nAllow: /sitemap-\n"

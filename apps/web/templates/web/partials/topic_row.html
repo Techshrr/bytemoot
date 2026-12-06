@@ -5,21 +5,31 @@
   </a>
   <div class="topic-item-main">
     <div class="topic-row-title">
-      {% include "web/partials/topic_badges.html" %}
+      {% include "web/partials/topic_badges.html" with omit_flags=True %}
       <a class="topic-title-link" href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
+      {% if topic.is_pinned %}
+        <span class="title-flag-pin" title="置顶帖" aria-label="置顶">{% icon "pin" 13 %}</span>
+      {% endif %}
+      {% if topic.is_locked %}
+        <span class="badge badge-readonly" title="已锁定只读">只读</span>
+      {% endif %}
     </div>
     <div class="topic-row-meta">
-      <span>
+      <span class="meta-inline">
+        {% icon "user" 12 %}
         {% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a class="meta-author" href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a> {% include "web/partials/role_badges.html" with user=topic.author is_admin=topic.author_is_admin is_mod=topic.author_is_mod %}{% endif %}
       </span>
-      <span class="meta-sep" aria-hidden="true">·</span>
-      <span class="mono-meta">{{ topic.reply_count }} 回复</span>
+      <span class="meta-inline mono-meta" title="回复数">
+        {% icon "message-square" 12 %}
+        <span>{{ topic.reply_count }}</span>
+      </span>
       {% if topic.last_reply_username %}
-        <span class="meta-sep" aria-hidden="true">·</span>
-        <span class="meta-text">最后回复 {{ topic.last_reply_username }}</span>
+        <span class="meta-inline" title="最后回复">
+          {% icon "zap" 12 %}
+          <span>{{ topic.last_reply_username }}</span>
+        </span>
       {% endif %}
-      <span class="meta-sep" aria-hidden="true">·</span>
-      <time class="meta-time" datetime="{{ topic.last_activity_at|date:'c' }}">{{ topic.last_activity_at|relative_zh }}</time>
+      <time class="meta-time mono-meta" datetime="{{ topic.last_activity_at|date:'c' }}">{{ topic.last_activity_at|relative_zh }}</time>
       {% if topic.excerpt and topic.read_permission == "PUBLIC" %}
         <details class="topic-excerpt">
           <summary>摘要</summary>

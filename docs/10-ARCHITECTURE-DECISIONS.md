@@ -149,4 +149,16 @@
   1. **服务端矢量卡通头像**：在 `accounts_profile` 新增 `avatar_seed`（`db_default=0`），通过 `/avatars/generated/<user_id>.svg` 纯 Python 生成无脚本 SVG 卡通极客头像（多色背景、肤色、发型/帽饰、表情、眼镜与服饰组合），并在个人设置页提供「随机换一套卡通头像」与自定义 PNG 上传双路径。
   2. **社区目录配置表**：在 `apps.siteconfig` 新增 `siteconfig_directory_item`，统一管理友站链接（`FRIEND_LINK`）、合作商家（`PARTNER`）与推广展示（`PROMO`），经 `/partners/`、`/links/`、五栏页脚与超管 `/manage/directory/` 安全维护。
 
+---
+
+## ADR-031：站内公告条与版本记忆公告弹窗（2026-12-07）
+
+- **状态**：已批准。
+- **背景**：社区在活动期、版本升级或维护期间需要向来访成员及时传递说明，既不能每次刷新页面强行弹窗扰民，也不能缺少首次必达提醒。
+- **决策**：
+  1. 在 `apps.siteconfig` 新增 `siteconfig_announcement`，支持 Markdown 正文、级别分类（`INFO` / `EVENT` / `WARNING`）、顶部公告条开关（`show_banner`）、首次自动弹窗开关（`show_modal`）与递增版本号 `version`。
+  2. 前端以原生 `<dialog>` 渲染公告弹窗并使用 `localStorage` 记录已读键 `id:version`；管理员未发布新版本前不重复弹窗，同时用户可随时点击首页顶部公告条再次打开查看。
+  3. 仅超管可通过 `/manage/announcements/` 创建、启停或刷新公告版本，所有操作记录进 `siteconfig_change_log`。
+
+
 

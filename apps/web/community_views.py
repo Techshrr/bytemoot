@@ -44,6 +44,7 @@ from apps.siteconfig.models import (
     ChangeLog,
     CommunityDirectoryItem,
     RegistrationPolicy,
+    SiteAnnouncement,
     SiteSettings,
 )
 from apps.web.avatars import render_cartoon_avatar_svg
@@ -61,6 +62,73 @@ class DirectoryItemForm(forms.Form):
     badge_text = forms.CharField(label="角标标签（可选）", max_length=32, required=False)
     description = forms.CharField(label="简介说明", max_length=240, required=False)
     sort_order = forms.IntegerField(label="排序权重", initial=10, min_value=-1000, max_value=10000)
+
+
+class AnnouncementForm(forms.Form):
+    title = forms.CharField(label="公告标题", max_length=120)
+    level = forms.ChoiceField(label="公告类型", choices=SiteAnnouncement.Level.choices)
+    body_md = forms.CharField(
+        label="公告内容（支持 Markdown）", max_length=8000, widget=forms.Textarea
+    )
+    show_banner = forms.BooleanField(label="首页顶部展示公告条", required=False, initial=True)
+    show_modal = forms.BooleanField(
+        label="首次访问自动弹出公告弹窗", required=False, initial=True
+    )
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+@never_cache
+@csrf_protect
+def manage_announcements(request):
+    if not request.user.is_authenticated:
+        return redirect("login")
+    if not request.user.is_superuser:
+        raise PermissionDenied()
+    form = AnnouncementForm(request.POST if request.method == "POST" else None)
+    status = 200
+    if request.method == "POST":
+        action = request.POST.get("action", "create")
+        if action in ("toggle", "bump", "delete"):
+            ann = get_object_or_404(SiteAnnouncement, pk=request.POST.get("announcement_id"))
+            with transaction.atomic():
+                if action == "toggle":
+                    ann.is_active = not ann.is_active
+                    ann.save(update_fields=["is_active", "updated_at"])
+                elif action == "bump":
+                    ann.version += 1
+                    ann.is_active = True
+                    ann.show_modal = True
+                    ann.save(update_fields=["version", "is_active", "show_modal", "updated_at"])
+                else:
+                    ann.delete()
+                ChangeLog.objects.create(
+                    actor=request.user,
+                    subject="announcement_updated",
+                    new_values={"action": action, "title": ann.title},
+                    reason=f"全站公告变更（{action}）：{ann.title}",
+                )
+            return redirect("manage-announcements")
+        status = 400
+        if form.is_valid():
+            with transaction.atomic():
+                created = SiteAnnouncement.objects.create(
+                    created_by=request.user,
+                    **form.cleaned_data,
+                )
+                ChangeLog.objects.create(
+                    actor=request.user,
+                    subject="announcement_updated",
+                    new_values={"action": "create", "title": created.title},
+                    reason=f"发布新全站公告：{created.title}",
+                )
+            return redirect("manage-announcements")
+    items = SiteAnnouncement.objects.order_by("-updated_at", "-id")
+    return render(
+        request,
+        "web/manage_announcements.html",
+        {"form": form, "items": items},
+        status=status,
+    )
 
 
 @require_safe
@@ -167,6 +235,7 @@ def public_moderation_log(request):
                 "lottery_cancelled",
                 "registration_policy_updated",
                 "directory_updated",
+                "announcement_updated",
             )
         )
         .order_by("-created_at", "-pk")[:30]

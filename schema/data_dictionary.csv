@@ -280,3 +280,14 @@ siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推�
 siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,is_active,BOOLEAN,否,TRUE,是否启用展示,PK(id),idx_directory_kind_active,下线条目而不删审计记录。
 siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,created_at,TIMESTAMPTZ,否,now(),创建时间,PK(id),,创建时间。
 siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,updated_at,TIMESTAMPTZ,否,now(),更新时间,PK(id),,更新时间。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_announcement_active,公告主键。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,title,VARCHAR(120),否,无,公告标题,PK(id),,展示于顶部公告条与弹窗头部。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,body_md,TEXT,否,无,公告 Markdown 正文,PK(id),,弹窗内以安全 Markdown 渲染。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,level,VARCHAR(16),否,INFO,INFO / EVENT / WARNING,CHECK(level in enum),,区分普通公告、活动提示与系统维护。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,show_banner,BOOLEAN,否,TRUE,是否在首页信息流顶部展示公告条,PK(id),,支持随时点击重看。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,show_modal,BOOLEAN,否,TRUE,首次访问是否自动打开弹窗,PK(id),,配合 id:version 实现版本内单次提醒。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,is_active,BOOLEAN,否,TRUE,是否正在生效,PK(id),idx_announcement_active,仅展示生效中的最新一条公告。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,version,INTEGER,否,1,公告内容版本号（>=1）,CHECK(version>=1),,更新公告后递增即可重新触发一次提醒。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,created_by_id,BIGINT FK accounts_user.id,是,,发布或最后编辑的管理员；ON DELETE SET NULL,FK(created_by_id),,关联发布者。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,created_at,TIMESTAMPTZ,否,now(),发布时间,PK(id),,发布时间。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,updated_at,TIMESTAMPTZ,否,now(),更新时间,PK(id),idx_announcement_active,最后更新时间。

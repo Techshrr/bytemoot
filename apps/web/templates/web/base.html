@@ -31,31 +31,34 @@
         <form class="header-search" method="get" action="{% url 'search' %}" role="search" aria-label="全站搜索">
           <input type="search" name="q" value="{{ request.GET.q|default:'' }}" placeholder="搜索 (/ 或 Ctrl+K)" maxlength="100" aria-label="搜索主题" data-global-search>
           <button type="submit" class="header-search-btn" aria-label="搜索">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.5"/>
-              <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-            </svg>
+            {% icon "search" 14 %}
           </button>
         </form>
         {% block account_nav %}
           <nav class="account-links" aria-label="账户">
-            <button type="button" class="btn-secondary btn-sm theme-toggle" data-theme-toggle hidden>主题: 自动</button>
+            <button type="button" class="icon-btn theme-toggle" data-theme-toggle data-theme-mode="auto" hidden aria-label="切换主题（当前：跟随系统）" title="切换主题（当前：跟随系统）">
+              <span class="theme-icon-auto">{% icon "monitor" 15 %}</span>
+              <span class="theme-icon-dark">{% icon "moon" 15 %}</span>
+              <span class="theme-icon-light">{% icon "sun" 15 %}</span>
+            </button>
             {% if request.user.is_authenticated %}
-              <a class="account-pill" href="{% url 'checkin-hub' %}" title="签到中心">🍗</a>
+              <a class="icon-btn" href="{% url 'checkin-hub' %}" title="每日签到" aria-label="每日签到">{% icon "calendar-check" 15 %}</a>
               <a class="account-handle" href="{% url 'member-profile' request.user.pk %}">{{ request.user.username }}</a>
-              <a href="{% url 'notifications' %}">通知</a>
-              <a href="{% url 'edit-profile' %}">设置</a>
+              <a class="icon-btn" href="{% url 'notifications' %}" title="通知" aria-label="通知">{% icon "bell" 15 %}</a>
+              <a class="icon-btn" href="{% url 'edit-profile' %}" title="设置" aria-label="设置">{% icon "settings" 15 %}</a>
               {% if can_review_reports %}<a href="{% url 'report-queue' %}">审核</a>{% endif %}
               {% if request.user.is_superuser %}<a href="{% url 'manage-registration' %}">管理</a>{% endif %}
               {% block logout_control %}
                 <form method="post" action="{% url 'logout' %}">
                   {% csrf_token %}
-                  <button type="submit" class="btn-secondary btn-sm">退出</button>
+                  <button type="submit" class="btn-secondary btn-sm icon-inline-btn">{% icon "log-out" 13 %}<span>退出</span></button>
                 </form>
               {% endblock %}
             {% else %}
-              <a class="btn-link btn-secondary btn-sm" href="{% url 'login' %}">登录</a>
-              <a class="btn-link btn-sm" href="{% url 'signup' %}">注册</a>
+              <a class="btn-link btn-sm" href="{% url 'login' %}">登录</a>
+              {% if site.reg_mode != "CLOSED" %}
+                <a class="btn-link btn-secondary btn-sm" href="{% url 'signup' %}">注册</a>
+              {% endif %}
             {% endif %}
           </nav>
         {% endblock %}
@@ -70,7 +73,7 @@
     {% block sidebar %}{% endblock %}
   </div>
   <div class="floating-dock" aria-label="快捷悬浮工具">
-    <button type="button" class="fab-btn" data-back-to-top hidden aria-label="返回顶部" title="返回顶部">↑</button>
+    <button type="button" class="fab-btn" data-back-to-top hidden aria-label="返回顶部" title="返回顶部">{% icon "arrow-up" 16 %}</button>
   </div>
   {% block footer %}
     <footer class="site-footer">
@@ -104,7 +107,7 @@
           <h3>社区互动</h3>
           <ul>
             <li><a href="{% url 'lottery-hub' %}">幸运抽奖大厅</a></li>
-            <li><a href="{% url 'checkin-hub' %}">每日签到 🍗</a></li>
+            <li><a href="{% url 'checkin-hub' %}">每日签到中心</a></li>
             <li><a href="{% url 'invites-hub' %}">邀请好友注册</a></li>
             <li><a href="{% url 'moderation-log' %}">公开管理记录</a></li>
           </ul>
@@ -119,8 +122,9 @@
         </div>
       </div>
       <div class="site-footer-bottom">
-        <span class="mono-meta">{{ site.site_name|default:"ByteMoot" }} · Geek Infrastructure &amp; Deal Community</span>
-        <span class="mono-meta">Strict Self-Hosted Security Baseline</span>
+        <span class="footer-brand mono-meta">{{ site.site_name|default:"ByteMoot" }} · Geek Community</span>
+        <span class="footer-ip mono-meta">{% icon "globe" 13 %}<span>IP: {{ client_ip|default:"unknown" }}</span></span>
+        <span class="footer-security mono-meta">Self-Hosted Security Baseline</span>
       </div>
     </footer>
   {% endblock %}

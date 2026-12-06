@@ -101,3 +101,48 @@ class CommunityDirectoryItem(models.Model):
                 name="directory_kind_valid",
             ),
         ]
+
+
+class SiteAnnouncement(models.Model):
+    class Level(models.TextChoices):
+        INFO = "INFO", "公告"
+        EVENT = "EVENT", "活动"
+        WARNING = "WARNING", "维护"
+
+    title = models.CharField(max_length=120)
+    body_md = models.TextField()
+    level = models.CharField(
+        max_length=16, choices=Level, default=Level.INFO, db_default=Level.INFO
+    )
+    show_banner = models.BooleanField(default=True, db_default=True)
+    show_modal = models.BooleanField(default=True, db_default=True)
+    is_active = models.BooleanField(default=True, db_default=True)
+    version = models.PositiveIntegerField(default=1, db_default=1)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "siteconfig_announcement"
+        indexes = [
+            models.Index(
+                fields=["is_active", "-updated_at", "-id"],
+                name="idx_announcement_active",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(level__in=["INFO", "EVENT", "WARNING"]),
+                name="announcement_level_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(version__gte=1),
+                name="announcement_version_positive",
+            ),
+        ]

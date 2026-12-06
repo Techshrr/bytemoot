@@ -17,7 +17,7 @@
           <div class="form-actions">
             <form method="post" action="{% url 'reroll-avatar' %}" class="inline-action">
               {% csrf_token %}
-              <button type="submit" class="btn-secondary btn-sm">🎲 随机换一套卡通头像</button>
+              <button type="submit" class="btn-secondary btn-sm icon-inline-btn">{% icon "shuffle" 14 %}<span>随机换一套卡通头像</span></button>
             </form>
           </div>
         </div>

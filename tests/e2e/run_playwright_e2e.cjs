@@ -162,14 +162,31 @@ async function runEngine(engineName) {
           svgAvatars: document.querySelectorAll('img[src*="/avatars/generated/"]').length,
           quickLinks: document.querySelectorAll(".quick-hub-list a").length,
           footerCols: document.querySelectorAll(".site-footer-grid .footer-col").length,
+          footerIpText: (document.querySelector(".site-footer-bottom .footer-ip")?.textContent || "").trim(),
+          hasPinFlag: Boolean(document.querySelector(".title-flag-pin")),
+          hasReadonlyBadge: Boolean(document.querySelector(".badge-readonly")),
+          hasAnnouncementBar: Boolean(document.querySelector(".announcement-bar")),
         }));
         assert(homeLayout.hasLeftDock, "Missing 3-column .left-dock on home");
         assert(homeLayout.svgAvatars >= 1, "Expected SVG cartoon avatars on home");
         assert(homeLayout.quickLinks === 6, `Expected 6 quick hub links, got ${homeLayout.quickLinks}`);
         assert(homeLayout.footerCols === 5, `Expected 5 footer columns, got ${homeLayout.footerCols}`);
+        assert(homeLayout.footerIpText.startsWith("IP:"), `Missing footer center IP, got "${homeLayout.footerIpText}"`);
+        assert(homeLayout.hasPinFlag, "Missing trailing Pin flag on pinned topic");
+        assert(homeLayout.hasReadonlyBadge, "Missing red 只读 badge on locked topic");
+        assert(homeLayout.hasAnnouncementBar, "Missing homepage announcement bar");
 
-        // Verify unified single-email OTP form.
+        // Open and dismiss announcement modal cleanly via native <dialog>.
+        await page.locator("[data-open-announcement]").click();
+        await page.locator("#site-announcement-dialog[open]").waitFor({ timeout: 3000 });
+        await page.locator("[data-dismiss-announcement]").click();
+        assert.equal(await page.locator("#site-announcement-dialog[open]").count(), 0);
+
+        // Verify unified single-email OTP form and zero theme toggle on auth pages.
+        await page.goto(`${BASE_URL}/accounts/login/`, { waitUntil: "networkidle" });
+        assert.equal(await page.locator("[data-theme-toggle]").count(), 0, "Login page should not render theme toggle");
         await page.goto(`${BASE_URL}/accounts/login/code/`, { waitUntil: "networkidle" });
+        assert.equal(await page.locator("[data-theme-toggle]").count(), 0, "OTP login page should not render theme toggle");
         const otpEmails = await page.locator('main input[name="email"]').count();
         assert.equal(otpEmails, 1, `Expected 1 email input on /accounts/login/code/, got ${otpEmails}`);
 
@@ -186,7 +203,9 @@ async function runEngine(engineName) {
           `Expected /topics/1/ -> /t/1, got ${page.url()}`
         );
 
-        // Verify progressive code block syntax highlight tokens, copy & collapse controls.
+        // Verify HOT reply highlight card and progressive code block tokens, copy & frosted collapse overlay.
+        assert(await page.locator(".is-hot-reply .badge-hot-ribbon").count() >= 1, "Missing HOT reply highlight card on /t/1");
+        assert(await page.locator(".code-fold-bar.is-overlay").count() >= 1, "Missing frosted code fold overlay on /t/1");
         await page.locator(".code-copy-btn").first().waitFor({ timeout: 5000 });
         const tokenCount = await page
           .locator(".code-block-shell .tok-keyword, .code-block-shell .tok-comment, .code-block-shell .tok-number")

@@ -9,45 +9,71 @@
 {% block left_rail %}
   <nav class="left-dock" aria-label="版块分类">
     <a class="dock-link{% if active_filter == 'all' %} is-active{% endif %}" href="{% url 'home' %}">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/></svg>
+      {% icon "layout-grid" 15 %}
       <span>全部</span>
     </a>
     <a class="dock-link{% if active_filter == 'tech' %} is-active{% endif %}" href="{% url 'home' %}?filter=tech">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5M9 3l-2 10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      {% icon "code-2" 15 %}
       <span>技术</span>
     </a>
     <a class="dock-link{% if active_filter == 'bench' %} is-active{% endif %}" href="{% url 'home' %}?filter=bench">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 12.5h11M4 10V6.5M8 10V3.5M12 10V5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      {% icon "bar-chart-3" 15 %}
       <span>测评</span>
     </a>
     <a class="dock-link{% if active_filter == 'trade' %} is-active{% endif %}" href="{% url 'home' %}?filter=trade">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 5.5h10M10.5 3L13 5.5 10.5 8M13 10.5H3M5.5 8L3 10.5 5.5 13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      {% icon "arrow-left-right" 15 %}
       <span>交易</span>
     </a>
     <a class="dock-link{% if active_filter == 'promo' %} is-active{% endif %}" href="{% url 'home' %}?filter=promo">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 7.5v1a2 2 0 002 2h1l4.5 2.5V3L6 5.5H5a2 2 0 00-2 2zM13 6v4" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      {% icon "megaphone" 15 %}
       <span>推广</span>
     </a>
     <a class="dock-link{% if active_filter == 'lottery' %} is-active{% endif %}" href="{% url 'home' %}?filter=lottery">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2.5" y="6.5" width="11" height="7" rx="1.2" stroke="currentColor" stroke-width="1.4"/><path d="M2.5 9h11M8 6.5v7M6.5 6.5c-1.5 0-2-1.8-.5-2.5 1.3-.6 2 1.2 2 2.5M9.5 6.5c1.5 0 2-1.8.5-2.5-1.3-.6-2 1.2-2 2.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+      {% icon "gift" 15 %}
       <span>抽奖</span>
     </a>
     <a class="dock-link{% if active_filter == 'help' %} is-active{% endif %}" href="{% url 'home' %}?filter=help">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M6.4 6.2a1.7 1.7 0 112.9 1.2c-.5.5-1.3.8-1.3 1.8M8 11.8v.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      {% icon "help-circle" 15 %}
       <span>求助</span>
     </a>
     <div class="dock-sep" aria-hidden="true"></div>
     <a class="dock-link" href="{% url 'checkin-hub' %}">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      {% icon "calendar-check" 15 %}
       <span>签到</span>
     </a>
     <a class="dock-link" href="{% url 'node-directory' %}">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="4" cy="4" r="1.6" stroke="currentColor" stroke-width="1.3"/><circle cx="12" cy="4" r="1.6" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="12" r="1.6" stroke="currentColor" stroke-width="1.3"/><path d="M5.2 5l2.1 5.5M10.8 5l-2.1 5.5M5.6 4h4.8" stroke="currentColor" stroke-width="1.2"/></svg>
+      {% icon "network" 15 %}
       <span>节点</span>
     </a>
   </nav>
 {% endblock %}
 {% block content %}
+  {% if active_announcement %}
+    {% if active_announcement.show_banner %}
+      <div class="announcement-bar is-{{ active_announcement.level|lower }}" role="region" aria-label="社区公告">
+        <span class="announcement-bar-icon">{% icon "megaphone" 14 %}</span>
+        <span class="badge {% if active_announcement.level == 'WARNING' %}badge-progress{% elif active_announcement.level == 'EVENT' %}badge-lottery{% else %}badge-tech{% endif %}">{{ active_announcement.get_level_display }}</span>
+        <span class="announcement-bar-title">{{ active_announcement.title }}</span>
+        <button type="button" class="btn-secondary btn-sm announcement-open-btn" data-open-announcement>查看详情</button>
+      </div>
+    {% endif %}
+    <dialog id="site-announcement-dialog" class="announcement-dialog" aria-labelledby="announcement-dialog-title" data-announcement-key="{{ active_announcement.pk }}:{{ active_announcement.version }}" data-announcement-auto="{% if active_announcement.show_modal %}1{% else %}0{% endif %}">
+      <div class="announcement-dialog-head">
+        <div class="announcement-dialog-title-wrap">
+          <span class="badge {% if active_announcement.level == 'WARNING' %}badge-progress{% elif active_announcement.level == 'EVENT' %}badge-lottery{% else %}badge-tech{% endif %}">{{ active_announcement.get_level_display }}</span>
+          <h2 id="announcement-dialog-title">{{ active_announcement.title }}</h2>
+        </div>
+        <button type="button" class="icon-btn" data-close-announcement aria-label="关闭公告弹窗">{% icon "x" 16 %}</button>
+      </div>
+      <div class="announcement-dialog-body prose">
+        {{ active_announcement.body_md|discussion_markdown }}
+      </div>
+      <div class="announcement-dialog-foot">
+        <span class="meta-text mono-meta">更新于 {{ active_announcement.updated_at|date:"Y-m-d H:i" }} · v{{ active_announcement.version }}</span>
+        <button type="button" class="btn-sm" data-dismiss-announcement>我知道了（不再提醒）</button>
+      </div>
+    </dialog>
+  {% endif %}
   <div class="feed-head-bar">
     {% include "web/partials/feed_toolbar.html" %}
     {% if page.paginator.num_pages > 1 %}
@@ -89,10 +115,13 @@
           <h2>{{ site.site_name }}</h2>
           <p class="meta-text">{{ site.site_description }}</p>
         </div>
-        <div class="form-actions">
-          <a class="btn-link btn-sm" href="{% url 'login' %}">密码登录</a>
-          <a class="btn-link btn-secondary btn-sm" href="{% url 'login-code' %}">验证码登录</a>
-          <a class="btn-link btn-secondary btn-sm" href="{% url 'signup' %}">注册</a>
+        <div class="member-card-actions">
+          <a class="btn-link btn-full" href="{% url 'login' %}">登录社区</a>
+          {% if site.reg_mode != "CLOSED" %}
+            <a class="btn-link btn-secondary btn-sm btn-full" href="{% url 'signup' %}">注册新账号</a>
+          {% else %}
+            <p class="meta-text guest-closed-hint">当前未开放公开注册，支持密码或邮箱验证码登录。</p>
+          {% endif %}
         </div>
       {% else %}
         <div class="member-card-top">
@@ -102,22 +131,22 @@
           <div class="member-card-id">
             <a class="member-card-handle" href="{% url 'member-profile' request.user.pk %}">{{ request.user.username }}</a>
             <div class="member-card-icons">
-              <a href="{% url 'member-profile' request.user.pk %}" title="个人主页">主页</a>
-              <a href="{% url 'notifications' %}" title="站内通知">通知{% if user_card_stats.unread_notifications %}({{ user_card_stats.unread_notifications }}){% endif %}</a>
-              <a href="{% url 'bookmarks' %}" title="我的收藏">收藏</a>
-              <a href="{% url 'edit-profile' %}" title="个人设置">设置</a>
+              <a href="{% url 'member-profile' request.user.pk %}" title="个人主页">{% icon "user" 13 %}<span>主页</span></a>
+              <a href="{% url 'notifications' %}" title="站内通知">{% icon "bell" 13 %}<span>{% if user_card_stats.unread_notifications %}{{ user_card_stats.unread_notifications }}{% else %}通知{% endif %}</span></a>
+              <a href="{% url 'bookmarks' %}" title="我的收藏">{% icon "bookmark" 13 %}<span>收藏</span></a>
+              <a href="{% url 'edit-profile' %}" title="个人设置">{% icon "settings" 13 %}<span>设置</span></a>
             </div>
           </div>
         </div>
         <div class="member-stats-matrix mono-meta">
           <div class="stat-cell"><span>等级</span><strong>Lv.{{ economy_summary.progress.level }} {{ economy_summary.progress.title }}</strong></div>
-          <div class="stat-cell"><span>主题帖</span><strong>{{ user_card_stats.topics }}</strong></div>
-          <div class="stat-cell"><span>鸡腿</span><strong>🍗 {{ economy_summary.progress.drumsticks }}</strong></div>
-          <div class="stat-cell"><span>评论数</span><strong>{{ user_card_stats.replies }}</strong></div>
+          <div class="stat-cell"><span>主题</span><strong>{{ user_card_stats.topics }}</strong></div>
+          <div class="stat-cell"><span>鸡腿</span><strong>{{ economy_summary.progress.drumsticks }}</strong></div>
+          <div class="stat-cell"><span>评论</span><strong>{{ user_card_stats.replies }}</strong></div>
           <div class="stat-cell"><span>连签</span><strong>{{ economy_summary.streak }} 天</strong></div>
           <div class="stat-cell"><span>收藏</span><strong>{{ user_card_stats.bookmarks }}</strong></div>
-          <div class="stat-cell"><span>今日签到</span><strong>{% if economy_summary.checked_in %}+{{ economy_summary.today_checkin_drumsticks }} 🍗{% else %}待领 3–10{% endif %}</strong></div>
-          <div class="stat-cell"><span>免费投喂</span><strong>剩 {{ economy_summary.today_feed_remaining }}/{{ economy_summary.today_feed_quota }}</strong></div>
+          <div class="stat-cell"><span>今日签到</span><strong>{% if economy_summary.checked_in %}+{{ economy_summary.today_checkin_drumsticks }}{% else %}待领{% endif %}</strong></div>
+          <div class="stat-cell"><span>免费投喂</span><strong>{{ economy_summary.today_feed_remaining }}/{{ economy_summary.today_feed_quota }}</strong></div>
         </div>
         <progress class="exp-progress" value="{{ economy_summary.progress.progress_percent }}" max="100" aria-label="等级升级进度"></progress>
         <div class="sidebar-progress-meta mono-meta">
@@ -130,14 +159,14 @@
         </div>
         <div class="member-card-actions">
           {% if sidebar_nodes %}
-            <a class="btn-link btn-publish btn-full" href="{% url 'new-topic' sidebar_nodes.0.slug %}">+ 发帖 / 发起抽奖</a>
+            <a class="btn-link btn-publish btn-full icon-inline-btn" href="{% url 'new-topic' sidebar_nodes.0.slug %}">{% icon "plus" 15 %}<span>发帖 / 发起抽奖</span></a>
           {% endif %}
           {% if economy_summary.checked_in %}
-            <a class="btn-link btn-secondary btn-sm btn-full" href="{% url 'checkin-hub' %}">今日已签 (+{{ economy_summary.today_checkin_drumsticks }} 🍗) · 排行榜</a>
+            <a class="btn-link btn-secondary btn-sm btn-full" href="{% url 'checkin-hub' %}">今日已签 (+{{ economy_summary.today_checkin_drumsticks }}) · 排行榜</a>
           {% else %}
             <form method="post" action="{% url 'checkin-claim' %}" class="inline-action-full">
               {% csrf_token %}
-              <button type="submit" class="btn-secondary btn-sm btn-full">每日签到领 3–10 🍗</button>
+              <button type="submit" class="btn-secondary btn-sm btn-full">每日签到领鸡腿</button>
             </form>
           {% endif %}
         </div>
@@ -147,12 +176,12 @@
     <section class="sidebar-panel quick-hub-panel" aria-label="快捷功能区">
       <h2 class="sidebar-subhead">快捷功能区</h2>
       <ul class="quick-hub-list">
-        <li><a href="{% url 'featured-topics' %}"><span>推荐阅读</span><span class="mono-meta">精选</span></a></li>
-        <li><a href="{% url 'moderation-log' %}"><span>管理记录</span><span class="mono-meta">公示</span></a></li>
-        <li><a href="{% url 'lottery-hub' %}"><span>幸运抽奖</span><span class="mono-meta">活动</span></a></li>
-        <li><a href="{% url 'invites-hub' %}"><span>邀请好友</span><span class="mono-meta">150 🍗</span></a></li>
-        <li><a href="{% url 'partners-directory' %}"><span>合作商家</span><span class="mono-meta">推荐</span></a></li>
-        <li><a href="{% url 'links-directory' %}"><span>友站链接</span><span class="mono-meta">导航</span></a></li>
+        <li><a href="{% url 'featured-topics' %}"><span class="hub-link-label">{% icon "sparkles" 14 %}<span>推荐阅读</span></span><span class="mono-meta">精选</span></a></li>
+        <li><a href="{% url 'moderation-log' %}"><span class="hub-link-label">{% icon "shield-check" 14 %}<span>管理记录</span></span><span class="mono-meta">公示</span></a></li>
+        <li><a href="{% url 'lottery-hub' %}"><span class="hub-link-label">{% icon "gift" 14 %}<span>幸运抽奖</span></span><span class="mono-meta">活动</span></a></li>
+        <li><a href="{% url 'invites-hub' %}"><span class="hub-link-label">{% icon "user-plus" 14 %}<span>邀请好友</span></span><span class="mono-meta">兑换</span></a></li>
+        <li><a href="{% url 'partners-directory' %}"><span class="hub-link-label">{% icon "store" 14 %}<span>合作商家</span></span><span class="mono-meta">推荐</span></a></li>
+        <li><a href="{% url 'links-directory' %}"><span class="hub-link-label">{% icon "link-2" 14 %}<span>友站链接</span></span><span class="mono-meta">导航</span></a></li>
       </ul>
     </section>
 

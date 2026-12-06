@@ -1,0 +1,60 @@
+{% extends "web/base.html" %}
+{% load discussion_text %}
+{% block title %}全站公告管理 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <div>
+      <h1>全站公告与弹窗管理</h1>
+      <p class="meta-text">支持在首页顶部展示轻量公告条与基于版本号单次记忆的首次访问公告弹窗。</p>
+    </div>
+    <a class="btn-link btn-secondary btn-sm" href="{% url 'home' %}">返回首页</a>
+  </div>
+  <section class="hub-card" aria-label="发布新公告">
+    <h2>发布全站公告</h2>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button type="submit">发布公告</button>
+    </form>
+  </section>
+  <section aria-labelledby="announcement-list-heading">
+    <h2 id="announcement-list-heading">已有公告（{{ items|length }}）</h2>
+    <ul class="plain-list">
+      {% for ann in items %}
+        <li class="feed-item">
+          <div class="feed-item-main">
+            <div>
+              <span class="badge {% if ann.level == 'WARNING' %}badge-progress{% elif ann.level == 'EVENT' %}badge-lottery{% else %}badge-tech{% endif %}">{{ ann.get_level_display }}</span>
+              <strong>{{ ann.title }}</strong>
+              <span class="mono-meta">v{{ ann.version }}</span>
+              {% if not ann.is_active %}<span class="badge badge-done">已停用</span>{% endif %}
+            </div>
+            <span class="meta-text mono-meta">横幅：{% if ann.show_banner %}开{% else %}关{% endif %} · 首次弹窗：{% if ann.show_modal %}开{% else %}关{% endif %} · 更新于 {{ ann.updated_at|date:"Y-m-d H:i" }}</span>
+          </div>
+          <div class="feed-item-side form-actions">
+            <form method="post" class="inline-action">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="bump">
+              <input type="hidden" name="announcement_id" value="{{ ann.pk }}">
+              <button type="submit" class="btn-secondary btn-sm">推新提醒 (v+1)</button>
+            </form>
+            <form method="post" class="inline-action">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="toggle">
+              <input type="hidden" name="announcement_id" value="{{ ann.pk }}">
+              <button type="submit" class="btn-secondary btn-sm">{% if ann.is_active %}停用{% else %}启用{% endif %}</button>
+            </form>
+            <form method="post" class="inline-action">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="delete">
+              <input type="hidden" name="announcement_id" value="{{ ann.pk }}">
+              <button type="submit" class="btn-secondary btn-sm">删除</button>
+            </form>
+          </div>
+        </li>
+      {% empty %}
+        <li class="meta-text">暂无公告记录。</li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endblock %}

@@ -35,7 +35,7 @@
       <section class="lottery-card{% if lottery.status == 'DRAWN' %} is-drawn{% elif lottery.status == 'CANCELLED' %} is-cancelled{% endif %}" aria-label="幸运抽奖活动">
         <div class="lottery-card-head">
           <div>
-            <span class="badge badge-lottery">{% if lottery.status == "OPEN" %}🎁 抽奖进行中{% elif lottery.status == "DRAWN" %}🏆 已开奖公示{% else %}已取消{% endif %}</span>
+            <span class="badge badge-lottery icon-inline-badge">{% if lottery.status == "OPEN" %}{% icon "gift" 12 %}<span>抽奖进行中</span>{% elif lottery.status == "DRAWN" %}{% icon "trophy" 12 %}<span>已开奖公示</span>{% else %}<span>已取消</span>{% endif %}</span>
             <h2 class="lottery-card-title">{{ lottery.prize_title }}</h2>
           </div>
           {% if can_manage_lottery %}
@@ -56,7 +56,7 @@
           <div class="lottery-card-foot">
             {% if request.user.is_authenticated %}
               {% if user_lottery_entry %}
-                <span class="status-pill is-qualified">✅ 您已成功参与（#{{ user_lottery_entry.floor_no }} 楼有效签）</span>
+                <span class="status-pill is-qualified icon-inline-badge">{% icon "check" 13 %}<span>您已成功参与（#{{ user_lottery_entry.floor_no }} 楼有效签）</span></span>
               {% elif request.user.pk == lottery.host_id and lottery.exclude_host %}
                 <span class="meta-text">您是本场抽奖发起人（不参与抽签），可前往管理台手动或等待自动开奖。</span>
               {% elif can_reply %}
@@ -72,7 +72,7 @@
           </div>
         {% elif lottery.status == "DRAWN" %}
           <div class="lottery-winners-box">
-            <h3>🏆 中奖名单（{{ lottery_winners|length }} 位）</h3>
+            <h3 class="icon-inline-badge">{% icon "trophy" 14 %}<span>中奖名单（{{ lottery_winners|length }} 位）</span></h3>
             {% if lottery_winners %}
               <ul class="lottery-winner-list">
                 {% for winner in lottery_winners %}
@@ -208,19 +208,46 @@
         {% endif %}
       </div>
     </div>
+    {% if hot_reply %}
+      <article class="reply-card prose is-hot-reply" aria-label="热门回复">
+        <div class="reply-header">
+          <span class="reply-author-group">
+            {% include "web/partials/user_avatar.html" with author=hot_reply.author size="sm" %}
+            {% if hot_reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' hot_reply.author_id %}">{{ hot_reply.author.username }}</a> {% include "web/partials/role_badges.html" with user=hot_reply.author is_admin=hot_reply.author_is_admin is_mod=hot_reply.author_is_mod is_node_mod=hot_reply.author_is_node_mod %}{% if hot_reply.author_id == topic.author_id %} <span class="badge badge-role-op">楼主</span>{% endif %}{% endif %}
+            <span aria-hidden="true">·</span>
+            <time class="mono-meta" datetime="{{ hot_reply.created_at|date:'c' }}">{{ hot_reply.created_at|relative_zh }}</time>
+          </span>
+          <span class="reply-top-right">
+            <span class="badge-hot-ribbon">HOT</span>
+            <a class="floor-link mono-meta" href="#reply-{{ hot_reply.pk }}">#{{ hot_reply.floor_no }}</a>
+          </span>
+        </div>
+        <div class="reply-body">
+          {{ hot_reply.body_md|discussion_markdown }}
+        </div>
+        <div class="reply-actions reply-actions-bar">
+          <span class="reply-action-stat mono-meta">{% icon "thumbs-up" 13 %}<span>{{ hot_reply_feed_count }}</span></span>
+          <a class="reply-action-item" href="#reply-{{ hot_reply.pk }}">{% icon "eye" 13 %}<span>定位原楼层</span></a>
+        </div>
+      </article>
+    {% endif %}
     {% for reply in page %}
       <article id="reply-{{ reply.pk }}" class="reply-card prose{% if reply.author_id == topic.author_id %} is-op{% endif %}{% if reply.pk in winner_reply_ids %} is-lottery-winner{% endif %}">
         <div class="reply-header">
           <span class="reply-author-group">
             {% include "web/partials/user_avatar.html" with author=reply.author size="sm" %}
-            <span class="floor-badge">#{{ reply.floor_no }}</span>
             {% if reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' reply.author_id %}">{{ reply.author.username }}</a> {% include "web/partials/role_badges.html" with user=reply.author is_admin=reply.author_is_admin is_mod=reply.author_is_mod is_node_mod=reply.author_is_node_mod %}{% if reply.author_id == topic.author_id %} <span class="badge badge-role-op">楼主</span>{% endif %}{% endif %}
-            {% if reply.pk in winner_reply_ids %}<span class="badge badge-lottery">🏆 中奖楼层</span>{% endif %}
+            {% if reply.pk in winner_reply_ids %}<span class="badge badge-lottery icon-inline-badge">{% icon "trophy" 12 %}<span>中奖楼层</span></span>{% endif %}
             <span aria-hidden="true">·</span>
             <time class="mono-meta" datetime="{{ reply.created_at|date:'c' }}">{{ reply.created_at|relative_zh }}</time>
             {% if reply.edited_at %}<span class="meta-text">· 已编辑</span>{% endif %}
           </span>
-          <a class="meta-text mono-meta" href="#reply-{{ reply.pk }}">#{{ reply.floor_no }} 楼</a>
+          <span class="reply-top-right">
+            {% if hot_reply and reply.pk == hot_reply.pk %}
+              <span class="badge-hot-ribbon">HOT</span>
+            {% endif %}
+            <a class="floor-link mono-meta" href="#reply-{{ reply.pk }}">#{{ reply.floor_no }}</a>
+          </span>
         </div>
         {% if reply.reply_to_id %}
           <div class="reply-quote-ref">
@@ -241,28 +268,28 @@
         {% for image in reply.visible_images %}
           <p><a href="{% url 'attachment-image' image.asset_id %}">查看附件 {{ forloop.counter }}</a></p>
         {% endfor %}
-        <div class="reply-actions">
-          {% if can_reply %}
-            <button type="button" class="btn-secondary btn-sm" data-reply-to-id="{{ reply.pk }}" data-reply-floor="{{ reply.floor_no }}">回复此楼</button>
-          {% endif %}
+        <div class="reply-actions reply-actions-bar">
           {% with r_feed=reply_feed_counts|dict_get:reply.pk %}
             {% if request.user.is_authenticated and request.user.pk != reply.author_id and can_view_content %}
               <form method="post" action="{% url 'feed-post' 'REPLY' reply.pk %}" class="inline-action">
                 {% csrf_token %}
-                <button type="submit" class="btn-secondary btn-sm">🍗 投喂{% if r_feed %} ({{ r_feed }}){% endif %}</button>
+                <button type="submit" class="reply-action-item">{% icon "thumbs-up" 13 %}<span>{{ r_feed|default:0 }}</span></button>
               </form>
             {% elif r_feed %}
-              <span class="meta-text mono-meta">🍗 {{ r_feed }}</span>
+              <span class="reply-action-stat mono-meta">{% icon "thumbs-up" 13 %}<span>{{ r_feed }}</span></span>
             {% endif %}
           {% endwith %}
+          {% if can_reply %}
+            <button type="button" class="reply-action-item" data-reply-to-id="{{ reply.pk }}" data-reply-floor="{{ reply.floor_no }}">{% icon "quote" 13 %}<span>回复</span></button>
+          {% endif %}
           {% if request.user.is_authenticated %}
-            <a class="meta-text" href="{% url 'report-reply' topic.pk reply.pk %}">举报</a>
+            <a class="reply-action-item" href="{% url 'report-reply' topic.pk reply.pk %}">{% icon "flag" 13 %}<span>举报</span></a>
           {% endif %}
           {% if reply.can_edit %}
-            <a class="meta-text" href="{% url 'edit-reply' topic.pk reply.pk %}">编辑</a>
+            <a class="reply-action-item" href="{% url 'edit-reply' topic.pk reply.pk %}">{% icon "pencil" 13 %}<span>编辑</span></a>
           {% endif %}
           {% if reply.can_view_revisions %}
-            <a class="meta-text" href="{% url 'reply-revisions' topic.pk reply.pk %}">修订历史</a>
+            <a class="reply-action-item" href="{% url 'reply-revisions' topic.pk reply.pk %}">修订</a>
           {% endif %}
         </div>
         {% if reply.can_edit %}

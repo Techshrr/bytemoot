@@ -110,9 +110,10 @@ from apps.search.services import (
     search_topics,
 )
 from apps.siteconfig.indexing import indexing_enabled
-from apps.siteconfig.models import RegistrationPolicy, SiteSettings
+from apps.siteconfig.models import RegistrationPolicy, SiteAnnouncement
 from apps.siteconfig.services import PolicyConflict, update_registration_policy
 from apps.web.client_address import client_address, client_network_key
+from apps.web.context_processors import load_site_context
 from common.rate_limit import auth_budget as _common_auth_budget
 from common.rate_limit import request_budget as _common_request_budget
 
@@ -1124,6 +1125,19 @@ def topic_detail(request, topic_id):
                 None,
             )
             can_manage_lottery_flag = can_manage_lottery(request.user, lottery)
+    hot_reply = None
+    hot_reply_feed_count = 0
+    if not author_only and page.number == 1 and reply_feed_counts:
+        best_reply = None
+        best_count = 0
+        for item in page:
+            cnt = reply_feed_counts.get(item.pk, 0)
+            if cnt > best_count:
+                best_count = cnt
+                best_reply = item
+        if best_reply is not None and best_count >= 1:
+            hot_reply = best_reply
+            hot_reply_feed_count = best_count
     response = render(
         request, "web/topic_detail.html",
         {"topic": topic, "page": page, "can_reply": can_reply, "form": form,
@@ -1131,6 +1145,8 @@ def topic_detail(request, topic_id):
          "author_only": author_only,
          "topic_feed_count": topic_feed_count,
          "reply_feed_counts": reply_feed_counts,
+         "hot_reply": hot_reply,
+         "hot_reply_feed_count": hot_reply_feed_count,
          "lottery": lottery,
          "lottery_entry_count": len(lottery_entries),
          "lottery_winners": lottery_winners,
@@ -1790,7 +1806,7 @@ def home(request):
     topics = _annotate_topic_feed(topics)
     topics, feed_ctx = _apply_feed_controls(topics, request.GET)
     page = Paginator(topics, 30).get_page(request.GET.get("page"))
-    site = SiteSettings.objects.filter(pk=1).first() or SiteSettings()
+    site = load_site_context()
     sidebar_nodes = list(
         public_nodes()
         .only("slug", "name")
@@ -1807,6 +1823,15 @@ def home(request):
         .order_by("-date_joined", "-pk")[:8]
     )
     total_member_count = newest_members[0].total_active if newest_members else 0
+    active_announcement = (
+        SiteAnnouncement.objects.filter(is_active=True)
+        .only(
+            "pk", "title", "body_md", "level", "show_banner",
+            "show_modal", "version", "updated_at",
+        )
+        .order_by("-updated_at", "-pk")
+        .first()
+    )
     economy_summary = None
     user_card_stats = None
     if request.user.is_authenticated:
@@ -1828,6 +1853,7 @@ def home(request):
         "sidebar_nodes": sidebar_nodes,
         "newest_members": newest_members,
         "total_member_count": total_member_count,
+        "active_announcement": active_announcement,
         "economy_summary": economy_summary,
         "user_card_stats": user_card_stats,
         "canonical_url": request.build_absolute_uri(reverse("home")),

@@ -2,12 +2,46 @@
   "use strict";
 
   const THEME_STORAGE_KEY = "bm-theme";
+  const ANN_STORAGE_KEY = "bm-ann-seen";
   const THEME_CYCLE = ["", "dark", "light"];
   const THEME_LABELS = {
-    "": "主题: 自动",
-    dark: "主题: 暗黑",
-    light: "主题: 浅色",
+    "": "切换主题（当前：跟随系统）",
+    dark: "切换主题（当前：深色护眼）",
+    light: "切换主题（当前：浅色纸感）",
   };
+
+  function getSpriteBaseUrl() {
+    const existing = document.querySelector("svg.icon use");
+    if (existing) {
+      const href = existing.getAttribute("href") || "";
+      const hashIdx = href.indexOf("#");
+      if (hashIdx > 0) {
+        return href.slice(0, hashIdx);
+      }
+    }
+    return "/static/web/icons.svg";
+  }
+
+  function createIconEl(name, size) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "icon");
+    svg.setAttribute("width", String(size || 14));
+    svg.setAttribute("height", String(size || 14));
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(ns, "use");
+    use.setAttribute("href", getSpriteBaseUrl() + "#i-" + name);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function setButtonIconAndText(btn, iconName, text, size) {
+    btn.replaceChildren();
+    btn.appendChild(createIconEl(iconName, size || 13));
+    const span = document.createElement("span");
+    span.textContent = text;
+    btn.appendChild(span);
+  }
 
   function applyTheme(mode) {
     const root = document.documentElement;
@@ -16,9 +50,12 @@
     } else {
       root.removeAttribute("data-theme");
     }
+    const label = THEME_LABELS[mode] || THEME_LABELS[""];
     document.querySelectorAll("[data-theme-toggle]").forEach((toggle) => {
       toggle.hidden = false;
-      toggle.textContent = THEME_LABELS[mode] || THEME_LABELS[""];
+      toggle.dataset.themeMode = mode || "auto";
+      toggle.setAttribute("title", label);
+      toggle.setAttribute("aria-label", label);
     });
   }
 
@@ -166,43 +203,52 @@
 
       const copyBtn = document.createElement("button");
       copyBtn.type = "button";
-      copyBtn.className = "code-copy-btn";
-      copyBtn.textContent = "复制";
+      copyBtn.className = "code-copy-btn icon-inline-btn";
+      setButtonIconAndText(copyBtn, "copy", "复制", 12);
       copyBtn.addEventListener("click", async () => {
         try {
           await copyToClipboard(rawText);
-          copyBtn.textContent = "已复制";
+          setButtonIconAndText(copyBtn, "check", "已复制", 12);
         } catch {
-          copyBtn.textContent = "复制失败";
+          setButtonIconAndText(copyBtn, "x", "复制失败", 12);
         }
         window.setTimeout(() => {
-          copyBtn.textContent = "复制";
+          setButtonIconAndText(copyBtn, "copy", "复制", 12);
         }, 1800);
       });
 
       header.appendChild(meta);
       header.appendChild(copyBtn);
 
+      const bodyWrap = document.createElement("div");
+      bodyWrap.className = "code-block-body";
+
       pre.parentNode.insertBefore(shell, pre);
       shell.appendChild(header);
-      shell.appendChild(pre);
+      bodyWrap.appendChild(pre);
+      shell.appendChild(bodyWrap);
 
       if (lineCount > 14) {
         pre.classList.add("code-block-pre", "is-collapsed");
         const foldBar = document.createElement("div");
-        foldBar.className = "code-fold-bar";
+        foldBar.className = "code-fold-bar is-overlay";
         const foldBtn = document.createElement("button");
         foldBtn.type = "button";
-        foldBtn.className = "code-fold-btn";
-        foldBtn.textContent = "展开全部（" + lineCount + " 行）";
+        foldBtn.className = "code-fold-btn icon-inline-btn";
+        setButtonIconAndText(foldBtn, "chevron-down", "展开全部（" + lineCount + " 行）", 13);
         foldBtn.setAttribute("aria-expanded", "false");
         foldBtn.addEventListener("click", () => {
           const collapsed = pre.classList.toggle("is-collapsed");
+          foldBar.classList.toggle("is-overlay", collapsed);
           foldBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-          foldBtn.textContent = collapsed ? "展开全部（" + lineCount + " 行）" : "收起代码";
+          if (collapsed) {
+            setButtonIconAndText(foldBtn, "chevron-down", "展开全部（" + lineCount + " 行）", 13);
+          } else {
+            setButtonIconAndText(foldBtn, "chevron-up", "收起代码", 13);
+          }
         });
         foldBar.appendChild(foldBtn);
-        shell.appendChild(foldBar);
+        bodyWrap.appendChild(foldBar);
       }
     });
   }
@@ -307,6 +353,64 @@
           if (enableBox) {
             enableBox.checked = true;
           }
+        }
+      });
+    }
+
+    const annDialog = document.getElementById("site-announcement-dialog");
+    if (annDialog) {
+      const annKey = annDialog.dataset.announcementKey || "";
+      const autoOpen = annDialog.dataset.announcementAuto === "1";
+      let seenKey = "";
+      try {
+        seenKey = window.localStorage.getItem(ANN_STORAGE_KEY) || "";
+      } catch {
+        seenKey = "";
+      }
+      if (autoOpen && annKey && seenKey !== annKey && typeof annDialog.showModal === "function") {
+        try {
+          annDialog.showModal();
+        } catch {
+          // Ignore modal blockers in headless or nested contexts.
+        }
+      }
+      document.querySelectorAll("[data-open-announcement]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (typeof annDialog.showModal === "function") {
+            annDialog.showModal();
+          } else {
+            annDialog.setAttribute("open", "open");
+          }
+        });
+      });
+      document.querySelectorAll("[data-close-announcement]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (typeof annDialog.close === "function") {
+            annDialog.close();
+          } else {
+            annDialog.removeAttribute("open");
+          }
+        });
+      });
+      document.querySelectorAll("[data-dismiss-announcement]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          try {
+            if (annKey) {
+              window.localStorage.setItem(ANN_STORAGE_KEY, annKey);
+            }
+          } catch {
+            // Ignore storage restriction.
+          }
+          if (typeof annDialog.close === "function") {
+            annDialog.close();
+          } else {
+            annDialog.removeAttribute("open");
+          }
+        });
+      });
+      annDialog.addEventListener("click", (event) => {
+        if (event.target === annDialog && typeof annDialog.close === "function") {
+          annDialog.close();
         }
       });
     }

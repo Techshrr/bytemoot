@@ -26,11 +26,13 @@ from django.utils import timezone  # noqa: E402
 from apps.accounts.models import User  # noqa: E402
 from apps.accounts.services import RegistrationService  # noqa: E402
 from apps.discussions.models import Reply, Topic  # noqa: E402
+from apps.economy.models import FreeFeed  # noqa: E402
 from apps.lotteries.models import Lottery  # noqa: E402
 from apps.nodes.models import Group, Node  # noqa: E402
 from apps.siteconfig.models import (  # noqa: E402
     CommunityDirectoryItem,
     RegistrationPolicy,
+    SiteAnnouncement,
     SiteSettings,
 )
 
@@ -102,10 +104,30 @@ def main() -> None:
             "next_floor_no": 2,
         },
     )
-    Reply.objects.get_or_create(
+    reply1, _ = Reply.objects.get_or_create(
         topic=topic,
         floor_no=1,
         defaults={"author": user, "body_md": "First E2E seeded reply."},
+    )
+
+    feed_giver = User.objects.filter(username="e2efeed").first()
+    if feed_giver is None:
+        feed_giver = RegistrationService.register_email(
+            username="e2efeed",
+            email="e2efeed@example.test",
+            password="E2e-Correct-Horse-2026!",
+        )
+    User.objects.filter(pk=feed_giver.pk).update(status=User.Status.ACTIVE, is_active=True)
+    EmailAddress.objects.update_or_create(
+        user=feed_giver,
+        email="e2efeed@example.test",
+        defaults={"verified": True, "primary": True},
+    )
+    FreeFeed.objects.get_or_create(
+        giver=feed_giver,
+        target_kind=FreeFeed.TargetKind.REPLY,
+        target_id=reply1.pk,
+        defaults={"recipient": user, "feed_date": timezone.localdate()},
     )
 
     Topic.objects.update_or_create(
@@ -129,6 +151,7 @@ def main() -> None:
             "title": "HK BGP 三网测试机已出留档",
             "kind": Topic.Kind.TRADE_SELL,
             "resolution_status": Topic.ResolutionStatus.COMPLETED,
+            "is_locked": True,
             "body_md": "已成交归档。",
             "reply_count": 2,
             "next_floor_no": 3,
@@ -194,6 +217,18 @@ def main() -> None:
             "badge_text": "官方认证",
             "description": "E2E 合作商家示例",
             "sort_order": 1,
+        },
+    )
+    SiteAnnouncement.objects.update_or_create(
+        title="ByteMoot V3 极客界面升级公告",
+        defaults={
+            "body_md": "已完成全站 Lucide 图标升级、护眼柔光配色、代码块毛玻璃展开及热门回复高亮。",
+            "level": SiteAnnouncement.Level.EVENT,
+            "show_banner": True,
+            "show_modal": False,
+            "is_active": True,
+            "version": 1,
+            "created_by": user,
         },
     )
 

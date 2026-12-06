@@ -96,6 +96,11 @@ urlpatterns = [
     path('partners/', community_views.partners_directory, name='partners-directory'),
     path('links/', community_views.friend_links_directory, name='links-directory'),
     path('manage/directory/', community_views.manage_directory, name='manage-directory'),
+    path(
+        'manage/announcements/',
+        community_views.manage_announcements,
+        name='manage-announcements',
+    ),
     path('about/', community_views.static_about, name='about'),
     path('privacy/', community_views.static_privacy, name='privacy'),
     path('feed.xml', community_views.rss_feed, name='rss-feed'),

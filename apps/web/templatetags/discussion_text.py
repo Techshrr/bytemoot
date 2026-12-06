@@ -4,7 +4,9 @@ from functools import lru_cache
 from urllib.parse import urlsplit
 
 from django import template
+from django.templatetags.static import static
 from django.utils import timezone
+from django.utils.html import escape
 from django.utils.safestring import mark_safe
 from markdown_it import MarkdownIt
 
@@ -154,6 +156,27 @@ def dict_get(mapping, key):
     if isinstance(mapping, dict):
         return mapping.get(key, 0)
     return 0
+
+
+_ICON_NAME_RE = re.compile(r"^[a-z0-9-]+$")
+
+
+@register.simple_tag
+def icon(name, size=15, cls=""):
+    """Render a crisp Lucide SVG sprite <use> icon without external CDNs."""
+    clean_name = str(name or "").strip()
+    if not _ICON_NAME_RE.match(clean_name):
+        return ""
+    try:
+        px = max(10, min(int(size), 48))
+    except (TypeError, ValueError):
+        px = 15
+    extra = f" {escape(str(cls).strip())}" if cls else ""
+    href = f"{static('web/icons.svg')}#i-{clean_name}"
+    return mark_safe(
+        f'<svg class="icon{extra}" width="{px}" height="{px}" aria-hidden="true">'
+        f'<use href="{href}"></use></svg>'
+    )
 
 
 @register.filter

@@ -21,8 +21,8 @@ def analyze():
     assert rows and needed.issubset(rows[0]), "Invalid data dictionary headers"
     pairs = [(r["table_name"], r["field_name"]) for r in rows]
     counts = Counter(r["table_name"] for r in rows)
-    assert len(rows) == 281 and len(counts) == 32, (
-        f"Expected 32 tables (24+ADR-022/026/028/029/030) and 281 fields (204+ADR-022..030); "
+    assert len(rows) == 292 and len(counts) == 33, (
+        f"Expected 33 tables (24+ADR-022/026/028/029/030/031) and 292 fields (204+ADR-022..031); "
         f"got {len(counts)}/{len(rows)}"
     )
     assert len(pairs) == len(set(pairs)), "Duplicate (table, field) in dictionary"

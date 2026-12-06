@@ -21,9 +21,9 @@ def main():
     if missing: fail("Broken README links: "+", ".join(missing))
     with (ROOT/"schema/data_dictionary.csv").open(encoding="utf-8-sig",newline="") as f:
         rows=list(csv.DictReader(f))
-    if len(rows)!=281 or len({r["table_name"] for r in rows})!=32:
-        fail("Schema drift from 32 tables / 281 fields (24 baseline + ADR-022..030 additions)")
-    if len({(r["table_name"],r["field_name"]) for r in rows})!=281: fail("Duplicate schema field")
+    if len(rows)!=292 or len({r["table_name"] for r in rows})!=33:
+        fail("Schema drift from 33 tables / 292 fields (24 baseline + ADR-022..031 additions)")
+    if len({(r["table_name"],r["field_name"]) for r in rows})!=292: fail("Duplicate schema field")
     if not (ROOT/"schema/bytemoot-er-diagram.mmd").read_text(encoding="utf-8").startswith("erDiagram"):fail("Invalid ERD")
     with (ROOT/"quality/TEST-REGISTER.csv").open(encoding="utf-8-sig",newline="") as f:
         tests=list(csv.DictReader(f))
@@ -31,5 +31,5 @@ def main():
     if any(t["status"] not in {"NOT_RUN","PASS","FAIL","BLOCKED"} for t in tests):fail("Invalid test status")
     for f in ["AGENTS.md","CLAUDE.md",".github/copilot-instructions.md","docs/DEVELOPMENT-START-HERE.md"]:
         if not (ROOT/f).exists():fail("Missing AI guidance "+f)
-    print("SPEC CHECK PASS: 28 docs; 32 tables; 281 fields; 76 test cases; links/guidance present")
+    print("SPEC CHECK PASS: 28 docs; 33 tables; 292 fields; 76 test cases; links/guidance present")
 if __name__=="__main__": main()

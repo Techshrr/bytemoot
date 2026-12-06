@@ -5,16 +5,17 @@ from __future__ import annotations
 import pytest
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.accounts.models import Profile, User
 from apps.accounts.services import RegistrationService
-from apps.discussions.models import Topic
+from apps.discussions.models import Reply, Topic
 from apps.discussions.services import publish_reply, publish_topic
-from apps.economy.models import Wallet
+from apps.economy.models import FreeFeed, Wallet
 from apps.moderation.models import RoleGrant
 from apps.moderation.services import control_topic
 from apps.nodes.models import Group, Node
-from apps.siteconfig.models import CommunityDirectoryItem, RegistrationPolicy
+from apps.siteconfig.models import CommunityDirectoryItem, RegistrationPolicy, SiteAnnouncement
 
 pytestmark = pytest.mark.django_db
 PASSWORD = "hub-test-correct-horse-921!"
@@ -170,3 +171,100 @@ def test_community_hub_routes_directory_and_rss_privacy():
     assert pub_topic.title in rss_xml
     assert gated_topic.title not in rss_xml
     assert "GATED_RSS_SECRET_MARKER" not in rss_xml
+
+
+def test_v3_craft_announcements_icons_auth_clean_and_hot_reply():
+    admin = _create_user("v3admin", "v3admin@example.test", superuser=True)
+    member = _create_user("v3member", "v3member@example.test")
+    group = Group.objects.create(slug="v3-grp", name="V3 综合")
+    node = Node.objects.create(group=group, slug="v3-node", name="V3 节点")
+
+    topic = publish_topic(
+        node=node,
+        author=member,
+        title="Pinned locked craft check",
+        body_md="Checking badge alignment and **HOT** reply highlight.",
+    )
+    control_topic(
+        topic=topic, actor=admin, action="PIN_TOPIC", reason="Pin for craft check"
+    )
+    control_topic(
+        topic=topic, actor=admin, action="LOCK_TOPIC", reason="Lock for read-only badge"
+    )
+    reply = Reply.objects.create(
+        topic=topic,
+        author=admin,
+        floor_no=1,
+        body_md="Most helpful diagnostic breakdown!",
+    )
+    FreeFeed.objects.create(
+        giver=member,
+        recipient=admin,
+        target_kind=FreeFeed.TargetKind.REPLY,
+        target_id=reply.pk,
+        feed_date=timezone.localdate(),
+    )
+
+    # 1. Superuser announcement CRUD console + non-superuser 403
+    c_member = Client()
+    c_member.force_login(member)
+    assert c_member.get(reverse("manage-announcements")).status_code == 403
+
+    c_admin = Client()
+    c_admin.force_login(admin)
+    resp_create = c_admin.post(
+        reverse("manage-announcements"),
+        {
+            "title": "ByteMoot V3 Craft Release",
+            "body_md": "Updated Lucide icons, frosted code fold, and announcement modal.",
+            "level": SiteAnnouncement.Level.EVENT,
+            "show_banner": "on",
+            "show_modal": "on",
+            "is_active": "on",
+        },
+        follow=True,
+    )
+    assert resp_create.status_code == 200
+    ann = SiteAnnouncement.objects.get(title="ByteMoot V3 Craft Release")
+    assert ann.version == 1
+
+    # Bump version & toggle active round-trip
+    c_admin.post(
+        reverse("manage-announcements"),
+        {"action": "bump", "announcement_id": str(ann.pk)},
+    )
+    ann.refresh_from_db()
+    assert ann.version == 2
+
+    # 2. CLOSED registration policy removes redundant signup buttons on guest home & auth pages
+    RegistrationPolicy.objects.update_or_create(pk=1, defaults={"mode": "CLOSED"})
+    anon = Client()
+    home_html = anon.get(reverse("home")).content.decode("utf-8")
+    assert "announcement-bar" in home_html
+    assert 'id="site-announcement-dialog"' in home_html
+    assert "ByteMoot V3 Craft Release" in home_html
+    assert "IP:" in home_html
+    assert "footer-ip" in home_html
+    assert "badge-readonly" in home_html
+    assert "只读" in home_html
+    assert "title-flag-pin" in home_html
+    assert f'href="{reverse("signup")}"' not in home_html
+
+    # 3. Auth pages MUST NOT contain theme toggle buttons
+    for url_name in ("login", "login-code", "recover-account", "signup"):
+        auth_html = anon.get(reverse(url_name)).content.decode("utf-8")
+        assert "data-theme-toggle" not in auth_html, url_name
+
+    # 4. Vendored Lucide sprite accessible with SVG symbols
+    sprite_resp = anon.get("/static/web/icons.svg")
+    assert sprite_resp.status_code == 200
+    sprite_svg = sprite_resp.content.decode("utf-8")
+    assert 'id="i-pin"' in sprite_svg
+    assert 'id="i-monitor"' in sprite_svg
+
+    # 5. Topic detail renders HOT pinned reply card when reply has FreeFeed >= 1
+    detail_html = anon.get(reverse("topic-detail", args=[topic.pk])).content.decode("utf-8")
+    assert "is-hot-reply" in detail_html
+    assert "badge-hot-ribbon" in detail_html
+    assert "HOT" in detail_html
+

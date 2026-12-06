@@ -1,0 +1,49 @@
+{% extends "web/base.html" %}
+{% block title %}社区目录配置 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <h1>友站、商家与推广目录配置</h1>
+    <a class="btn-link btn-secondary btn-sm" href="{% url 'partners-directory' %}">查看合作商家</a>
+  </div>
+  <section class="hub-card" aria-label="新增目录条目">
+    <h2>新增条目</h2>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button type="submit">保存条目</button>
+    </form>
+  </section>
+  <section aria-labelledby="directory-list-heading">
+    <h2 id="directory-list-heading">已有配置条目（{{ items|length }}）</h2>
+    <ul class="plain-list">
+      {% for item in items %}
+        <li class="feed-item">
+          <div class="feed-item-main">
+            <div>
+              <span class="badge badge-tech">{{ item.get_kind_display }}</span>
+              <strong>{{ item.title }}</strong>
+              {% if not item.is_active %}<span class="badge badge-done">已停用</span>{% endif %}
+            </div>
+            <span class="meta-text mono-meta">{{ item.url }} · 权重 {{ item.sort_order }}</span>
+          </div>
+          <div class="feed-item-side form-actions">
+            <form method="post" class="inline-action">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="toggle">
+              <input type="hidden" name="item_id" value="{{ item.pk }}">
+              <button type="submit" class="btn-secondary btn-sm">{% if item.is_active %}停用{% else %}启用{% endif %}</button>
+            </form>
+            <form method="post" class="inline-action">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="delete">
+              <input type="hidden" name="item_id" value="{{ item.pk }}">
+              <button type="submit" class="btn-secondary btn-sm">删除</button>
+            </form>
+          </div>
+        </li>
+      {% empty %}
+        <li class="meta-text">暂无目录配置条目。</li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endblock %}

@@ -20,7 +20,7 @@
       <div class="topic-detail-meta">
         {% include "web/partials/user_avatar.html" with author=topic.author size="sm" %}
         <span>
-          {% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a> <span class="badge badge-level">Lv.{{ topic.author|user_level }}</span> <span class="badge badge-op">OP</span>{% endif %}
+          {% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a> {% include "web/partials/role_badges.html" with user=topic.author is_admin=topic.author_is_admin is_mod=topic.author_is_mod is_node_mod=topic.author_is_node_mod is_op=True %}{% endif %}
         </span>
         <span aria-hidden="true">·</span>
         <time class="mono-meta" datetime="{{ topic.created_at|date:'c' }}">{{ topic.created_at|date:"Y-m-d H:i" }}</time>
@@ -31,6 +31,71 @@
         <a class="meta-text" href="{% if can_reply %}#reply-form-heading{% else %}#replies-heading{% endif %}">跳至回复</a>
       </div>
     </header>
+    {% if lottery %}
+      <section class="lottery-card{% if lottery.status == 'DRAWN' %} is-drawn{% elif lottery.status == 'CANCELLED' %} is-cancelled{% endif %}" aria-label="幸运抽奖活动">
+        <div class="lottery-card-head">
+          <div>
+            <span class="badge badge-lottery">{% if lottery.status == "OPEN" %}🎁 抽奖进行中{% elif lottery.status == "DRAWN" %}🏆 已开奖公示{% else %}已取消{% endif %}</span>
+            <h2 class="lottery-card-title">{{ lottery.prize_title }}</h2>
+          </div>
+          {% if can_manage_lottery %}
+            <a class="btn-link btn-secondary btn-sm" href="{% url 'lottery-manage-detail' lottery.pk %}">开奖 / 兑奖管理</a>
+          {% endif %}
+        </div>
+        {% if lottery.prize_description %}
+          <p class="lottery-card-desc">{{ lottery.prize_description }}</p>
+        {% endif %}
+        <div class="lottery-meta-grid mono-meta">
+          <div><span>中奖名额</span><strong>{{ lottery.winner_count }} 份</strong></div>
+          <div><span>有效参与</span><strong>{{ lottery_entry_count }} 人</strong></div>
+          <div><span>参与方式</span><strong>{% if lottery.entry_mode == "KEYWORD" %}回帖含口令「{{ lottery.entry_keyword }}」{% else %}评论即参与{% endif %}</strong></div>
+          <div><span>门槛要求</span><strong>{% if lottery.min_level %}Lv.{{ lottery.min_level }}+{% else %}不限等级{% endif %}{% if lottery.deduplicate_user %} · 单人限 1 签{% endif %}</strong></div>
+          <div><span>开奖时间</span><strong>{{ lottery.draw_at|date:"Y-m-d H:i" }}</strong></div>
+        </div>
+        {% if lottery.status == "OPEN" %}
+          <div class="lottery-card-foot">
+            {% if request.user.is_authenticated %}
+              {% if user_lottery_entry %}
+                <span class="status-pill is-qualified">✅ 您已成功参与（#{{ user_lottery_entry.floor_no }} 楼有效签）</span>
+              {% elif request.user.pk == lottery.host_id and lottery.exclude_host %}
+                <span class="meta-text">您是本场抽奖发起人（不参与抽签），可前往管理台手动或等待自动开奖。</span>
+              {% elif can_reply %}
+                {% if lottery.entry_mode == "KEYWORD" %}
+                  <button type="button" class="btn-sm" data-lottery-fill="{{ lottery.entry_keyword }}">一键填入参与口令并回复</button>
+                {% else %}
+                  <a class="btn-link btn-sm" href="#reply-form-heading">发表评论即参与抽奖</a>
+                {% endif %}
+              {% endif %}
+            {% else %}
+              <a class="btn-link btn-sm" href="{% url 'login' %}">登录后评论参与抽奖</a>
+            {% endif %}
+          </div>
+        {% elif lottery.status == "DRAWN" %}
+          <div class="lottery-winners-box">
+            <h3>🏆 中奖名单（{{ lottery_winners|length }} 位）</h3>
+            {% if lottery_winners %}
+              <ul class="lottery-winner-list">
+                {% for winner in lottery_winners %}
+                  <li class="lottery-winner-item{% if winner.claim_status == 'FORFEITED' %} is-forfeited{% endif %}">
+                    <span class="mono-meta">#{{ winner.rank }}</span>
+                    {% include "web/partials/user_avatar.html" with author=winner.user size="sm" %}
+                    <a href="{% url 'member-profile' winner.user_id %}">{{ winner.user.username }}</a>
+                    <a class="floor-badge" href="#reply-{{ winner.reply_id }}">#{{ winner.floor_no }} 楼</a>
+                    <span class="badge {% if winner.claim_status == 'FULFILLED' %}badge-solved{% elif winner.claim_status == 'FORFEITED' %}badge-done{% else %}badge-progress{% endif %}">{{ winner.get_claim_status_display }}</span>
+                    {% if winner.fulfillment_note %}<span class="meta-text">{{ winner.fulfillment_note }}</span>{% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <p class="meta-text">本场抽奖开奖时无符合条件的有效参与楼层。</p>
+            {% endif %}
+            {% if lottery.draw_seed %}
+              <p class="meta-text mono-meta">开奖随机种子（256-bit）：<code>{{ lottery.draw_seed }}</code></p>
+            {% endif %}
+          </div>
+        {% endif %}
+      </section>
+    {% endif %}
     {% if can_view_content %}
       <div class="topic-body">
         {{ topic.body_md|discussion_markdown }}
@@ -135,16 +200,24 @@
   <section class="replies-section" aria-labelledby="replies-heading">
     <div class="replies-section-head">
       <h2 id="replies-heading">全部回复 <span class="mono-meta">({{ topic.reply_count }})</span></h2>
+      <div class="reply-filter-actions">
+        {% if author_only %}
+          <a class="btn-link btn-sm" href="{% url 'topic-detail' topic.pk %}#replies-heading">查看全部回复</a>
+        {% else %}
+          <a class="btn-link btn-secondary btn-sm" href="{% url 'topic-detail' topic.pk %}?author_only=1#replies-heading">只看楼主</a>
+        {% endif %}
+      </div>
     </div>
     {% for reply in page %}
-      <article id="reply-{{ reply.pk }}" class="reply-card prose{% if reply.author_id == topic.author_id %} is-op{% endif %}">
+      <article id="reply-{{ reply.pk }}" class="reply-card prose{% if reply.author_id == topic.author_id %} is-op{% endif %}{% if reply.pk in winner_reply_ids %} is-lottery-winner{% endif %}">
         <div class="reply-header">
           <span class="reply-author-group">
             {% include "web/partials/user_avatar.html" with author=reply.author size="sm" %}
             <span class="floor-badge">#{{ reply.floor_no }}</span>
-            {% if reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' reply.author_id %}">{{ reply.author.username }}</a> <span class="badge badge-level">Lv.{{ reply.author|user_level }}</span>{% if reply.author_id == topic.author_id %} <span class="badge badge-op">OP</span>{% endif %}{% endif %}
+            {% if reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' reply.author_id %}">{{ reply.author.username }}</a> {% include "web/partials/role_badges.html" with user=reply.author is_admin=reply.author_is_admin is_mod=reply.author_is_mod is_node_mod=reply.author_is_node_mod %}{% if reply.author_id == topic.author_id %} <span class="badge badge-role-op">楼主</span>{% endif %}{% endif %}
+            {% if reply.pk in winner_reply_ids %}<span class="badge badge-lottery">🏆 中奖楼层</span>{% endif %}
             <span aria-hidden="true">·</span>
-            <time class="mono-meta" datetime="{{ reply.created_at|date:'c' }}">{{ reply.created_at|date:"Y-m-d H:i" }}</time>
+            <time class="mono-meta" datetime="{{ reply.created_at|date:'c' }}">{{ reply.created_at|relative_zh }}</time>
             {% if reply.edited_at %}<span class="meta-text">· 已编辑</span>{% endif %}
           </span>
           <a class="meta-text mono-meta" href="#reply-{{ reply.pk }}">#{{ reply.floor_no }} 楼</a>

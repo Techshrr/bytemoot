@@ -18,6 +18,8 @@ class Topic(models.Model):
         TRADE_SELL = "TRADE_SELL", "出售"
         TRADE_BUY = "TRADE_BUY", "求购"
         TRADE_GROUP = "TRADE_GROUP", "拼车"
+        PROMO = "PROMO", "推广"
+        LOTTERY = "LOTTERY", "抽奖"
 
     class ResolutionStatus(models.TextChoices):
         OPEN = "OPEN", "进行中"
@@ -105,6 +107,8 @@ class Topic(models.Model):
                         "TRADE_SELL",
                         "TRADE_BUY",
                         "TRADE_GROUP",
+                        "PROMO",
+                        "LOTTERY",
                     ]
                 ),
                 name="topic_kind_valid",

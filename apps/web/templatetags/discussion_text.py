@@ -1,8 +1,10 @@
 import re
+from datetime import timedelta
 from functools import lru_cache
 from urllib.parse import urlsplit
 
 from django import template
+from django.utils import timezone
 from django.utils.safestring import mark_safe
 from markdown_it import MarkdownIt
 
@@ -17,6 +19,8 @@ _KIND_BADGE_MAP = {
     "TRADE_SELL": ("出售", "badge-sell"),
     "TRADE_BUY": ("求购", "badge-buy"),
     "TRADE_GROUP": ("拼车", "badge-group"),
+    "PROMO": ("推广", "badge-promo"),
+    "LOTTERY": ("抽奖", "badge-lottery"),
 }
 
 _STATUS_BADGE_MAP = {
@@ -150,4 +154,61 @@ def dict_get(mapping, key):
     if isinstance(mapping, dict):
         return mapping.get(key, 0)
     return 0
+
+
+@register.filter
+def topic_lottery_badge(topic):
+    """Return lottery status badge from pre-fetched relation without causing extra SQL."""
+    lottery = topic._state.fields_cache.get("lottery")
+    if lottery is None:
+        return None
+    if lottery.status == "DRAWN":
+        return {"label": "已开奖", "css_class": "badge-done"}
+    if lottery.status == "CANCELLED":
+        return {"label": "抽奖取消", "css_class": "badge-done"}
+    return {"label": f"抽 {lottery.winner_count} 份", "css_class": "badge-lottery"}
+
+
+@register.filter
+def avatar_seed(user):
+    if user is None:
+        return 0
+    profile = getattr(user, "profile", None)
+    if profile is not None:
+        return getattr(profile, "avatar_seed", 0) or 0
+    return 0
+
+
+@register.filter
+def level_tier(level):
+    try:
+        lvl = int(level)
+    except (TypeError, ValueError):
+        return "tier-0"
+    if lvl >= 5:
+        return "tier-5"
+    if lvl >= 4:
+        return "tier-4"
+    if lvl >= 3:
+        return "tier-3"
+    if lvl >= 1:
+        return "tier-1"
+    return "tier-0"
+
+
+@register.filter
+def relative_zh(dt):
+    if dt is None:
+        return ""
+    now = timezone.now()
+    delta = now - dt
+    if delta < timedelta(minutes=1):
+        return "刚刚"
+    if delta < timedelta(hours=1):
+        return f"{int(delta.total_seconds() // 60)} 分钟前"
+    if delta < timedelta(days=1):
+        return f"{int(delta.total_seconds() // 3600)} 小时前"
+    if delta < timedelta(days=7):
+        return f"{delta.days} 天前"
+    return timezone.localtime(dt).strftime("%Y-%m-%d")
 

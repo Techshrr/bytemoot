@@ -285,16 +285,64 @@
     }
   }
 
+  function initGlobalEnhancements() {
+    const backTop = document.querySelector("[data-back-to-top]");
+    if (backTop) {
+      const updateBackTop = () => {
+        backTop.hidden = window.scrollY < 260;
+      };
+      updateBackTop();
+      window.addEventListener("scroll", updateBackTop, { passive: true });
+      backTop.addEventListener("click", () => {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    }
+    const kindSelect = document.querySelector("[data-topic-compose-form] select[name='kind']");
+    const lotteryPanel = document.querySelector("[data-lottery-panel]");
+    if (kindSelect && lotteryPanel) {
+      kindSelect.addEventListener("change", () => {
+        if (kindSelect.value === "LOTTERY") {
+          lotteryPanel.open = true;
+          const enableBox = lotteryPanel.querySelector("input[name='enable_lottery']");
+          if (enableBox) {
+            enableBox.checked = true;
+          }
+        }
+      });
+    }
+  }
+
+  document.addEventListener("keydown", (event) => {
+    const target = event.target;
+    const isInput =
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement ||
+      (target instanceof HTMLElement && target.isContentEditable);
+    const isCmdK = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k";
+    const isSlash = !isInput && !event.ctrlKey && !event.metaKey && !event.altKey && event.key === "/";
+    if (isCmdK || isSlash) {
+      const searchInput = document.querySelector("[data-global-search]");
+      if (searchInput instanceof HTMLInputElement) {
+        event.preventDefault();
+        searchInput.focus();
+        searchInput.select();
+      }
+    }
+  });
+
   initThemeToggle();
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", () => {
       initThemeToggle();
       enhanceCodeBlocks(document);
       initComposerToolbar();
+      initGlobalEnhancements();
     });
   } else {
     enhanceCodeBlocks(document);
     initComposerToolbar();
+    initGlobalEnhancements();
   }
 
   document.addEventListener("submit", async function (event) {
@@ -437,6 +485,20 @@
       }
       if (banner) {
         banner.hidden = true;
+      }
+      return;
+    }
+
+    const lotteryFillBtn = event.target.closest("[data-lottery-fill]");
+    if (lotteryFillBtn) {
+      const kw = lotteryFillBtn.dataset.lotteryFill || "";
+      const area = document.querySelector("[data-composer-form] textarea[name='body_md']");
+      if (area) {
+        if (kw && !area.value.includes(kw)) {
+          area.value = area.value ? area.value + "\n" + kw : kw;
+        }
+        area.scrollIntoView({ behavior: "smooth", block: "center" });
+        area.focus();
       }
       return;
     }

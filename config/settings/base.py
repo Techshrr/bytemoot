@@ -53,7 +53,7 @@ INSTALLED_APPS = [
     'allauth.socialaccount.providers.google', 'allauth.socialaccount.providers.github',
     'apps.siteconfig', 'apps.invitations', 'apps.notifications',
     'apps.nodes', 'apps.discussions', 'apps.interactions', 'apps.moderation', 'apps.media',
-    'apps.economy',
+    'apps.economy', 'apps.lotteries',
 ]
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',

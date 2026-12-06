@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import URLValidator
 from django.db import models
 
 
@@ -67,4 +68,36 @@ class ChangeLog(models.Model):
         indexes = [
             models.Index(fields=["actor", "-created_at"], name="idx_change_actor_time"),
             models.Index(fields=["subject", "-created_at"], name="idx_change_subject_time"),
+        ]
+
+
+class CommunityDirectoryItem(models.Model):
+    class Kind(models.TextChoices):
+        FRIEND_LINK = "FRIEND_LINK", "友站链接"
+        PARTNER = "PARTNER", "合作商家"
+        PROMO = "PROMO", "推广合作"
+
+    kind = models.CharField(max_length=16, choices=Kind, default=Kind.FRIEND_LINK)
+    title = models.CharField(max_length=80)
+    url = models.URLField(max_length=512, validators=[URLValidator(schemes=["http", "https"])])
+    description = models.CharField(max_length=240, blank=True, default="", db_default="")
+    badge_text = models.CharField(max_length=32, blank=True, default="", db_default="")
+    sort_order = models.IntegerField(default=0, db_default=0)
+    is_active = models.BooleanField(default=True, db_default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "siteconfig_directory_item"
+        indexes = [
+            models.Index(
+                fields=["kind", "is_active", "sort_order", "id"],
+                name="idx_directory_kind_active",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["FRIEND_LINK", "PARTNER", "PROMO"]),
+                name="directory_kind_valid",
+            ),
         ]

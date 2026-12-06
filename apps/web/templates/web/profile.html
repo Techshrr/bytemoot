@@ -8,26 +8,38 @@
       <h1>编辑个人资料</h1>
       <a class="meta-text" href="{% url 'member-profile' request.user.pk %}">查看公开主页</a>
     </div>
-    <form method="post">
-      {% csrf_token %}
-      {{ form.as_p }}
-      <button type="submit">保存</button>
-    </form>
-    <section aria-label="头像设置">
-      <h2>上传头像</h2>
-      <p class="meta-text">未上传自定义头像时，系统会按用户 ID 自动生成确定性字母徽标头像；上传图片后会安全重编码并替换。</p>
-      <form method="post" enctype="multipart/form-data" action="{% url 'upload-avatar' %}">
+    <section class="avatar-settings-box" aria-label="头像设置">
+      <div class="avatar-preview-row">
+        {% include "web/partials/user_avatar.html" with author=edit_user|default:request.user size="lg" %}
+        <div>
+          <h2>极客卡通头像 &amp; 自定义图片</h2>
+          <p class="meta-text">未上传图片时自动分配零外链矢量卡通极客头像，可一键随机切换造型，也可上传本地 PNG/JPG/WebP（上传后将安全重编码）。</p>
+          <div class="form-actions">
+            <form method="post" action="{% url 'reroll-avatar' %}" class="inline-action">
+              {% csrf_token %}
+              <button type="submit" class="btn-secondary btn-sm">🎲 随机换一套卡通头像</button>
+            </form>
+          </div>
+        </div>
+      </div>
+      <form method="post" enctype="multipart/form-data" action="{% url 'upload-avatar' %}" class="avatar-upload-form">
         {% csrf_token %}
-        <label for="avatar">头像</label>
+        <label for="avatar">上传自定义头像图片</label>
         <input id="avatar" name="avatar" type="file" accept="image/jpeg,image/png,image/webp" required>
         <div class="form-actions">
-          <button type="submit" class="btn-secondary">上传头像</button>
+          <button type="submit" class="btn-secondary btn-sm">上传并替换头像</button>
         </div>
       </form>
     </section>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button type="submit">保存资料</button>
+    </form>
     <div class="auth-footer-links">
       <a href="{% url 'social-connections' %}">管理第三方账户</a>
       <a href="{% url 'security-activity' %}">账户安全记录</a>
+      <a href="{% url 'lottery-manage-list' %}">我发起的抽奖</a>
       <a href="{% url 'export-account' %}">导出账户资料</a>
       {% if not request.user.is_superuser %}<a href="{% url 'close-account' %}">关闭账户</a>{% endif %}
     </div>
@@ -38,9 +50,9 @@
         <div>
           <div class="profile-name-row">
             <h1>{{ member.profile.display_name|default:member.username }}</h1>
-            <span class="badge badge-level">Lv.{{ member_progress.level }} {{ member_progress.title }}</span>
+            {% include "web/partials/role_badges.html" with user=member is_admin=member_is_admin is_mod=member_is_mod %}
           </div>
-          <p class="meta-text mono-meta">@{{ member.username }} · 🍗 {{ member_progress.drumsticks }} 鸡腿 · 经验 {{ member_progress.experience }}{% if member_wallet %} · 连签 {{ member_wallet.checkin_streak }} 天 / 累计 {{ member_wallet.total_checkins }} 次{% endif %}</p>
+          <p class="meta-text mono-meta">@{{ member.username }} · {{ member_progress.title }} · 🍗 {{ member_progress.drumsticks }} 鸡腿 · 经验 {{ member_progress.experience }} · 主题 {{ member_topic_count }} · 回复 {{ member_reply_count }}{% if member_wallet %} · 连签 {{ member_wallet.checkin_streak }} 天{% endif %}</p>
         </div>
       </div>
     </div>
@@ -63,7 +75,7 @@
               <div class="topic-row-meta">
                 <a class="node-tag" href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a>
                 <span class="meta-sep" aria-hidden="true">·</span>
-                <time class="meta-time" datetime="{{ topic.created_at|date:'c' }}">{{ topic.created_at|date:"Y-m-d H:i" }}</time>
+                <time class="meta-time" datetime="{{ topic.created_at|date:'c' }}">{{ topic.created_at|relative_zh }}</time>
               </div>
             </div>
             <span class="reply-count">{{ topic.reply_count }}</span>
@@ -80,7 +92,7 @@
           <li class="feed-item">
             <div>
               <a href="{% url 'topic-detail' reply.topic_id %}#reply-{{ reply.pk }}">{{ reply.topic.title }}</a>
-              <span class="meta-text"> · #{{ reply.floor_no }} 楼 · {{ reply.created_at|date:"Y-m-d H:i" }}</span>
+              <span class="meta-text"> · #{{ reply.floor_no }} 楼 · {{ reply.created_at|relative_zh }}</span>
             </div>
             <a class="node-tag" href="{% url 'node-detail' reply.topic.node.slug %}">{{ reply.topic.node.name }}</a>
           </li>

@@ -126,3 +126,27 @@
   2. **S0 注册策略绝对边界**：仅对库中已存在且 `status = 'ACTIVE' AND is_active = TRUE` 的用户发送与校验登录码；未注册邮箱返回统一中性提示（防枚举）且**绝不创建任何用户记录**。
   3. 验证码投递复用 PostgreSQL 事务性 Outbox（`account.login_code_requested.v1`，payload 采用短时签名封装并在 `mail-worker` 经统一 `MailService` 发出）。
 
+---
+
+## ADR-029：评论区幸运抽奖与完整开奖发奖管理体系（2026-12-07）
+
+- **状态**：已批准。
+- **背景**：极客与 VPS 交易社区高频举办评测赠送、算力/域名/周边抽奖活动；此前系统仅有静态讨论流，缺少抽奖规则配置、评论区参与识别、公平可验证开奖、弃权顺延补抽及开奖管理后台完整闭环。
+- **决策**：
+  1. **新增有界模块 `apps.lotteries`**：
+     - `lotteries_lottery`：一对一绑定 `discussions_topic`，支持「评论即参与（`COMMENT`）」或「含指定口令参与（`KEYWORD`）」、最低等级门槛（`Lv.0–Lv.6`）、按用户去重（`deduplicate_user`）、排除楼主（`exclude_host`）、中奖名额（`1..50`）、预定自动开奖时间（`draw_at`）以及公开随机种子公示（`draw_seed`）。
+     - `lotteries_winner`：记录中奖用户、中奖楼层与 `Reply` 外键、名次 `rank`、发奖状态（`PENDING` / `FULFILLED` / `FORFEITED`）及发奖备注，通过 `UNIQUE(lottery_id, user_id)` 防止同一活动重复中奖。
+  2. **并发与公平性**：开奖在 `@transaction.atomic` + `select_for_update()` 行锁内完成，生成 256-bit CSPRNG 种子打乱按楼层排序的唯一有效池，立即向中奖者生成站内通知（`lottery.won`）并写入 `siteconfig_change_log` 审计。
+  3. **全周期管理闭环**：提供 `/lotteries/` 抽奖大厅与 `/lotteries/<id>/manage/` 管理台（支持发起人/版主/超管提前一键开奖、到期由 `notification-worker` 自动开奖、标记已发奖、弃权顺延补抽与合规取消）。
+
+---
+
+## ADR-030：零外链 SVG 矢量卡通头像与社区目录配置（2026-12-07）
+
+- **状态**：已批准。
+- **背景**：纯首字母色块头像辨识度不足，而引入第三方头像 CDN 会违背严格 CSP（`default-src 'self'`）与零外部隐私泄漏原则；此外社区三栏架构需要持久化的友站链接、合作商家与推广条目配置。
+- **决策**：
+  1. **服务端矢量卡通头像**：在 `accounts_profile` 新增 `avatar_seed`（`db_default=0`），通过 `/avatars/generated/<user_id>.svg` 纯 Python 生成无脚本 SVG 卡通极客头像（多色背景、肤色、发型/帽饰、表情、眼镜与服饰组合），并在个人设置页提供「随机换一套卡通头像」与自定义 PNG 上传双路径。
+  2. **社区目录配置表**：在 `apps.siteconfig` 新增 `siteconfig_directory_item`，统一管理友站链接（`FRIEND_LINK`）、合作商家（`PARTNER`）与推广展示（`PROMO`），经 `/partners/`、`/links/`、五栏页脚与超管 `/manage/directory/` 安全维护。
+
+

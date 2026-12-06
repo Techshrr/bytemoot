@@ -1,11 +1,13 @@
+from datetime import timedelta
+
 from django import forms
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db import connection
+from django.db import connection, transaction
 from django.db.migrations import executor
-from django.db.models import F, Prefetch
+from django.db.models import Count, Exists, F, OuterRef, Prefetch, Subquery, Window
 from django.db.models.functions import Substr
 from django.http import (
     FileResponse,
@@ -66,7 +68,7 @@ from apps.economy.services import (
     perform_daily_checkin,
     redeem_invitation_with_drumsticks,
 )
-from apps.interactions.models import TopicFollow
+from apps.interactions.models import Bookmark, TopicFollow
 from apps.interactions.services import (
     set_bookmarked,
     set_node_followed,
@@ -77,11 +79,17 @@ from apps.interactions.services import (
 from apps.invitations.errors import InvitationError
 from apps.invitations.models import Invitation
 from apps.invitations.services import issue, revoke
+from apps.lotteries.models import Lottery
+from apps.lotteries.services import (
+    can_manage_lottery,
+    create_lottery_for_topic,
+    eligible_entries,
+)
 from apps.media.attachments import attach_image, visible_attachments
 from apps.media.avatars import replace_avatar
 from apps.media.models import Asset
 from apps.media.storage import media_storage
-from apps.moderation.models import Report
+from apps.moderation.models import Report, RoleGrant
 from apps.moderation.permissions import accessible_reports, can_moderate_node, can_review
 from apps.moderation.services import (
     ReportAlreadyClosed,
@@ -93,6 +101,7 @@ from apps.moderation.services import (
 from apps.nodes.models import Group, Node
 from apps.nodes.selectors import public_alias_target, public_groups, public_nodes
 from apps.notifications.inbox import visible_notifications
+from apps.notifications.models import Notification
 from apps.search.services import (
     MAX_QUERY_LENGTH,
     MAX_QUERY_TERMS,
@@ -713,6 +722,11 @@ def member_profile(request, user_id):
         .order_by("-created_at", "-pk")[:15]
     )
     member_wallet = getattr(user, "economy_wallet", None)
+    member_roles = set(
+        RoleGrant.objects.filter(user=user, revoked_at__isnull=True).values_list("role", flat=True)
+    )
+    member_topic_count = public_topics().filter(author=user).count()
+    member_reply_count = Reply.objects.filter(author=user, status=Topic.Status.PUBLISHED).count()
     return render(
         request,
         "web/profile.html",
@@ -720,6 +734,10 @@ def member_profile(request, user_id):
             "member": user,
             "member_wallet": member_wallet,
             "member_progress": level_progress(member_wallet),
+            "member_is_admin": user.is_superuser or ("ADMIN" in member_roles),
+            "member_is_mod": "MODERATOR" in member_roles,
+            "member_topic_count": member_topic_count,
+            "member_reply_count": member_reply_count,
             "recent_topics": recent_topics,
             "recent_replies": recent_replies,
             "canonical_url": request.build_absolute_uri(reverse("member-profile", args=[user.pk])),
@@ -799,7 +817,17 @@ def edit_profile(request):
                 form.add_error(None, exc)
             else:
                 return redirect("member-profile", user_id=request.user.pk)
-    response = render(request, "web/profile.html", {"form": form}, status=status)
+    response = render(
+        request,
+        "web/profile.html",
+        {
+            "form": form,
+            "edit_user": User.objects.select_related("profile")
+            .filter(pk=request.user.pk)
+            .first(),
+        },
+        status=status,
+    )
     if status == 429:
         response["Retry-After"] = "60"
     return response
@@ -819,12 +847,15 @@ def node_directory(request):
 
 FEED_FILTER_TABS = (
     ("all", "全部", None),
+    ("tech", "技术讨论", (Topic.Kind.DISCUSSION, Topic.Kind.GUIDE)),
+    ("bench", "测评/线路", (Topic.Kind.BENCHMARK, Topic.Kind.ROUTE)),
     ("trade", "交易/拼车", (Topic.Kind.TRADE_SELL, Topic.Kind.TRADE_BUY, Topic.Kind.TRADE_GROUP)),
-    ("tech", "测评/线路", (Topic.Kind.BENCHMARK, Topic.Kind.ROUTE)),
-    ("discuss", "技术讨论", (Topic.Kind.DISCUSSION, Topic.Kind.GUIDE)),
-    ("help", "求助问答", (Topic.Kind.HELP,)),
+    ("promo", "推广", (Topic.Kind.PROMO,)),
+    ("lottery", "抽奖", (Topic.Kind.LOTTERY,)),
+    ("help", "求助", (Topic.Kind.HELP,)),
 )
 _FEED_FILTER_MAP = {key: kinds for key, _label, kinds in FEED_FILTER_TABS}
+_FEED_FILTER_MAP["discuss"] = (Topic.Kind.DISCUSSION, Topic.Kind.GUIDE)
 
 FEED_SORT_OPTIONS = (
     ("active", "最新回复", ("-is_pinned", "-last_activity_at", "-pk")),
@@ -832,6 +863,26 @@ FEED_SORT_OPTIONS = (
     ("replies", "最多回复", ("-is_pinned", "-reply_count", "-last_activity_at", "-pk")),
 )
 _FEED_SORT_MAP = {key: order for key, _label, order in FEED_SORT_OPTIONS}
+
+
+def _annotate_topic_feed(queryset):
+    return queryset.annotate(
+        author_is_admin=Exists(
+            RoleGrant.objects.filter(
+                user_id=OuterRef("author_id"), revoked_at__isnull=True, role="ADMIN"
+            )
+        ),
+        author_is_mod=Exists(
+            RoleGrant.objects.filter(
+                user_id=OuterRef("author_id"), revoked_at__isnull=True, role="MODERATOR"
+            )
+        ),
+        last_reply_username=Subquery(
+            Reply.objects.filter(topic_id=OuterRef("pk"), status=Topic.Status.PUBLISHED)
+            .order_by("-floor_no")
+            .values("author__username")[:1]
+        ),
+    )
 
 
 def _apply_feed_controls(queryset, query_params):
@@ -874,15 +925,18 @@ def node_detail(request, slug):
         public_topics()
         .filter(node=node)
         .select_related(None)
-        .select_related("author", "author__profile", "author__economy_wallet")
+        .select_related("author", "author__profile", "author__economy_wallet", "lottery")
         .only(
             "pk", "title", "kind", "resolution_status", "read_permission", "min_read_level",
             "is_pinned", "is_locked", "reply_count", "last_activity_at", "created_at",
-            "author__username", "author__status",
-            "author__profile__avatar_asset_id", "author__economy_wallet__level",
+            "author__username", "author__status", "author__is_superuser",
+            "author__profile__avatar_asset_id", "author__profile__avatar_seed",
+            "author__economy_wallet__level",
+            "lottery__status", "lottery__winner_count", "lottery__prize_title",
         )
         .annotate(excerpt=Substr("body_md", 1, 180))
     )
+    topics = _annotate_topic_feed(topics)
     topics, feed_ctx = _apply_feed_controls(topics, request.GET)
     page = Paginator(topics, 30).get_page(request.GET.get("page"))
     followed = request.user.is_authenticated and visible_node_follows(
@@ -946,8 +1000,30 @@ class ReplyForm(forms.Form):
 @csrf_protect
 def topic_detail(request, topic_id):
     topic = get_object_or_404(
-        public_topics().select_related(
-            "node__group", "author__profile", "author__economy_wallet"
+        public_topics()
+        .select_related(
+            "node__group", "author__profile", "author__economy_wallet", "lottery"
+        )
+        .annotate(
+            author_is_admin=Exists(
+                RoleGrant.objects.filter(
+                    user_id=OuterRef("author_id"), revoked_at__isnull=True, role="ADMIN"
+                )
+            ),
+            author_is_mod=Exists(
+                RoleGrant.objects.filter(
+                    user_id=OuterRef("author_id"), revoked_at__isnull=True, role="MODERATOR"
+                )
+            ),
+            author_is_node_mod=Exists(
+                RoleGrant.objects.filter(
+                    user_id=OuterRef("author_id"),
+                    revoked_at__isnull=True,
+                    role="MODERATOR",
+                    scope_type="NODE",
+                    node_id=OuterRef("node_id"),
+                )
+            ),
         ),
         pk=topic_id,
     )
@@ -980,12 +1056,40 @@ def topic_detail(request, topic_id):
         if status in (429, 503):
             form.add_error(None, "暂时无法回复，请稍后再试。")
     can_view_content = can_view_topic_content(request.user, topic)
+    author_only = request.GET.get("author_only") == "1"
     replies = topic.replies.filter(status=Topic.Status.PUBLISHED)
+    if author_only:
+        replies = replies.filter(author_id=topic.author_id)
     attachments = visible_attachments().order_by("pk")
-    replies = replies.select_related(
-        "author", "author__profile", "author__economy_wallet", "reply_to", "reply_to__author",
-    ).order_by("floor_no").prefetch_related(
-        Prefetch("attachments", queryset=attachments, to_attr="visible_images"),
+    replies = (
+        replies.select_related(
+            "author", "author__profile", "author__economy_wallet", "reply_to", "reply_to__author",
+        )
+        .annotate(
+            author_is_admin=Exists(
+                RoleGrant.objects.filter(
+                    user_id=OuterRef("author_id"), revoked_at__isnull=True, role="ADMIN"
+                )
+            ),
+            author_is_mod=Exists(
+                RoleGrant.objects.filter(
+                    user_id=OuterRef("author_id"), revoked_at__isnull=True, role="MODERATOR"
+                )
+            ),
+            author_is_node_mod=Exists(
+                RoleGrant.objects.filter(
+                    user_id=OuterRef("author_id"),
+                    revoked_at__isnull=True,
+                    role="MODERATOR",
+                    scope_type="NODE",
+                    node_id=OuterRef("topic__node_id"),
+                )
+            ),
+        )
+        .order_by("floor_no")
+        .prefetch_related(
+            Prefetch("attachments", queryset=attachments, to_attr="visible_images"),
+        )
     )
     page = Paginator(replies, 30).get_page(request.GET.get("page"))
     reply_ids = [reply.pk for reply in page]
@@ -1002,12 +1106,37 @@ def topic_detail(request, topic_id):
         and topic.node.status == Node.Status.ACTIVE
         and (topic.author_id == request.user.pk or can_moderate)
     )
+    lottery = topic._state.fields_cache.get("lottery")
+    lottery_entries = []
+    lottery_winners = []
+    winner_reply_ids = set()
+    user_lottery_entry = None
+    can_manage_lottery_flag = False
+    if lottery is not None:
+        lottery_entries = eligible_entries(lottery)
+        lottery_winners = list(
+            lottery.winners.select_related("user", "user__profile").order_by("rank")
+        )
+        winner_reply_ids = {w.reply_id for w in lottery_winners}
+        if request.user.is_authenticated:
+            user_lottery_entry = next(
+                (entry for entry in lottery_entries if entry.author_id == request.user.pk),
+                None,
+            )
+            can_manage_lottery_flag = can_manage_lottery(request.user, lottery)
     response = render(
         request, "web/topic_detail.html",
         {"topic": topic, "page": page, "can_reply": can_reply, "form": form,
          "can_view_content": can_view_content,
+         "author_only": author_only,
          "topic_feed_count": topic_feed_count,
          "reply_feed_counts": reply_feed_counts,
+         "lottery": lottery,
+         "lottery_entry_count": len(lottery_entries),
+         "lottery_winners": lottery_winners,
+         "winner_reply_ids": winner_reply_ids,
+         "user_lottery_entry": user_lottery_entry,
+         "can_manage_lottery": can_manage_lottery_flag,
          "canonical_url": request.build_absolute_uri(reverse("topic-detail", args=[topic.pk])),
          "can_edit_topic": can_edit(topic, topic, request.user.pk),
          "can_update_resolution": can_update_resolution,
@@ -1318,6 +1447,36 @@ def edit_topic_post(request, topic_id, reply_id=None):
     )
 
 
+class TopicLotteryForm(forms.Form):
+    enable_lottery = forms.BooleanField(label="启用评论区抽奖", required=False)
+    prize_title = forms.CharField(label="奖品名称", max_length=120, required=False)
+    prize_description = forms.CharField(
+        label="奖品与兑奖说明", max_length=600, required=False, widget=forms.Textarea,
+    )
+    winner_count = forms.IntegerField(
+        label="中奖名额", min_value=1, max_value=50, initial=1, required=False,
+    )
+    entry_mode = forms.ChoiceField(
+        label="参与方式",
+        choices=Lottery.EntryMode.choices,
+        initial=Lottery.EntryMode.COMMENT,
+        required=False,
+    )
+    entry_keyword = forms.CharField(
+        label="参与口令（仅口令抽奖填写）", max_length=60, required=False,
+    )
+    lottery_min_level = forms.TypedChoiceField(
+        label="最低参与等级",
+        choices=[(i, f"Lv.{i}+" if i else "不限") for i in range(7)],
+        coerce=int,
+        initial=0,
+        required=False,
+    )
+    draw_hours = forms.IntegerField(
+        label="自动开奖倒计时（小时）", min_value=1, max_value=720, initial=24, required=False,
+    )
+
+
 @require_http_methods(["GET", "HEAD", "POST"])
 @never_cache
 @csrf_protect
@@ -1328,17 +1487,37 @@ def new_topic(request, slug):
     if node.status != Node.Status.ACTIVE:
         raise PermissionDenied()
     form = TopicForm(request.POST if request.method == "POST" else None)
+    lottery_form = TopicLotteryForm(request.POST if request.method == "POST" else None)
     status = 200
     if request.method == "POST":
         status = 400
-        if form.is_valid():
+        wants_lottery = (
+            request.POST.get("kind") == Topic.Kind.LOTTERY
+            or bool(request.POST.get("enable_lottery"))
+        )
+        if form.is_valid() and (not wants_lottery or lottery_form.is_valid()):
             try:
                 if not _auth_budget(request, "publish-topic"):
                     status = 429
                 else:
-                    topic = publish_topic(
-                        node_id=node.pk, author_id=request.user.pk, **form.cleaned_data,
-                    )
+                    with transaction.atomic():
+                        topic = publish_topic(
+                            node_id=node.pk, author_id=request.user.pk, **form.cleaned_data,
+                        )
+                        if wants_lottery:
+                            ldata = lottery_form.cleaned_data
+                            hours = ldata.get("draw_hours") or 24
+                            create_lottery_for_topic(
+                                topic=topic,
+                                host_id=request.user.pk,
+                                prize_title=ldata.get("prize_title") or topic.title,
+                                prize_description=ldata.get("prize_description") or "",
+                                winner_count=ldata.get("winner_count") or 1,
+                                entry_mode=ldata.get("entry_mode") or Lottery.EntryMode.COMMENT,
+                                entry_keyword=ldata.get("entry_keyword") or "",
+                                min_level=ldata.get("lottery_min_level") or 0,
+                                draw_at=timezone.now() + timedelta(hours=int(hours)),
+                            )
                     return redirect("topic-detail", topic_id=topic.pk)
             except RedisError:
                 status = 503
@@ -1347,7 +1526,12 @@ def new_topic(request, slug):
                     form.add_error(None, msg)
         if status in (429, 503):
             form.add_error(None, "暂时无法发布，请稍后再试。")
-    response = render(request, "web/topic_new.html", {"node": node, "form": form}, status=status)
+    response = render(
+        request,
+        "web/topic_new.html",
+        {"node": node, "form": form, "lottery_form": lottery_form},
+        status=status,
+    )
     if status == 429:
         response["Retry-After"] = "60"
     return response
@@ -1591,15 +1775,19 @@ def home(request):
     topics = (
         public_topics()
         .select_related(None)
-        .select_related("node", "author", "author__profile", "author__economy_wallet")
+        .select_related("node", "author", "author__profile", "author__economy_wallet", "lottery")
         .only(
             "pk", "title", "kind", "resolution_status", "read_permission", "min_read_level",
             "is_pinned", "is_locked", "reply_count", "last_activity_at", "created_at",
-            "node__slug", "node__name", "author__username", "author__status",
-            "author__profile__avatar_asset_id", "author__economy_wallet__level",
+            "node__slug", "node__name",
+            "author__username", "author__status", "author__is_superuser",
+            "author__profile__avatar_asset_id", "author__profile__avatar_seed",
+            "author__economy_wallet__level",
+            "lottery__status", "lottery__winner_count", "lottery__prize_title",
         )
         .annotate(excerpt=Substr("body_md", 1, 180))
     )
+    topics = _annotate_topic_feed(topics)
     topics, feed_ctx = _apply_feed_controls(topics, request.GET)
     page = Paginator(topics, 30).get_page(request.GET.get("page"))
     site = SiteSettings.objects.filter(pk=1).first() or SiteSettings()
@@ -1608,34 +1796,52 @@ def home(request):
         .only("slug", "name")
         .order_by("group__sort_order", "sort_order", "pk")[:24]
     )
-    hot_topics = list(
-        public_topics()
-        .select_related(None)
-        .only("pk", "title", "kind", "resolution_status", "read_permission", "reply_count")
-        .order_by("-reply_count", "-last_activity_at", "-pk")[:6]
+    newest_members = list(
+        User.objects.filter(status=User.Status.ACTIVE)
+        .select_related("profile")
+        .only(
+            "pk", "username", "is_superuser",
+            "profile__avatar_asset_id", "profile__avatar_seed",
+        )
+        .annotate(total_active=Window(expression=Count("pk")))
+        .order_by("-date_joined", "-pk")[:8]
     )
-    economy_summary = (
-        get_daily_summary(request.user.pk) if request.user.is_authenticated else None
-    )
+    total_member_count = newest_members[0].total_active if newest_members else 0
+    economy_summary = None
+    user_card_stats = None
+    if request.user.is_authenticated:
+        economy_summary = get_daily_summary(request.user.pk)
+        user_card_stats = {
+            "topics": public_topics().filter(author=request.user).count(),
+            "replies": Reply.objects.filter(
+                author=request.user, status=Topic.Status.PUBLISHED
+            ).count(),
+            "bookmarks": Bookmark.objects.filter(user=request.user).count(),
+            "unread_notifications": Notification.objects.filter(
+                recipient=request.user, read_at__isnull=True
+            ).count(),
+        }
     return render(request, "web/home.html", {
         "can_review_reports": can_review(request.user),
         "page": page,
         "site": site,
         "sidebar_nodes": sidebar_nodes,
-        "hot_topics": hot_topics,
+        "newest_members": newest_members,
+        "total_member_count": total_member_count,
         "economy_summary": economy_summary,
+        "user_card_stats": user_card_stats,
         "canonical_url": request.build_absolute_uri(reverse("home")),
         **feed_ctx,
     })
 
 
 class LoginCodeSendForm(forms.Form):
-    email = forms.EmailField(label="注册邮箱", max_length=254)
+    email = forms.EmailField(label="邮箱", max_length=254)
 
 
 class LoginCodeVerifyForm(forms.Form):
-    email = forms.EmailField(label="注册邮箱", max_length=254)
-    code = forms.CharField(label="6 位验证码", max_length=6, min_length=6)
+    email = forms.EmailField(label="邮箱", max_length=254)
+    code = forms.CharField(label="验证码", max_length=6, min_length=6)
 
 
 @require_http_methods(["GET", "HEAD", "POST"])

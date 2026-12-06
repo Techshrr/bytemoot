@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,12 +21,18 @@ django.setup()
 from allauth.account.models import EmailAddress  # noqa: E402
 from django.core.management.color import no_style  # noqa: E402
 from django.db import connection  # noqa: E402
+from django.utils import timezone  # noqa: E402
 
 from apps.accounts.models import User  # noqa: E402
 from apps.accounts.services import RegistrationService  # noqa: E402
 from apps.discussions.models import Reply, Topic  # noqa: E402
+from apps.lotteries.models import Lottery  # noqa: E402
 from apps.nodes.models import Group, Node  # noqa: E402
-from apps.siteconfig.models import RegistrationPolicy, SiteSettings  # noqa: E402
+from apps.siteconfig.models import (  # noqa: E402
+    CommunityDirectoryItem,
+    RegistrationPolicy,
+    SiteSettings,
+)
 
 LONG_BASH_SAMPLE = "\n".join(
     [
@@ -140,9 +147,58 @@ def main() -> None:
             "next_floor_no": 4,
         },
     )
+    lottery_topic, _ = Topic.objects.update_or_create(
+        id=5,
+        defaults={
+            "node": node,
+            "author": user,
+            "title": "【抽奖】送 E2E 社区专属纪念 T 恤 2 件",
+            "kind": Topic.Kind.LOTTERY,
+            "resolution_status": Topic.ResolutionStatus.OPEN,
+            "body_md": "评论包含口令即可参与本次抽奖演示。",
+            "reply_count": 0,
+            "next_floor_no": 1,
+        },
+    )
+    Lottery.objects.update_or_create(
+        topic=lottery_topic,
+        defaults={
+            "host": user,
+            "prize_title": "ByteMoot 社区定制极客 T 恤 × 2",
+            "prize_description": "开奖后通过站内通知联系登记尺码。",
+            "winner_count": 2,
+            "entry_mode": Lottery.EntryMode.KEYWORD,
+            "entry_keyword": "参与ByteMoot抽奖",
+            "min_level": 0,
+            "exclude_host": True,
+            "deduplicate_user": True,
+            "draw_at": timezone.now() + timedelta(days=3),
+            "status": Lottery.Status.OPEN,
+        },
+    )
+    CommunityDirectoryItem.objects.get_or_create(
+        kind=CommunityDirectoryItem.Kind.FRIEND_LINK,
+        title="ByteMoot Bench Lab",
+        defaults={
+            "url": "https://example.com/bench",
+            "badge_text": "测速",
+            "description": "E2E 友站链接示例",
+            "sort_order": 1,
+        },
+    )
+    CommunityDirectoryItem.objects.get_or_create(
+        kind=CommunityDirectoryItem.Kind.PARTNER,
+        title="GeekRack Cloud",
+        defaults={
+            "url": "https://example.com/partner",
+            "badge_text": "官方认证",
+            "description": "E2E 合作商家示例",
+            "sort_order": 1,
+        },
+    )
 
     # Reset DB sequences after explicit pk seeding so subsequent POSTs never collide.
-    sql_list = connection.ops.sequence_reset_sql(no_style(), [Topic, Reply])
+    sql_list = connection.ops.sequence_reset_sql(no_style(), [Topic, Reply, Lottery])
     with connection.cursor() as cursor:
         for sql in sql_list:
             cursor.execute(sql)

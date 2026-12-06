@@ -1,0 +1,28 @@
+{% extends "web/base.html" %}
+{% block title %}{{ page_title }} · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <h1>{{ page_title }}</h1>
+    <a class="btn-link btn-secondary btn-sm" href="{% url 'home' %}">返回讨论流</a>
+  </div>
+  {% if page_kind == "about" %}
+    <article class="prose hub-card">
+      <h2>{{ site.site_name|default:"ByteMoot" }} — 基础设施与极客讨论社区</h2>
+      <p>{{ site.site_description }}</p>
+      <ul>
+        <li>当前公开节点数：<strong>{{ node_count }}</strong> · 公开主题数：<strong>{{ topic_count }}</strong> · 活跃成员：<strong>{{ member_count }}</strong></li>
+        <li>注册策略模式：<code>{{ policy.mode }}</code>（严格遵循单事务 S0 门禁与邀请码原子消费规则）</li>
+        <li>技术栈基线：Python 3.13 + Django 5.2 LTS + PostgreSQL 18 + Redis + Nginx WSGI</li>
+      </ul>
+    </article>
+  {% else %}
+    <article class="prose hub-card">
+      <h2>隐私、账号与安全准则</h2>
+      <ul>
+        <li>仅保留最小必要的安全审计与掩码网段记录，不暴露邮箱、私密 Token 与未授权访问内容。</li>
+        <li>受阅读权限控制的主题（登录可见 / 回复可见 / 等级可见）在服务端严格校验正文、附件、摘要、修订历史、Search 与 RSS。</li>
+        <li>成员可随时在个人设置中查看安全记录、管理第三方登录绑定、导出个人数据或执行关闭账号。</li>
+      </ul>
+    </article>
+  {% endif %}
+{% endblock %}

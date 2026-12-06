@@ -1,0 +1,32 @@
+{% extends "web/base.html" %}
+{% load discussion_text %}
+{% block title %}推荐阅读 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <div>
+      <h1>推荐阅读与精选</h1>
+      <p class="meta-text">聚合全站置顶帖、深度跑分测评、网络探针与高赞实战指南。</p>
+    </div>
+    <a class="btn-link btn-secondary btn-sm" href="{% url 'home' %}">返回讨论流</a>
+  </div>
+  {% if pinned_topics %}
+    <section aria-labelledby="pinned-highlights">
+      <h2 id="pinned-highlights" class="sidebar-subhead">官方置顶</h2>
+      <ul class="topic-feed">
+        {% for topic in pinned_topics %}
+          {% include "web/partials/topic_row.html" with show_node=True %}
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+  <section aria-labelledby="featured-stream">
+    <h2 id="featured-stream" class="sidebar-subhead">高热技术 / 测评 / 抽奖推荐</h2>
+    <ul class="topic-feed">
+      {% for topic in topics %}
+        {% include "web/partials/topic_row.html" with show_node=True %}
+      {% empty %}
+        <li class="feed-empty meta-text">暂无推荐内容。</li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endblock %}

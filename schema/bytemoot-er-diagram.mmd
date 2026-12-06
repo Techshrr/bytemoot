@@ -29,3 +29,8 @@ erDiagram
   accounts_user ||--o{ economy_ledger : records
   accounts_user ||--o{ economy_free_feed : gives
   accounts_user ||--o{ economy_free_feed : receives
+  discussions_topic ||--o| lotteries_lottery : hosts
+  accounts_user ||--o{ lotteries_lottery : creates
+  lotteries_lottery ||--o{ lotteries_winner : draws
+  accounts_user ||--o{ lotteries_winner : wins
+  discussions_reply ||--o{ lotteries_winner : qualifies

@@ -1,4 +1,4 @@
-<!doctype html>
+{% load discussion_text %}<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
@@ -17,20 +17,32 @@
             <path d="M8 1.75L14.25 13H1.75L8 1.75Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
           </svg>
           <span>{{ site.site_name|default:"ByteMoot" }}</span>
+          <span class="brand-badge">v1</span>
         </a>
-        <nav class="primary-nav" aria-label="社区">
-          <a href="{% url 'home' %}">讨论流</a>
+        <nav class="primary-nav" aria-label="快速导航">
+          <a href="{% url 'home' %}">全部</a>
+          <a href="{% url 'home' %}?filter=tech">技术</a>
+          <a href="{% url 'home' %}?filter=bench">测评</a>
+          <a href="{% url 'home' %}?filter=trade">交易</a>
+          <a href="{% url 'home' %}?filter=promo">推广</a>
+          <a href="{% url 'lottery-hub' %}">抽奖</a>
           <a href="{% url 'node-directory' %}">节点</a>
-          <a href="{% url 'checkin-hub' %}">签到 🍗</a>
-          <a href="{% url 'search' %}">搜索</a>
         </nav>
+        <form class="header-search" method="get" action="{% url 'search' %}" role="search" aria-label="全站搜索">
+          <input type="search" name="q" value="{{ request.GET.q|default:'' }}" placeholder="搜索 (/ 或 Ctrl+K)" maxlength="100" aria-label="搜索主题" data-global-search>
+          <button type="submit" class="header-search-btn" aria-label="搜索">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </form>
         {% block account_nav %}
           <nav class="account-links" aria-label="账户">
             <button type="button" class="btn-secondary btn-sm theme-toggle" data-theme-toggle hidden>主题: 自动</button>
             {% if request.user.is_authenticated %}
+              <a class="account-pill" href="{% url 'checkin-hub' %}" title="签到中心">🍗</a>
               <a class="account-handle" href="{% url 'member-profile' request.user.pk %}">{{ request.user.username }}</a>
-              <a href="{% url 'bookmarks' %}">收藏</a>
-              <a href="{% url 'followed-nodes' %}">关注</a>
               <a href="{% url 'notifications' %}">通知</a>
               <a href="{% url 'edit-profile' %}">设置</a>
               {% if can_review_reports %}<a href="{% url 'report-queue' %}">审核</a>{% endif %}
@@ -38,7 +50,7 @@
               {% block logout_control %}
                 <form method="post" action="{% url 'logout' %}">
                   {% csrf_token %}
-                  <button type="submit" class="btn-secondary btn-sm">退出登录</button>
+                  <button type="submit" class="btn-secondary btn-sm">退出</button>
                 </form>
               {% endblock %}
             {% else %}
@@ -51,21 +63,64 @@
     </header>
   {% endblock %}
   <div class="page-shell{% block shell_class %}{% endblock %}">
+    {% block left_rail %}{% endblock %}
     <main id="main-content" class="main-panel{% block main_class %}{% endblock %}">
       {% block content %}{% endblock %}
     </main>
     {% block sidebar %}{% endblock %}
   </div>
+  <div class="floating-dock" aria-label="快捷悬浮工具">
+    <button type="button" class="fab-btn" data-back-to-top hidden aria-label="返回顶部" title="返回顶部">↑</button>
+  </div>
   {% block footer %}
     <footer class="site-footer">
-      <div class="site-footer-inner">
-        <span class="mono-meta">{{ site.site_name|default:"ByteMoot" }}</span>
-        <div class="site-footer-links">
-          <a href="{% url 'home' %}">讨论流</a>
-          <a href="{% url 'node-directory' %}">节点导航</a>
-          <a href="{% url 'checkin-hub' %}">签到与等级</a>
-          <a href="{% url 'search' %}">搜索主题</a>
+      <div class="site-footer-grid">
+        <div class="footer-col">
+          <h3>友站链接</h3>
+          <ul>
+            <li><a href="{% url 'links-directory' %}">全部友站导航</a></li>
+            <li><a href="{% url 'node-directory' %}">社区节点索引</a></li>
+            <li><a href="{% url 'featured-topics' %}">技术测评精选</a></li>
+          </ul>
         </div>
+        <div class="footer-col">
+          <h3>站内导航</h3>
+          <ul>
+            <li><a href="{% url 'about' %}">关于本站</a></li>
+            <li><a href="{% url 'privacy' %}">隐私与安全准则</a></li>
+            <li><a href="{% url 'rss-feed' %}">RSS 订阅</a></li>
+            <li><a href="{% url 'sitemap-index' %}">Sitemap</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>商业推广</h3>
+          <ul>
+            <li><a href="{% url 'partners-directory' %}">合作商家展示</a></li>
+            <li><a href="{% url 'home' %}?filter=promo">推广版块聚合</a></li>
+            <li><a href="{% url 'partners-directory' %}#apply">商家入驻与合作规则</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>社区互动</h3>
+          <ul>
+            <li><a href="{% url 'lottery-hub' %}">幸运抽奖大厅</a></li>
+            <li><a href="{% url 'checkin-hub' %}">每日签到 🍗</a></li>
+            <li><a href="{% url 'invites-hub' %}">邀请好友注册</a></li>
+            <li><a href="{% url 'moderation-log' %}">公开管理记录</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>系统状态</h3>
+          <ul>
+            <li><a href="{% url 'health-ready' %}">服务就绪探针</a></li>
+            <li><a href="{% url 'login-code' %}">邮箱验证码登录</a></li>
+            <li><a href="{% url 'recover-account' %}">找回账户密码</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="site-footer-bottom">
+        <span class="mono-meta">{{ site.site_name|default:"ByteMoot" }} · Geek Infrastructure &amp; Deal Community</span>
+        <span class="mono-meta">Strict Self-Hosted Security Baseline</span>
       </div>
     </footer>
   {% endblock %}

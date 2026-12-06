@@ -1,7 +1,11 @@
 <li id="notification-item-{{ item.pk }}" class="feed-item{% if not item.read_at %} is-unread{% endif %}">
   <div class="feed-item-main">
     <a href="{% url 'topic-detail' item.topic_id %}{% if item.reply_id %}#reply-{{ item.reply_id }}{% endif %}">{{ item.topic.title }}</a>
-    <span class="meta-text">有新回复 · <time class="mono-meta" datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:"Y-m-d H:i" }}</time></span>
+    {% if item.kind == "lottery.won" %}
+      <span class="meta-text">🎉 恭喜在抽奖中胜出（奖品：{{ item.payload.prize_title }} · #{{ item.payload.floor_no }} 楼） · <time class="mono-meta" datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:"Y-m-d H:i" }}</time></span>
+    {% else %}
+      <span class="meta-text">有新回复 · <time class="mono-meta" datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:"Y-m-d H:i" }}</time></span>
+    {% endif %}
   </div>
   <div class="feed-item-side">
     {% if not item.read_at %}

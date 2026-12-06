@@ -168,6 +168,7 @@ class Profile(models.Model):
     avatar_asset = models.ForeignKey(
         "media.Asset", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    avatar_seed = models.PositiveIntegerField(default=0, db_default=0)
     website_url = models.URLField(
         max_length=2048,
         blank=True,
@@ -180,6 +181,11 @@ class Profile(models.Model):
     class Meta:
         db_table = "accounts_profile"
         indexes = [models.Index(fields=["display_name"], name="idx_profile_display")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(avatar_seed__gte=0), name="profile_avatar_seed_nonneg"
+            ),
+        ]
 
 
 class LoginCode(models.Model):

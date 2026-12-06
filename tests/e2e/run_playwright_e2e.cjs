@@ -121,7 +121,16 @@ async function runEngine(engineName) {
         "/nodes",
         "/go/general",
         "/t/1",
+        "/t/5",
         "/checkin/",
+        "/lotteries/",
+        "/featured/",
+        "/moderation/log/",
+        "/invites/",
+        "/partners/",
+        "/links/",
+        "/about/",
+        "/privacy/",
         "/accounts/login/code/",
         "/search/?q=ByteMoot",
       ]) {
@@ -146,6 +155,32 @@ async function runEngine(engineName) {
       }
 
       if (vp.name === "desktop-light") {
+        // Verify 3-column dock, SVG cartoon avatars, quick links, welcome wall & 5-col footer.
+        await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+        const homeLayout = await page.evaluate(() => ({
+          hasLeftDock: Boolean(document.querySelector(".left-dock")),
+          svgAvatars: document.querySelectorAll('img[src*="/avatars/generated/"]').length,
+          quickLinks: document.querySelectorAll(".quick-hub-list a").length,
+          footerCols: document.querySelectorAll(".site-footer-grid .footer-col").length,
+        }));
+        assert(homeLayout.hasLeftDock, "Missing 3-column .left-dock on home");
+        assert(homeLayout.svgAvatars >= 1, "Expected SVG cartoon avatars on home");
+        assert(homeLayout.quickLinks === 6, `Expected 6 quick hub links, got ${homeLayout.quickLinks}`);
+        assert(homeLayout.footerCols === 5, `Expected 5 footer columns, got ${homeLayout.footerCols}`);
+
+        // Verify unified single-email OTP form.
+        await page.goto(`${BASE_URL}/accounts/login/code/`, { waitUntil: "networkidle" });
+        const otpEmails = await page.locator('main input[name="email"]').count();
+        assert.equal(otpEmails, 1, `Expected 1 email input on /accounts/login/code/, got ${otpEmails}`);
+        if (SCREENSHOT_DIR) {
+          fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-login-code.png`),
+            fullPage: false,
+            caret: "initial",
+          });
+        }
+
         // Verify filtered feed and semantic badges on home page.
         await page.goto(`${BASE_URL}/?filter=trade`, { waitUntil: "networkidle" });
         const homeText = await page.textContent("#main-content");
@@ -258,6 +293,12 @@ async function runEngine(engineName) {
           await page.goto(`${BASE_URL}/checkin/`, { waitUntil: "networkidle" });
           await page.screenshot({
             path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-checkin.png`),
+            fullPage: false,
+            caret: "initial",
+          });
+          await page.goto(`${BASE_URL}/t/5`, { waitUntil: "networkidle" });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-lottery.png`),
             fullPage: false,
             caret: "initial",
           });

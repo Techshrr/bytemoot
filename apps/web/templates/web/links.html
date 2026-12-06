@@ -1,0 +1,31 @@
+{% extends "web/base.html" %}
+{% block title %}友站链接 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <div>
+      <h1>极客与技术社区友站链接</h1>
+      <p class="meta-text">优质主机评测、网络监控与开源基础设施站点导航。</p>
+    </div>
+    {% if request.user.is_superuser %}
+      <a class="btn-link btn-secondary btn-sm" href="{% url 'manage-directory' %}">管理友站</a>
+    {% endif %}
+  </div>
+  <div class="hub-card-grid">
+    {% for item in links %}
+      <article class="hub-card">
+        <div class="hub-card-head">
+          <span class="badge badge-tech">友站</span>
+          {% if item.badge_text %}<span class="pill-muted">{{ item.badge_text }}</span>{% endif %}
+        </div>
+        <h2 class="hub-card-title"><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer ugc">{{ item.title }}</a></h2>
+        {% if item.description %}<p class="meta-text">{{ item.description }}</p>{% endif %}
+        <div class="hub-card-foot">
+          <span class="meta-text mono-meta">{{ item.url|truncatechars:42 }}</span>
+          <a class="btn-link btn-secondary btn-sm" href="{{ item.url }}" target="_blank" rel="noopener noreferrer ugc">前往访问 ↗</a>
+        </div>
+      </article>
+    {% empty %}
+      <p class="meta-text">暂无友站链接记录。</p>
+    {% endfor %}
+  </div>
+{% endblock %}

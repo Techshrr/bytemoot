@@ -9,10 +9,18 @@
     <span>发布主题</span>
   </nav>
   <h1>发布主题</h1>
-  <p class="meta-text">每天前 2 篇公开主题各奖励 +5 🍗；达到 Lv.1+ 可设置查看权限（最高不超过自身等级）。</p>
-  <form method="post">
+  <p class="meta-text">每天前 2 篇公开主题各奖励 +5 🍗；达到 Lv.1+ 可设置查看权限；选择「抽奖」或勾选启用评论区抽奖可自动生成开奖管理台。</p>
+  <form method="post" data-topic-compose-form>
     {% csrf_token %}
     {{ form.as_p }}
+    {% if lottery_form %}
+      <details class="lottery-config-panel" data-lottery-panel{% if form.kind.value == "LOTTERY" or lottery_form.enable_lottery.value %} open{% endif %}>
+        <summary>🎁 附带 / 配置评论区抽奖活动</summary>
+        <div class="lottery-config-body">
+          {{ lottery_form.as_p }}
+        </div>
+      </details>
+    {% endif %}
     <div class="form-actions">
       <button type="submit">发布</button>
       <button type="button" class="btn-secondary" data-preview-url="{% url 'markdown-preview' %}" data-preview-target="topic-markdown-preview">预览 Markdown</button>

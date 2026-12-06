@@ -1,0 +1,46 @@
+{% extends "web/base.html" %}
+{% load discussion_text %}
+{% block title %}合作商家与推广 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <div>
+      <h1>合作商家与基础设施推广</h1>
+      <p class="meta-text">精选合规 VPS、云厂商、网络测速与开发者基础设施合作伙伴。</p>
+    </div>
+    {% if request.user.is_superuser %}
+      <a class="btn-link btn-secondary btn-sm" href="{% url 'manage-directory' %}">管理目录</a>
+    {% endif %}
+  </div>
+  <div class="hub-card-grid">
+    {% for item in partners %}
+      <article class="hub-card">
+        <div class="hub-card-head">
+          <span class="badge badge-promo">{{ item.get_kind_display }}</span>
+          {% if item.badge_text %}<span class="badge badge-tech">{{ item.badge_text }}</span>{% endif %}
+        </div>
+        <h2 class="hub-card-title"><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer ugc">{{ item.title }}</a></h2>
+        {% if item.description %}<p class="meta-text">{{ item.description }}</p>{% endif %}
+        <div class="hub-card-foot">
+          <span class="meta-text mono-meta">{{ item.url|truncatechars:42 }}</span>
+          <a class="btn-link btn-secondary btn-sm" href="{{ item.url }}" target="_blank" rel="noopener noreferrer ugc">访问商家 ↗</a>
+        </div>
+      </article>
+    {% empty %}
+      <p class="meta-text">暂未收录合作商家，管理员可通过目录管理台维护。</p>
+    {% endfor %}
+  </div>
+  {% if promo_topics %}
+    <section aria-labelledby="promo-topics-heading">
+      <h2 id="promo-topics-heading" class="sidebar-subhead">推广版块最新帖</h2>
+      <ul class="topic-feed">
+        {% for topic in promo_topics %}
+          {% include "web/partials/topic_row.html" with show_node=True %}
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+  <section id="apply" class="hub-card" aria-label="商家申请与合作规则">
+    <h2>商家申请与信息披露规范</h2>
+    <p class="meta-text">商家推广帖需选择「推广」类型并如实注明线路、配置、退款条款与计费周期；禁止虚标配置与诱导消费，违规帖子经审核核实将纳入公开管理记录。</p>
+  </section>
+{% endblock %}

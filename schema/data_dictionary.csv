@@ -243,3 +243,40 @@ economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者�
 economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,target_id,BIGINT,否,无,目标主题或回复 ID,UQ(giver_id,target_kind,target_id),idx_feed_target,用于统计单帖/单楼获投喂次数。
 economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,feed_date,DATE,否,无,投喂发生自然日,PK(id),idx_feed_giver_date,统计今日已用免费额度。
 economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,created_at,TIMESTAMPTZ,否,now(),记录时间,PK(id),,创建时间。
+accounts_profile,accounts,ADR-030 矢量卡通头像随机种子,avatar_seed,INTEGER,否,0,非负整型随机种子,CHECK(avatar_seed>=0),,支持用户在保留零外链的前提下切换默认卡通头像组合。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_lottery_status_draw_at,抽奖活动主键。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,topic_id,BIGINT FK discussions_topic.id,否,无,关联主题（一对一）；ON DELETE RESTRICT,PK(id); UQ(topic_id); FK(topic_id),,每个抽奖主题最多挂载一个抽奖活动。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,host_id,BIGINT FK accounts_user.id,否,无,发起人；ON DELETE RESTRICT,FK(host_id),idx_lottery_host_created,关联主题作者。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,prize_title,VARCHAR(120),否,无,奖品名称,PK(id),,展示于列表徽章与详情抽奖卡片。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,prize_description,VARCHAR(600),否,'',奖品细节与兑奖说明,PK(id),,补充说明奖品规格及领奖期限。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,winner_count,SMALLINT,否,1,中奖名额（1..50）,CHECK(winner_count BETWEEN 1 AND 50),,开奖上限人数。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,entry_mode,VARCHAR(16),否,COMMENT,COMMENT / KEYWORD,CHECK(entry_mode in enum),,评论即参与或评论包含指定口令参与。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,entry_keyword,VARCHAR(60),否,'',指定口令（仅 KEYWORD 模式必填）,CHECK(entry_mode='COMMENT' OR entry_keyword<>''),,口令匹配忽略大小写。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,min_level,SMALLINT,否,0,最低参与社区等级（0..6）,CHECK(min_level BETWEEN 0 AND 6),,过滤低于门槛等级的回帖。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,exclude_host,BOOLEAN,否,TRUE,是否排除发起人自己回复,PK(id),,默认开启以防自己中奖。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,deduplicate_user,BOOLEAN,否,TRUE,同一用户多次回帖是否只计 1 签,PK(id),,开启时取最早有效楼层。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,draw_at,TIMESTAMPTZ,否,无,计划开奖时间,PK(id),idx_lottery_status_draw_at,到达时间后由 worker 自动开奖。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,status,VARCHAR(16),否,OPEN,OPEN / DRAWN / CANCELLED,CHECK(status in enum),idx_lottery_status_draw_at,防并发重复开奖状态机。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,draw_seed,VARCHAR(64),否,'',本次开奖公开 256-bit 随机种子,PK(id),,支持社区成员复核抽奖顺序。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,drawn_at,TIMESTAMPTZ,是,,实际开奖时间戳,PK(id),,开奖时填充。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,drawn_by_id,BIGINT FK accounts_user.id,是,,手动开奖执行人（自动开奖为空）,FK(drawn_by_id),,追踪手动提前开奖或自动开奖。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,created_at,TIMESTAMPTZ,否,now(),创建时间,PK(id),idx_lottery_host_created,创建时间。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_lottery_winner_lottery,中奖记录主键。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,lottery_id,BIGINT FK lotteries_lottery.id,否,无,所属抽奖活动；ON DELETE RESTRICT,FK(lottery_id); UQ(lottery_id,user_id),idx_lottery_winner_lottery,关联抽奖。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,user_id,BIGINT FK accounts_user.id,否,无,中奖用户；ON DELETE RESTRICT,FK(user_id); UQ(lottery_id,user_id),idx_lottery_winner_user,防止同一活动单人重复中奖。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,reply_id,BIGINT FK discussions_reply.id,否,无,中奖楼层回复；ON DELETE RESTRICT,FK(reply_id),,关联中奖回复记录。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,floor_no,BIGINT,否,无,中奖楼层号,PK(id),,详情页展示与跳转依据。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,rank,SMALLINT,否,无,中奖顺位序号（>=1）,CHECK(rank>=1),idx_lottery_winner_lottery,含补抽顺延递增序号。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,claim_status,VARCHAR(16),否,PENDING,PENDING / FULFILLED / FORFEITED,CHECK(claim_status in enum),,支持标记已发奖或弃权补抽。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,fulfillment_note,VARCHAR(300),否,'',发奖备注或补抽说明,PK(id),,仅作状态说明，严禁存放个人隐私或私钥明文。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,updated_at,TIMESTAMPTZ,否,now(),最后更新时间,PK(id),idx_lottery_winner_user,更新发奖或弃权状态时间。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_directory_kind_active,目录条目主键。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,kind,VARCHAR(16),否,FRIEND_LINK,FRIEND_LINK / PARTNER / PROMO,CHECK(kind in enum),idx_directory_kind_active,区分友站链接、合作商家与推广合作。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,title,VARCHAR(80),否,无,展示名称或标题,PK(id),,列表与页脚展示名称。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,url,VARCHAR(512),否,无,仅限 http/https 安全外链,PK(id),,渲染时统一附加 noopener noreferrer。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,description,VARCHAR(240),否,'',简介或优惠说明,PK(id),,用于合作伙伴页与友站页卡片说明。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,badge_text,VARCHAR(32),否,'',高亮标签（如 官方认证/推荐）,PK(id),,展示于合作商家与推广卡片右上角。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,sort_order,INTEGER,否,0,排序权重（升序）,PK(id),idx_directory_kind_active,控制展示顺序。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,is_active,BOOLEAN,否,TRUE,是否启用展示,PK(id),idx_directory_kind_active,下线条目而不删审计记录。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,created_at,TIMESTAMPTZ,否,now(),创建时间,PK(id),,创建时间。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,updated_at,TIMESTAMPTZ,否,now(),更新时间,PK(id),,更新时间。

@@ -1,7 +1,7 @@
 from django.urls import path
 
 from apps.accounts import oauth_views
-from apps.web import seo, views
+from apps.web import community_views, seo, views
 
 urlpatterns = [
     path('', views.home, name='home'),
@@ -83,6 +83,49 @@ urlpatterns = [
          {'resend': True}, name='resend-verification'),
     path('accounts/reset/<int:user_id>/', views.reset_account, name='reset-password'),
     path('accounts/verify-email/', views.verify_email, name='verify-email'),
+    # SVG cartoon avatars, community hubs, RSS feed, static pages, and lotteries.
+    path(
+        'avatars/generated/<int:user_id>.svg',
+        community_views.generated_avatar_svg,
+        name='generated-avatar',
+    ),
+    path('accounts/profile/avatar/reroll/', community_views.reroll_avatar, name='reroll-avatar'),
+    path('featured/', community_views.featured_topics, name='featured-topics'),
+    path('moderation/log/', community_views.public_moderation_log, name='moderation-log'),
+    path('invites/', community_views.invites_hub, name='invites-hub'),
+    path('partners/', community_views.partners_directory, name='partners-directory'),
+    path('links/', community_views.friend_links_directory, name='links-directory'),
+    path('manage/directory/', community_views.manage_directory, name='manage-directory'),
+    path('about/', community_views.static_about, name='about'),
+    path('privacy/', community_views.static_privacy, name='privacy'),
+    path('feed.xml', community_views.rss_feed, name='rss-feed'),
+    path('lotteries/', community_views.lottery_hub, name='lottery-hub'),
+    path('lotteries/manage/', community_views.lottery_manage_list, name='lottery-manage-list'),
+    path(
+        'lotteries/<int:lottery_id>/manage/',
+        community_views.lottery_manage_detail,
+        name='lottery-manage-detail',
+    ),
+    path(
+        'lotteries/<int:lottery_id>/draw/',
+        community_views.lottery_draw_action,
+        name='lottery-draw',
+    ),
+    path(
+        'lotteries/<int:lottery_id>/winners/<int:winner_id>/update/',
+        community_views.lottery_winner_update,
+        name='lottery-winner-update',
+    ),
+    path(
+        'lotteries/<int:lottery_id>/winners/<int:winner_id>/redraw/',
+        community_views.lottery_winner_redraw,
+        name='lottery-winner-redraw',
+    ),
+    path(
+        'lotteries/<int:lottery_id>/cancel/',
+        community_views.lottery_cancel_action,
+        name='lottery-cancel',
+    ),
     path('healthz', views.live, name='health-live'),
     path('readyz', views.ready, name='health-ready'),
 ]

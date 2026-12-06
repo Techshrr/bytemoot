@@ -1,0 +1,29 @@
+{% extends "web/base.html" %}
+{% block title %}抽奖管理台 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <div>
+      <h1>抽奖管理台</h1>
+      <p class="meta-text">查看我发起或有权限管理的抽奖活动，执行开奖、核对中奖楼层与发奖/顺延补抽。</p>
+    </div>
+    <a class="btn-link btn-secondary btn-sm" href="{% url 'lottery-hub' %}">返回抽奖大厅</a>
+  </div>
+  <ul class="plain-list">
+    {% for lot in lotteries %}
+      <li class="feed-item">
+        <div class="feed-item-main">
+          <div>
+            <span class="badge {% if lot.status == 'OPEN' %}badge-lottery{% elif lot.status == 'DRAWN' %}badge-solved{% else %}badge-done{% endif %}">{{ lot.get_status_display }}</span>
+            <a href="{% url 'lottery-manage-detail' lot.pk %}"><strong>{{ lot.prize_title }}</strong></a>
+          </div>
+          <span class="meta-text mono-meta">主题：<a href="{% url 'topic-detail' lot.topic_id %}">{{ lot.topic.title }}</a> · 发起人 @{{ lot.host.username }} · 名额 {{ lot.winner_count }} · 截止 {{ lot.draw_at|date:"Y-m-d H:i" }}</span>
+        </div>
+        <div class="feed-item-side">
+          <a class="btn-link btn-sm" href="{% url 'lottery-manage-detail' lot.pk %}">进入管理</a>
+        </div>
+      </li>
+    {% empty %}
+      <li class="meta-text">暂无待管理的抽奖活动。</li>
+    {% endfor %}
+  </ul>
+{% endblock %}

@@ -194,8 +194,8 @@ jobs:
           done
           curl -sf http://127.0.0.1:8011/healthz >/dev/null
           node tests/e2e/run_playwright_e2e.cjs
-      - name: Upload E2E screenshots and server log on failure
-        if: failure()
+      - name: Upload E2E screenshots and server log
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: e2e-playwright-diagnostics

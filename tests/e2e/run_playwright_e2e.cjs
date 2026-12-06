@@ -267,7 +267,7 @@ async function runEngine(engineName) {
         // Open and dismiss announcement modal cleanly via native <dialog>.
         await page.locator("[data-open-announcement]").click();
         await page.locator("#site-announcement-dialog[open]").waitFor({ timeout: 3000 });
-        await page.locator("[data-dismiss-announcement]").click();
+        await page.locator("#site-announcement-dialog [data-dismiss-announcement]").click();
         assert.equal(await page.locator("#site-announcement-dialog[open]").count(), 0);
 
         // Verify unified single-email OTP form, minimal auth footer, and zero theme toggle on auth pages.

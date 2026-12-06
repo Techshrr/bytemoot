@@ -10,6 +10,7 @@ from django.test import Client, override_settings
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.accounts.services import RegistrationService
 from apps.economy.models import Wallet
 from apps.invitations.models import Invitation
 from apps.invitations.services import issue
@@ -51,6 +52,7 @@ def test_turnstile_disabled_keeps_strict_csp():
     TURNSTILE_SECRET_KEY="1x0000000000000000000000000000000AA",
     TURNSTILE_HOSTNAMES=("testserver",),
     TURNSTILE_ENABLED=True,
+    INVITATION_CODE_KEYS={1: "turnstile-test-invitation-code-key!"},
 )
 def test_turnstile_enabled_scopes_csp_and_gates_auth_before_invite_consumption():
     admin = User.objects.create_superuser("ts_admin", "ts_admin@example.test", PASSWORD)
@@ -161,15 +163,23 @@ def test_turnstile_enabled_scopes_csp_and_gates_auth_before_invite_consumption()
     TURNSTILE_SECRET_KEY="1x0000000000000000000000000000000AA",
     TURNSTILE_HOSTNAMES=("testserver",),
     TURNSTILE_ENABLED=True,
+    INVITATION_CODE_KEYS={1: "turnstile-test-invitation-code-key!"},
 )
 def test_turnstile_trade_topic_gates_lv1_and_skips_lv2():
     group = Group.objects.create(slug="ts-g", name="TS")
     node = Node.objects.create(group=group, slug="ts-n", name="TS Node")
-    lv1 = User.objects.create_user("ts_lv1", "ts_lv1@example.test", PASSWORD)
+    RegistrationPolicy.objects.update_or_create(
+        pk=1, defaults={"mode": "OPEN", "email_signup_enabled": True}
+    )
+    lv1 = RegistrationService.register_email(
+        username="ts_lv1", email="ts_lv1@example.test", password=PASSWORD
+    )
     User.objects.filter(pk=lv1.pk).update(status=User.Status.ACTIVE, is_active=True)
     Wallet.objects.update_or_create(pk=lv1.pk, defaults={"level": 1, "experience": 60})
 
-    lv2 = User.objects.create_user("ts_lv2", "ts_lv2@example.test", PASSWORD)
+    lv2 = RegistrationService.register_email(
+        username="ts_lv2", email="ts_lv2@example.test", password=PASSWORD
+    )
     User.objects.filter(pk=lv2.pk).update(status=User.Status.ACTIVE, is_active=True)
     Wallet.objects.update_or_create(pk=lv2.pk, defaults={"level": 2, "experience": 200})
 

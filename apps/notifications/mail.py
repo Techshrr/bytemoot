@@ -1,6 +1,6 @@
 """Unified transactional HTML + plain-text email service reading dynamic site branding."""
 
-from django.core.mail import EmailMultiAlternatives
+from django.core.mail import send_mail
 from django.template.loader import render_to_string
 
 from apps.siteconfig.models import SiteSettings
@@ -29,14 +29,7 @@ class MailService:
         }
         text_body = render_to_string(f"emails/{template_base}.txt", ctx).strip()
         html_body = render_to_string(f"emails/{template_base}.html", ctx)
-        message = EmailMultiAlternatives(
-            subject=subject,
-            body=text_body,
-            from_email=None,
-            to=[recipient],
-        )
-        message.attach_alternative(html_body, "text/html")
-        if message.send() != 1:
+        if send_mail(subject, text_body, None, [recipient], html_message=html_body) != 1:
             raise RuntimeError(f"{label} email was not accepted")
 
     @classmethod

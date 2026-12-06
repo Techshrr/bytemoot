@@ -82,11 +82,24 @@ class Topic(models.Model):
                 name="topic_status_valid",
             ),
             models.CheckConstraint(
-                condition=models.Q(kind__in=Kind.values),
+                condition=models.Q(
+                    kind__in=[
+                        "DISCUSSION",
+                        "BENCHMARK",
+                        "ROUTE",
+                        "GUIDE",
+                        "HELP",
+                        "TRADE_SELL",
+                        "TRADE_BUY",
+                        "TRADE_GROUP",
+                    ]
+                ),
                 name="topic_kind_valid",
             ),
             models.CheckConstraint(
-                condition=models.Q(resolution_status__in=ResolutionStatus.values),
+                condition=models.Q(
+                    resolution_status__in=["OPEN", "IN_PROGRESS", "COMPLETED", "SOLVED"]
+                ),
                 name="topic_resolution_status_valid",
             ),
         ]

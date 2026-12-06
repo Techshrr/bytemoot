@@ -114,7 +114,9 @@ def test_community_hub_routes_directory_and_rss_privacy():
         body_md="GATED_RSS_SECRET_MARKER",
         read_permission=Topic.ReadPermission.LOGIN,
     )
-    control_topic(actor=admin, topic=pub_topic, action="PIN_TOPIC", reason="社区置顶示范")
+    control_topic(
+        actor_id=admin.pk, topic_id=pub_topic.pk, action="PIN_TOPIC", reason="社区置顶示范"
+    )
 
     c_admin = Client()
     c_admin.force_login(admin)

@@ -47,14 +47,11 @@ from apps.siteconfig.models import (
     SiteSettings,
 )
 from apps.web.avatars import render_cartoon_avatar_svg
-from apps.web.client_address import client_network_key
 from common.rate_limit import auth_budget as _common_auth_budget
 
 
 def _auth_budget(request, scope, limit=12, window_seconds=60):
-    return _common_auth_budget(
-        scope, client_network_key(request), limit=limit, window=window_seconds
-    )
+    return _common_auth_budget(request, scope, limit=limit, window_seconds=window_seconds)
 
 
 class DirectoryItemForm(forms.Form):

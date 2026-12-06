@@ -172,14 +172,6 @@ async function runEngine(engineName) {
         await page.goto(`${BASE_URL}/accounts/login/code/`, { waitUntil: "networkidle" });
         const otpEmails = await page.locator('main input[name="email"]').count();
         assert.equal(otpEmails, 1, `Expected 1 email input on /accounts/login/code/, got ${otpEmails}`);
-        if (SCREENSHOT_DIR) {
-          fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
-          await page.screenshot({
-            path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-login-code.png`),
-            fullPage: false,
-            caret: "initial",
-          });
-        }
 
         // Verify filtered feed and semantic badges on home page.
         await page.goto(`${BASE_URL}/?filter=trade`, { waitUntil: "networkidle" });
@@ -284,12 +276,6 @@ async function runEngine(engineName) {
             caret: "initial",
           });
         } else if (vp.name === "desktop-light") {
-          await page.goto(`${BASE_URL}/accounts/login/`, { waitUntil: "networkidle" });
-          await page.screenshot({
-            path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-login.png`),
-            fullPage: false,
-            caret: "initial",
-          });
           await page.goto(`${BASE_URL}/checkin/`, { waitUntil: "networkidle" });
           await page.screenshot({
             path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-checkin.png`),
@@ -311,6 +297,22 @@ async function runEngine(engineName) {
           await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
           await page.screenshot({
             path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-home.png`),
+            fullPage: false,
+            caret: "initial",
+          });
+          await Promise.all([
+            page.waitForEvent("load"),
+            page.click('header form[action="/accounts/logout/"] button[type="submit"]'),
+          ]);
+          await page.goto(`${BASE_URL}/accounts/login/`, { waitUntil: "networkidle" });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-login.png`),
+            fullPage: false,
+            caret: "initial",
+          });
+          await page.goto(`${BASE_URL}/accounts/login/code/`, { waitUntil: "networkidle" });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-login-code.png`),
             fullPage: false,
             caret: "initial",
           });

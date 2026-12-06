@@ -116,6 +116,8 @@
           <div class="stat-cell"><span>评论数</span><strong>{{ user_card_stats.replies }}</strong></div>
           <div class="stat-cell"><span>连签</span><strong>{{ economy_summary.streak }} 天</strong></div>
           <div class="stat-cell"><span>收藏</span><strong>{{ user_card_stats.bookmarks }}</strong></div>
+          <div class="stat-cell"><span>今日签到</span><strong>{% if economy_summary.checked_in %}+{{ economy_summary.today_checkin_drumsticks }} 🍗{% else %}待领 3–10{% endif %}</strong></div>
+          <div class="stat-cell"><span>免费投喂</span><strong>剩 {{ economy_summary.today_feed_remaining }}/{{ economy_summary.today_feed_quota }}</strong></div>
         </div>
         <progress class="exp-progress" value="{{ economy_summary.progress.progress_percent }}" max="100" aria-label="等级升级进度"></progress>
         <div class="sidebar-progress-meta mono-meta">

@@ -1,4 +1,4 @@
-"""Tests for ADR-033 Escrow fee schedule, level-gated trade policy, order state machine, and notifications."""
+"""Tests for ADR-033 Escrow fee schedule, policy gating, order lifecycle, and emails."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from datetime import timedelta
 import pytest
 from allauth.account.models import EmailAddress
 from django.core import mail
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -39,7 +39,9 @@ pytestmark = pytest.mark.django_db
 PASSWORD = "escrow-test-password-921!"
 
 
-def _make_user(username: str, *, level: int = 0, drumsticks: int = 0, superuser: bool = False) -> User:
+def _make_user(
+    username: str, *, level: int = 0, drumsticks: int = 0, superuser: bool = False
+) -> User:
     RegistrationPolicy.objects.update_or_create(
         pk=1, defaults={"mode": "OPEN", "email_signup_enabled": True}
     )
@@ -102,11 +104,19 @@ def test_level_gated_trade_posting_policy_option_a():
     # Lv.0 cannot post SELL or GROUP, but can post BUY with mandatory escrow.
     with pytest.raises(ValidationError):
         publish_topic(
-            author_id=lv0.pk, node_id=node.pk, title="Sell Lv0", body_md="x", kind=Topic.Kind.TRADE_SELL
+            author_id=lv0.pk,
+            node_id=node.pk,
+            title="Sell Lv0",
+            body_md="x",
+            kind=Topic.Kind.TRADE_SELL,
         )
     with pytest.raises(ValidationError):
         publish_topic(
-            author_id=lv0.pk, node_id=node.pk, title="Group Lv0", body_md="x", kind=Topic.Kind.TRADE_GROUP
+            author_id=lv0.pk,
+            node_id=node.pk,
+            title="Group Lv0",
+            body_md="x",
+            kind=Topic.Kind.TRADE_GROUP,
         )
     buy_lv0 = publish_topic(
         author_id=lv0.pk, node_id=node.pk, title="Buy Lv0", body_md="x", kind=Topic.Kind.TRADE_BUY
@@ -125,11 +135,19 @@ def test_level_gated_trade_posting_policy_option_a():
     )
     assert sell_1.trade_listing.trade_mode == TradeListing.TradeMode.MANDATORY_ESCROW
     publish_topic(
-        author_id=lv1.pk, node_id=node.pk, title="Lv1 Sell 2", body_md="x", kind=Topic.Kind.TRADE_SELL
+        author_id=lv1.pk,
+        node_id=node.pk,
+        title="Lv1 Sell 2",
+        body_md="x",
+        kind=Topic.Kind.TRADE_SELL,
     )
     with pytest.raises(ValidationError):
         publish_topic(
-            author_id=lv1.pk, node_id=node.pk, title="Lv1 Sell 3", body_md="x", kind=Topic.Kind.TRADE_SELL
+            author_id=lv1.pk,
+            node_id=node.pk,
+            title="Lv1 Sell 3",
+            body_md="x",
+            kind=Topic.Kind.TRADE_SELL,
         )
 
     # Lv.3 allowed DIRECT or OPTIONAL_ESCROW.
@@ -204,7 +222,10 @@ def test_escrow_full_lifecycle_arbitration_cancellation_and_privacy():
     assert topic.resolution_status == Topic.ResolutionStatus.IN_PROGRESS
 
     order2 = mark_delivered(
-        order_id=order2.pk, seller_id=seller.pk, version=order2.version, delivery_summary="已完成面板 Push"
+        order_id=order2.pk,
+        seller_id=seller.pk,
+        version=order2.version,
+        delivery_summary="已完成面板 Push",
     )
     order2 = confirm_completion(order_id=order2.pk, buyer_id=buyer.pk, version=order2.version)
     topic.refresh_from_db()

@@ -15,8 +15,12 @@ def test_all_mail_types_emit_unified_html_and_text_without_engineering_jargon():
     SiteSettings.objects.update_or_create(pk=1, defaults={"site_name": "ByteMoot"})
     mail.outbox.clear()
 
-    MailService.send_verification("u1@example.test", "https://bytemoot.example/accounts/verify-email/#t=1")
-    MailService.send_password_reset("u2@example.test", "https://bytemoot.example/accounts/reset/1/#t=2")
+    MailService.send_verification(
+        "u1@example.test", "https://bytemoot.example/accounts/verify-email/#t=1"
+    )
+    MailService.send_password_reset(
+        "u2@example.test", "https://bytemoot.example/accounts/reset/1/#t=2"
+    )
     MailService.send_login_code("u3@example.test", "482910")
     MailService.send_provider_linked("u4@example.test", "github")
     MailService.send_provider_unlinked("u5@example.test", "google")

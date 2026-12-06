@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io
 import json
 from unittest.mock import patch
 
@@ -176,7 +175,9 @@ def test_turnstile_trade_topic_gates_lv1_and_skips_lv2():
 
     c1 = Client()
     c1.force_login(lv1)
-    assert 'data-action="topic_trade"' in c1.get(reverse("new-topic", args=[node.slug])).content.decode("utf-8")
+    assert 'data-action="topic_trade"' in c1.get(
+        reverse("new-topic", args=[node.slug])
+    ).content.decode("utf-8")
     with patch("apps.web.views._auth_budget", return_value=True):
         # Lv.1 posting trade without Turnstile token is blocked.
         resp1 = c1.post(
@@ -187,7 +188,9 @@ def test_turnstile_trade_topic_gates_lv1_and_skips_lv2():
 
     c2 = Client()
     c2.force_login(lv2)
-    assert 'data-action="topic_trade"' not in c2.get(reverse("new-topic", args=[node.slug])).content.decode("utf-8")
+    assert 'data-action="topic_trade"' not in c2.get(
+        reverse("new-topic", args=[node.slug])
+    ).content.decode("utf-8")
     with patch("apps.web.views._auth_budget", return_value=True):
         resp2 = c2.post(
             reverse("new-topic", args=[node.slug]),

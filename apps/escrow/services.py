@@ -107,7 +107,8 @@ def evaluate_trade_posting_policy(
         active_cnt = _active_trade_topic_count(user.pk, exclude_topic_id=exclude_topic_id)
         if active_cnt >= TRADE_ACTIVE_LIMIT_LOW:
             raise ValidationError(
-                f"存在近 90 天交易违约记录，当前最多同时保留 {TRADE_ACTIVE_LIMIT_LOW} 篇进行中交易主题。"
+                f"存在近 90 天交易违约记录，"
+                f"当前最多同时保留 {TRADE_ACTIVE_LIMIT_LOW} 篇进行中交易主题。"
             )
         return (
             TradeListing.TradeMode.MANDATORY_ESCROW,
@@ -187,7 +188,10 @@ def user_trade_privilege_info(user: User | None) -> dict:
     elif violation:
         summary = "账户存在近 90 天违约记录：当前所有交易主题均强制经站内担保完成。"
     elif level <= 2:
-        summary = f"Lv.{level} 权限：可发出售/求购/拼车（强制担保），同时进行中限 {TRADE_ACTIVE_LIMIT_LOW} 笔。"
+        summary = (
+            f"Lv.{level} 权限：可发出售/求购/拼车（强制担保），"
+            f"同时进行中限 {TRADE_ACTIVE_LIMIT_LOW} 笔。"
+        )
     elif level <= 4:
         summary = f"Lv.{level} 权限：可自主选择直出或担保，担保手续费享 9 折（建议 ¥500+ 走担保）。"
     else:
@@ -424,8 +428,10 @@ def accept_escrow_order(*, order_id: int, actor_id: int, version: int) -> Escrow
     order = _lock_order(order_id, version=version)
     if order.status != EscrowOrder.Status.PENDING_ACCEPT:
         raise EscrowError("INVALID_STATE", "当前状态不可确认接单。")
-    # Counterparty (the topic author for normal trades, or buyer for TRADE_BUY when seller initiated)
-    expected_actor = order.buyer_id if order.topic.kind == Topic.Kind.TRADE_BUY else order.seller_id
+    # Counterparty (topic author for normal trades, or buyer for TRADE_BUY when seller initiated)
+    expected_actor = (
+        order.buyer_id if order.topic.kind == Topic.Kind.TRADE_BUY else order.seller_id
+    )
     if actor.pk != expected_actor:
         raise PermissionDenied("仅交易发布方可确认接单。")
     prev = order.status
@@ -506,7 +512,10 @@ def mark_delivered(
         action=EscrowEvent.Action.DELIVERED,
         from_status=prev,
         to_status=order.status,
-        note=f"卖家已标记交付（验机期 {order.inspection_hours} 小时）：{order.delivery_summary[:180]}",
+        note=(
+            f"卖家已标记交付（验机期 {order.inspection_hours} 小时）："
+            f"{order.delivery_summary[:180]}"
+        ),
     )
     _notify_escrow_update(order=order, actor=seller, action=EscrowEvent.Action.DELIVERED)
     return order
@@ -678,7 +687,9 @@ def cancel_escrow_order(
     order.save(update_fields=["status", "resolution_note", "version", "updated_at"])
 
     if order.drumsticks_spent > 0:
-        initiator_id = order.seller_id if order.topic.kind == Topic.Kind.TRADE_BUY else order.buyer_id
+        initiator_id = (
+            order.seller_id if order.topic.kind == Topic.Kind.TRADE_BUY else order.buyer_id
+        )
         refund_drumsticks_for_escrow_fee(
             user_id=initiator_id,
             order_id=order.pk,

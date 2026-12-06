@@ -112,7 +112,10 @@ def escrow_create(request, topic_id):
         amount_yuan = Decimal(raw_amount)
         amount_cents = int((amount_yuan * 100).to_integral_value())
     except (InvalidOperation, ValueError):
-        request.session["escrow_feedback"] = {"ok": False, "message": "请输入合法的担保金额（例如 120.00）。"}
+        request.session["escrow_feedback"] = {
+            "ok": False,
+            "message": "请输入合法的担保金额（例如 120.00）。",
+        }
         return redirect("topic-detail", topic_id=topic.pk)
 
     fee_payer = request.POST.get("fee_payer") or EscrowOrder.FeePayer.BUYER
@@ -305,7 +308,10 @@ def escrow_action(request, order_id):
         request.session["escrow_feedback"] = {"ok": False, "message": exc.message}
         return redirect("escrow-detail", order_id=order.pk)
     except PermissionDenied as exc:
-        request.session["escrow_feedback"] = {"ok": False, "message": str(exc) or "无权执行此操作。"}
+        request.session["escrow_feedback"] = {
+            "ok": False,
+            "message": str(exc) or "无权执行此操作。",
+        }
         return redirect("escrow-detail", order_id=order.pk)
 
     request.session["escrow_feedback"] = {"ok": True, "message": msg}

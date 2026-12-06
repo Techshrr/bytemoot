@@ -1622,7 +1622,9 @@ def new_topic(request, slug):
     if request.method == "POST":
         status = 400
         posted_kind = request.POST.get("kind") or Topic.Kind.DISCUSSION
-        wants_lottery = posted_kind == Topic.Kind.LOTTERY or bool(request.POST.get("enable_lottery"))
+        wants_lottery = posted_kind == Topic.Kind.LOTTERY or bool(
+            request.POST.get("enable_lottery")
+        )
         wants_trade = is_trade_kind(posted_kind)
         turnstile_ok = True
         if wants_trade and show_trade_turnstile:
@@ -1652,7 +1654,9 @@ def new_topic(request, slug):
                             trade_mode=tdata.get("trade_mode") or "",
                             price_cents=price_cents,
                             currency=tdata.get("currency") or TradeListing.Currency.CNY,
-                            delivery_type=tdata.get("delivery_type") or TradeListing.DeliveryType.OTHER,
+                            delivery_type=(
+                                tdata.get("delivery_type") or TradeListing.DeliveryType.OTHER
+                            ),
                         )
                         if wants_lottery:
                             ldata = lottery_form.cleaned_data
@@ -1741,7 +1745,9 @@ def recover_account(request, resend=False):
                 if 0 < len(email) <= 254 and "\x00" not in email:
                     queue = queue_verification_resend if resend else queue_password_reset
                     queue(email)
-                message = "如账户需要确认，请查收邮件。" if resend else "如账户可恢复，请查收重置邮件。"
+                message = (
+                    "如账户需要确认，请查收邮件。" if resend else "如账户可恢复，请查收重置邮件。"
+                )
             else:
                 message = "暂时无法提交，请稍后再试。"
     response = render(
@@ -1841,9 +1847,11 @@ def sign_in(request):
                         email = User.objects.normalize_email(form.cleaned_data["email"])
                     except ValidationError:
                         email = ""
-                    candidate = User.objects.filter(email=email).only("username", "password").first()
+                    candidate = (
+                        User.objects.filter(email=email).only("username", "password").first()
+                    )
                     if candidate is not None and not candidate.has_usable_password():
-                        # Equalize hash work so OAuth-only accounts cannot be distinguished by timing.
+                        # Equalize hash work so OAuth-only accounts cannot be timed.
                         User().set_password(form.cleaned_data["password"])
                     else:
                         user = authenticate(
@@ -1853,7 +1861,9 @@ def sign_in(request):
                         )
                 if user is not None:
                     record_security_event(
-                        user.pk, SecurityEvent.Kind.LOGIN_SUCCEEDED, address=client_address(request),
+                        user.pk,
+                        SecurityEvent.Kind.LOGIN_SUCCEEDED,
+                        address=client_address(request),
                     )
                     login(request, user)
                     return redirect(next_url or "home")

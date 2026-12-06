@@ -1,4 +1,5 @@
 {% extends "web/base.html" %}
+{% load discussion_text %}
 {% block head_meta %}{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}{% endblock %}
 {% block title %}个人资料 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
@@ -14,6 +15,7 @@
     </form>
     <section aria-label="头像设置">
       <h2>上传头像</h2>
+      <p class="meta-text">未上传自定义头像时，系统会按用户 ID 自动生成确定性字母徽标头像；上传图片后会安全重编码并替换。</p>
       <form method="post" enctype="multipart/form-data" action="{% url 'upload-avatar' %}">
         {% csrf_token %}
         <label for="avatar">头像</label>
@@ -31,14 +33,19 @@
     </div>
   {% else %}
     <div class="panel-header">
-      <div>
-        <h1>{{ member.profile.display_name|default:member.username }}</h1>
-        <p class="meta-text">@{{ member.username }}</p>
+      <div class="profile-head-left">
+        {% include "web/partials/user_avatar.html" with author=member size="lg" %}
+        <div>
+          <div class="profile-name-row">
+            <h1>{{ member.profile.display_name|default:member.username }}</h1>
+            <span class="badge badge-level">Lv.{{ member_progress.level }} {{ member_progress.title }}</span>
+          </div>
+          <p class="meta-text mono-meta">@{{ member.username }} · 🍗 {{ member_progress.drumsticks }} 鸡腿 · 经验 {{ member_progress.experience }}{% if member_wallet %} · 连签 {{ member_wallet.checkin_streak }} 天 / 累计 {{ member_wallet.total_checkins }} 次{% endif %}</p>
+        </div>
       </div>
-      {% if member.profile.avatar_asset_id %}
-        <img src="{% url 'avatar-image' member.profile.avatar_asset_id %}" width="96" height="96" alt="">
-      {% endif %}
     </div>
+    <progress class="exp-progress" value="{{ member_progress.progress_percent }}" max="100" aria-label="用户等级进度"></progress>
+    <p class="meta-text mono-meta">权益：{{ member_progress.privileges }}</p>
     {% if member.profile.bio %}<div class="prose">{{ member.profile.bio|linebreaks }}</div>{% endif %}
     {% if member.profile.website_url %}
       <p><a href="{{ member.profile.website_url }}" rel="nofollow ugc">个人网站</a></p>
@@ -47,7 +54,7 @@
       <h2 id="member-topics-heading">最近发布的主题</h2>
       <ul class="topic-feed">
         {% for topic in recent_topics %}
-          <li class="topic-item">
+          <li class="topic-item{% if topic.is_pinned %} is-pinned{% endif %}">
             <div class="topic-item-main">
               <div class="topic-row-title">
                 {% include "web/partials/topic_badges.html" %}

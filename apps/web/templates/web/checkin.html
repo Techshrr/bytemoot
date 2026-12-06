@@ -1,0 +1,161 @@
+{% extends "web/base.html" %}
+{% load discussion_text %}
+{% block title %}每日签到与成长中心 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block shell_class %} layout-with-sidebar{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <div>
+      <h1>每日签到与鸡腿成长中心 🍗</h1>
+      <p class="meta-text">每日随机领取 3–10 鸡腿与等量经验，连续每满 7 天额外加赠 +5 鸡腿。</p>
+    </div>
+  </div>
+  {% if feedback %}
+    <p class="status-banner {% if feedback.ok %}is-success{% else %}is-error{% endif %}" role="status">{{ feedback.text }}</p>
+  {% endif %}
+  {% if issued_invite %}
+    <section class="status-banner is-success" aria-label="本次兑换的邀请码">
+      <strong>已兑换单次邀请码（请立即复制保存）：</strong>
+      <code class="mono-inline">{{ issued_invite }}</code>
+    </section>
+  {% endif %}
+
+  {% if request.user.is_authenticated and summary %}
+    <section class="checkin-hero-card">
+      <div class="checkin-hero-top">
+        <div class="profile-head-left">
+          {% include "web/partials/user_avatar.html" with author=request.user size="md" %}
+          <div>
+            <div class="profile-name-row">
+              <strong>{{ request.user.username }}</strong>
+              <span class="badge badge-level">Lv.{{ summary.progress.level }} {{ summary.progress.title }}</span>
+            </div>
+            <p class="meta-text mono-meta">当前余额 <strong>{{ summary.progress.drumsticks }} 🍗</strong> · 累计经验 {{ summary.progress.experience }} · 已连签 {{ summary.streak }} 天（总 {{ summary.total_checkins }} 次）</p>
+          </div>
+        </div>
+        {% if summary.checked_in %}
+          <span class="badge badge-solved">今日已签 (+{{ summary.today_checkin_drumsticks }} 🍗)</span>
+        {% else %}
+          <form method="post" action="{% url 'checkin-claim' %}">
+            {% csrf_token %}
+            <button type="submit">立即签到领取随机鸡腿 🍗</button>
+          </form>
+        {% endif %}
+      </div>
+      <progress class="exp-progress" value="{{ summary.progress.progress_percent }}" max="100" aria-label="升级进度"></progress>
+      <div class="sidebar-progress-meta mono-meta">
+        <span>当前 Lv.{{ summary.progress.level }}（{{ summary.progress.privileges }}）</span>
+        {% if summary.progress.next_level %}
+          <span>距 Lv.{{ summary.progress.next_level }} 还差 {{ summary.progress.needed_experience }} 经验</span>
+        {% else %}
+          <span>已达最高社区等级 Lv.6</span>
+        {% endif %}
+      </div>
+      <div class="daily-metrics-4">
+        <div class="daily-metric-box">
+          <span class="meta-text">今日签到获得</span>
+          <strong class="mono-meta">+{{ summary.today_checkin_drumsticks }} 🍗</strong>
+        </div>
+        <div class="daily-metric-box">
+          <span class="meta-text">今日发帖可得</span>
+          <strong class="mono-meta">{{ summary.today_topic_count }}/{{ summary.today_topic_limit }} 篇 (+{{ summary.today_topic_drumsticks }} 🍗)</strong>
+        </div>
+        <div class="daily-metric-box">
+          <span class="meta-text">今日评论可得</span>
+          <strong class="mono-meta">{{ summary.today_reply_count }}/{{ summary.today_reply_limit }} 条 (+{{ summary.today_reply_drumsticks }} 🍗)</strong>
+        </div>
+        <div class="daily-metric-box">
+          <span class="meta-text">今日免费投喂额度</span>
+          <strong class="mono-meta">剩 {{ summary.today_feed_remaining }} / {{ summary.today_feed_quota }} 次</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="redeem-box" aria-label="鸡腿权益兑换">
+      <div>
+        <h2>兑换社区单次邀请码</h2>
+        <p class="meta-text">达到 Lv.{{ invite_min_level }}+ 且社区开启「仅邀请注册」时，可消耗 {{ invite_cost }} 🍗 兑换 1 枚单次邀请码（消费不影响等级；近 30 天最多 2 枚）。</p>
+      </div>
+      {% if can_redeem_invite %}
+        <form method="post" action="{% url 'checkin-redeem-invite' %}">
+          {% csrf_token %}
+          <button type="submit" class="btn-secondary">消耗 {{ invite_cost }} 🍗 兑换</button>
+        </form>
+      {% else %}
+        <span class="badge badge-done">{% if summary.progress.level < invite_min_level %}需 Lv.{{ invite_min_level }}+{% else %}当前非仅邀请模式{% endif %}</span>
+      {% endif %}
+    </section>
+  {% else %}
+    <section class="permission-gate-box">
+      <p class="permission-gate-title">登录后开启每日随机签到与等级权益 🍗</p>
+      <p class="meta-text">每日签到可获得 3–10 鸡腿与经验，自动解锁更高投喂额度、帖子查看权限门槛与邀请码兑换。</p>
+      <div class="form-actions">
+        <a class="btn-link btn-sm" href="{% url 'login' %}">密码登录</a>
+        <a class="btn-link btn-secondary btn-sm" href="{% url 'login-code' %}">邮箱验证码登录</a>
+      </div>
+    </section>
+  {% endif %}
+
+  <section aria-labelledby="level-table-heading">
+    <h2 id="level-table-heading">等级成长与自动权益说明</h2>
+    <div class="prose">
+      <table>
+        <thead>
+          <tr><th>等级</th><th>称号</th><th>所需经验</th><th>每日免费投喂</th><th>解锁社区权益</th></tr>
+        </thead>
+        <tbody>
+          {% for lvl, min_exp, title, quota, desc in level_table %}
+            <tr>
+              <td><span class="badge badge-level">Lv.{{ lvl }}</span></td>
+              <td>{{ title }}</td>
+              <td class="mono-meta">{{ min_exp }}</td>
+              <td class="mono-meta">{{ quota }} 次/日</td>
+              <td>{{ desc }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% if request.user.is_authenticated %}
+    <section aria-labelledby="ledger-heading">
+      <h2 id="ledger-heading">最近鸡腿收支账本</h2>
+      <ul class="plain-list">
+        {% for entry in ledger %}
+          <li class="feed-item">
+            <div>
+              <strong>{% if entry.delta_drumsticks > 0 %}+{% endif %}{{ entry.delta_drumsticks }} 🍗</strong>
+              <span> · {{ entry.note }}</span>
+            </div>
+            <span class="meta-text mono-meta">余额 {{ entry.balance_after }} · {{ entry.created_at|date:"m-d H:i" }}</span>
+          </li>
+        {% empty %}
+          <li class="meta-text">暂无鸡腿收支流水。</li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endblock %}
+
+{% block sidebar %}
+  <aside aria-label="签到排行榜">
+    <section class="sidebar-panel">
+      <h2>活跃签到榜 TOP {{ leaderboard|length }}</h2>
+      <ul class="leaderboard-list">
+        {% for row in leaderboard %}
+          <li class="leaderboard-item">
+            <span class="mono-meta rank-num">#{{ forloop.counter }}</span>
+            {% include "web/partials/user_avatar.html" with author=row.user size="sm" %}
+            <div class="leaderboard-user">
+              <a href="{% url 'member-profile' row.user_id %}">{{ row.user.username }}</a>
+              <span class="badge badge-level">Lv.{{ row.level }}</span>
+            </div>
+            <span class="mono-meta meta-text">{{ row.total_checkins }}天 · {{ row.drumsticks }}🍗</span>
+          </li>
+        {% empty %}
+          <li class="meta-text">暂无签到记录，成为今日第一位签到极客。</li>
+        {% endfor %}
+      </ul>
+    </section>
+  </aside>
+{% endblock %}

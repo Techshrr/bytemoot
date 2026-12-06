@@ -28,6 +28,7 @@ from redis.exceptions import RedisError
 
 from apps.accounts.closure import close_account
 from apps.accounts.export import latest_export_state, start_account_export
+from apps.accounts.login_code import LoginCodeError, request_login_code, verify_login_code
 from apps.accounts.models import Profile, SecurityEvent, User
 from apps.accounts.profiles import save_profile
 from apps.accounts.recovery import queue_password_reset, reset_password
@@ -44,11 +45,26 @@ from apps.discussions.selectors import public_topics
 from apps.discussions.services import (
     EditConflict,
     can_edit,
+    can_view_topic_content,
     delete_post,
     edit_post,
     publish_reply,
     publish_topic,
     update_topic_resolution,
+)
+from apps.economy.models import FreeFeed, LedgerEntry
+from apps.economy.services import (
+    INVITE_REDEEM_COST,
+    INVITE_REDEEM_MIN_LEVEL,
+    LEVEL_TABLE,
+    EconomyError,
+    feed_counts_for_topic_page,
+    get_checkin_leaderboard,
+    get_daily_summary,
+    give_free_feed,
+    level_progress,
+    perform_daily_checkin,
+    redeem_invitation_with_drumsticks,
 )
 from apps.interactions.models import TopicFollow
 from apps.interactions.services import (
@@ -253,7 +269,15 @@ def _image_response(asset, filename):
 @require_safe
 @never_cache
 def attachment_image(request, asset_id):
-    link = get_object_or_404(visible_attachments().select_related("asset"), asset_id=asset_id)
+    link = get_object_or_404(
+        visible_attachments().select_related(
+            "asset", "topic__node__group", "reply__topic__node__group"
+        ),
+        asset_id=asset_id,
+    )
+    target_topic = link.topic or link.reply.topic
+    if not can_view_topic_content(request.user, target_topic):
+        raise Http404()
     return _image_response(link.asset, "attachment.png")
 
 
@@ -658,7 +682,9 @@ def report_post(request, topic_id, reply_id=None):
 @never_cache
 def member_profile(request, user_id):
     user = get_object_or_404(
-        User.objects.select_related("profile"), pk=user_id, status=User.Status.ACTIVE,
+        User.objects.select_related("profile", "economy_wallet"),
+        pk=user_id,
+        status=User.Status.ACTIVE,
     )
     recent_topics = list(
         public_topics()
@@ -666,8 +692,8 @@ def member_profile(request, user_id):
         .select_related(None)
         .select_related("node")
         .only(
-            "pk", "title", "kind", "resolution_status", "is_pinned", "is_locked",
-            "reply_count", "created_at", "node__slug", "node__name",
+            "pk", "title", "kind", "resolution_status", "read_permission", "min_read_level",
+            "is_pinned", "is_locked", "reply_count", "created_at", "node__slug", "node__name",
         )
         .order_by("-created_at", "-pk")[:15]
     )
@@ -686,11 +712,14 @@ def member_profile(request, user_id):
         )
         .order_by("-created_at", "-pk")[:15]
     )
+    member_wallet = getattr(user, "economy_wallet", None)
     return render(
         request,
         "web/profile.html",
         {
             "member": user,
+            "member_wallet": member_wallet,
+            "member_progress": level_progress(member_wallet),
             "recent_topics": recent_topics,
             "recent_replies": recent_replies,
             "canonical_url": request.build_absolute_uri(reverse("member-profile", args=[user.pk])),
@@ -845,11 +874,12 @@ def node_detail(request, slug):
         public_topics()
         .filter(node=node)
         .select_related(None)
-        .select_related("author")
+        .select_related("author", "author__profile", "author__economy_wallet")
         .only(
-            "pk", "title", "kind", "resolution_status", "is_pinned", "is_locked",
-            "reply_count", "last_activity_at", "created_at",
+            "pk", "title", "kind", "resolution_status", "read_permission", "min_read_level",
+            "is_pinned", "is_locked", "reply_count", "last_activity_at", "created_at",
             "author__username", "author__status",
+            "author__profile__avatar_asset_id", "author__economy_wallet__level",
         )
         .annotate(excerpt=Substr("body_md", 1, 180))
     )
@@ -915,7 +945,12 @@ class ReplyForm(forms.Form):
 @never_cache
 @csrf_protect
 def topic_detail(request, topic_id):
-    topic = get_object_or_404(public_topics().select_related("node__group"), pk=topic_id)
+    topic = get_object_or_404(
+        public_topics().select_related(
+            "node__group", "author__profile", "author__economy_wallet"
+        ),
+        pk=topic_id,
+    )
     can_reply = (
         request.user.is_authenticated and not topic.is_locked
         and topic.node.status == Node.Status.ACTIVE
@@ -944,14 +979,17 @@ def topic_detail(request, topic_id):
                 form.add_error(None, "请检查回复内容和引用编号。")
         if status in (429, 503):
             form.add_error(None, "暂时无法回复，请稍后再试。")
+    can_view_content = can_view_topic_content(request.user, topic)
     replies = topic.replies.filter(status=Topic.Status.PUBLISHED)
     attachments = visible_attachments().order_by("pk")
     replies = replies.select_related(
-        "author", "reply_to", "reply_to__author",
+        "author", "author__profile", "author__economy_wallet", "reply_to", "reply_to__author",
     ).order_by("floor_no").prefetch_related(
         Prefetch("attachments", queryset=attachments, to_attr="visible_images"),
     )
     page = Paginator(replies, 30).get_page(request.GET.get("page"))
+    reply_ids = [reply.pk for reply in page]
+    topic_feed_count, reply_feed_counts = feed_counts_for_topic_page(topic.pk, reply_ids)
     can_moderate = can_moderate_node(request.user, topic.node_id)
     for reply in page:
         reply.can_edit = can_edit(reply, topic, request.user.pk)
@@ -967,6 +1005,9 @@ def topic_detail(request, topic_id):
     response = render(
         request, "web/topic_detail.html",
         {"topic": topic, "page": page, "can_reply": can_reply, "form": form,
+         "can_view_content": can_view_content,
+         "topic_feed_count": topic_feed_count,
+         "reply_feed_counts": reply_feed_counts,
          "canonical_url": request.build_absolute_uri(reverse("topic-detail", args=[topic.pk])),
          "can_edit_topic": can_edit(topic, topic, request.user.pk),
          "can_update_resolution": can_update_resolution,
@@ -975,7 +1016,7 @@ def topic_detail(request, topic_id):
              topic.author_id == request.user.pk or can_moderate
          ),
          "can_moderate_topic": can_moderate,
-         "topic_images": attachments.filter(topic=topic),
+         "topic_images": attachments.filter(topic=topic) if can_view_content else [],
          "followed": request.user.is_authenticated
          and TopicFollow.objects.filter(user_id=request.user.pk, topic=topic).exists(),
          "bookmarked": request.user.is_authenticated
@@ -1003,7 +1044,7 @@ def post_revisions(request, topic_id, reply_id=None):
         and post.status == Topic.Status.PUBLISHED
     )
     if not is_mod:
-        if not is_public:
+        if not is_public or not can_view_topic_content(request.user, topic):
             raise Http404()
         if post.author_id != request.user.pk:
             raise PermissionDenied()
@@ -1178,6 +1219,19 @@ class TopicForm(forms.Form):
         required=False,
         initial=Topic.ResolutionStatus.OPEN,
     )
+    read_permission = forms.ChoiceField(
+        label="查看权限",
+        choices=Topic.ReadPermission.choices,
+        required=False,
+        initial=Topic.ReadPermission.PUBLIC,
+    )
+    min_read_level = forms.TypedChoiceField(
+        label="等级门槛（仅指定等级可见生效）",
+        choices=[(0, "不限"), *[(i, f"Lv.{i}+") for i in range(1, 7)]],
+        coerce=int,
+        required=False,
+        initial=0,
+    )
     body_md = forms.CharField(label="正文", max_length=30000, widget=forms.Textarea)
 
 
@@ -1231,12 +1285,16 @@ def edit_topic_post(request, topic_id, reply_id=None):
             "title": topic.title,
             "kind": topic.kind,
             "resolution_status": topic.resolution_status,
+            "read_permission": topic.read_permission,
+            "min_read_level": topic.min_read_level,
         },
     )
     if reply_id is not None:
         del form.fields["title"]
         del form.fields["kind"]
         del form.fields["resolution_status"]
+        del form.fields["read_permission"]
+        del form.fields["min_read_level"]
     status = 200
     if request.method == "POST":
         status = 400
@@ -1249,8 +1307,9 @@ def edit_topic_post(request, topic_id, reply_id=None):
             except EditConflict:
                 status = 409
                 form.add_error(None, "内容已有更新，请返回主题后重新打开编辑页。")
-            except ValidationError:
-                form.add_error(None, "请检查编辑内容。")
+            except ValidationError as exc:
+                for msg in exc.messages:
+                    form.add_error(None, msg)
             else:
                 return redirect("topic-detail", topic_id=topic.pk)
     return render(
@@ -1283,8 +1342,9 @@ def new_topic(request, slug):
                     return redirect("topic-detail", topic_id=topic.pk)
             except RedisError:
                 status = 503
-            except ValidationError:
-                form.add_error(None, "请检查标题和正文。")
+            except ValidationError as exc:
+                for msg in exc.messages:
+                    form.add_error(None, msg)
         if status in (429, 503):
             form.add_error(None, "暂时无法发布，请稍后再试。")
     response = render(request, "web/topic_new.html", {"node": node, "form": form}, status=status)
@@ -1531,11 +1591,12 @@ def home(request):
     topics = (
         public_topics()
         .select_related(None)
-        .select_related("node", "author")
+        .select_related("node", "author", "author__profile", "author__economy_wallet")
         .only(
-            "pk", "title", "kind", "resolution_status", "is_pinned", "is_locked",
-            "reply_count", "last_activity_at", "created_at",
+            "pk", "title", "kind", "resolution_status", "read_permission", "min_read_level",
+            "is_pinned", "is_locked", "reply_count", "last_activity_at", "created_at",
             "node__slug", "node__name", "author__username", "author__status",
+            "author__profile__avatar_asset_id", "author__economy_wallet__level",
         )
         .annotate(excerpt=Substr("body_md", 1, 180))
     )
@@ -1550,8 +1611,11 @@ def home(request):
     hot_topics = list(
         public_topics()
         .select_related(None)
-        .only("pk", "title", "kind", "resolution_status", "reply_count")
+        .only("pk", "title", "kind", "resolution_status", "read_permission", "reply_count")
         .order_by("-reply_count", "-last_activity_at", "-pk")[:6]
+    )
+    economy_summary = (
+        get_daily_summary(request.user.pk) if request.user.is_authenticated else None
     )
     return render(request, "web/home.html", {
         "can_review_reports": can_review(request.user),
@@ -1559,9 +1623,272 @@ def home(request):
         "site": site,
         "sidebar_nodes": sidebar_nodes,
         "hot_topics": hot_topics,
+        "economy_summary": economy_summary,
         "canonical_url": request.build_absolute_uri(reverse("home")),
         **feed_ctx,
     })
+
+
+class LoginCodeSendForm(forms.Form):
+    email = forms.EmailField(label="注册邮箱", max_length=254)
+
+
+class LoginCodeVerifyForm(forms.Form):
+    email = forms.EmailField(label="注册邮箱", max_length=254)
+    code = forms.CharField(label="6 位验证码", max_length=6, min_length=6)
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+@never_cache
+@sensitive_post_parameters("email", "code")
+@csrf_protect
+def sign_in_code(request):
+    if request.user.is_authenticated:
+        return redirect("home")
+    status = 200
+    message = None
+    is_success = False
+    submitted_email = ""
+    if request.method == "POST":
+        action = request.POST.get("action", "verify")
+        submitted_email = request.POST.get("email", "").strip()
+        if action == "send":
+            form = LoginCodeSendForm(request.POST)
+            if form.is_valid():
+                try:
+                    allowed = _auth_budget(request, "login-code-send", email=submitted_email)
+                except RedisError:
+                    allowed, status = False, 503
+                if not allowed:
+                    status = 429 if status == 200 else status
+                    message = "请求过于频繁，请稍后再试。"
+                else:
+                    request_login_code(form.cleaned_data["email"])
+                    is_success = True
+                    message = (
+                        "如果该邮箱对应账户已激活，6 位一次性登录验证码已加入发送队列，"
+                        "请在 10 分钟内查收。"
+                    )
+            else:
+                status = 400
+                message = "请输入有效的邮箱地址。"
+        else:
+            form = LoginCodeVerifyForm(request.POST)
+            if form.is_valid():
+                try:
+                    allowed = _auth_budget(request, "login-code-verify", email=submitted_email)
+                except RedisError:
+                    allowed, status = False, 503
+                if not allowed:
+                    status = 429 if status == 200 else status
+                    message = "尝试过于频繁，请稍后再试。"
+                else:
+                    try:
+                        user = verify_login_code(
+                            form.cleaned_data["email"],
+                            form.cleaned_data["code"],
+                            address=client_address(request),
+                        )
+                    except LoginCodeError as exc:
+                        status = 400
+                        message = str(exc)
+                    else:
+                        login(
+                            request,
+                            user,
+                            backend="django.contrib.auth.backends.ModelBackend",
+                        )
+                        return redirect("home")
+            else:
+                status = 400
+                message = "请完整填写邮箱与 6 位数字验证码。"
+    response = render(
+        request,
+        "web/login_code.html",
+        {
+            "message": message,
+            "is_success": is_success,
+            "submitted_email": submitted_email,
+            "providers": settings.SOCIALACCOUNT_PROVIDERS,
+        },
+        status=status,
+    )
+    if status == 429:
+        response["Retry-After"] = "60"
+    return response
+
+
+@require_safe
+@never_cache
+def checkin_hub(request):
+    summary = get_daily_summary(request.user.pk) if request.user.is_authenticated else None
+    leaderboard = get_checkin_leaderboard(limit=20)
+    ledger = (
+        list(
+            LedgerEntry.objects.filter(user_id=request.user.pk)
+            .order_by("-created_at", "-pk")[:30]
+        )
+        if request.user.is_authenticated
+        else []
+    )
+    policy = RegistrationPolicy.objects.filter(pk=1).first()
+    can_redeem_invite = (
+        request.user.is_authenticated
+        and summary is not None
+        and summary["progress"]["level"] >= INVITE_REDEEM_MIN_LEVEL
+        and (
+            (policy is not None and policy.mode == RegistrationPolicy.Mode.INVITE_ONLY)
+            or request.user.is_superuser
+        )
+    )
+    feedback = request.session.pop("checkin_feedback", None)
+    issued_invite = request.session.pop("redeemed_invite_code", None)
+    return render(
+        request,
+        "web/checkin.html",
+        {
+            "summary": summary,
+            "leaderboard": leaderboard,
+            "ledger": ledger,
+            "level_table": LEVEL_TABLE,
+            "invite_cost": INVITE_REDEEM_COST,
+            "invite_min_level": INVITE_REDEEM_MIN_LEVEL,
+            "can_redeem_invite": can_redeem_invite,
+            "policy": policy,
+            "feedback": feedback,
+            "issued_invite": issued_invite,
+        },
+    )
+
+
+@require_http_methods(["POST"])
+@never_cache
+@csrf_protect
+def claim_checkin(request):
+    if not request.user.is_authenticated:
+        return redirect("login")
+    try:
+        allowed = _auth_budget(request, "checkin-claim", limit=10)
+    except RedisError:
+        request.session["checkin_feedback"] = {
+            "ok": False,
+            "text": "签到服务暂时不可用，请稍后再试。",
+        }
+        return redirect("checkin-hub")
+    if not allowed:
+        request.session["checkin_feedback"] = {
+            "ok": False,
+            "text": "操作过于频繁，请稍后再试。",
+        }
+        return redirect("checkin-hub")
+    try:
+        res = perform_daily_checkin(user_id=request.user.pk)
+    except EconomyError as exc:
+        request.session["checkin_feedback"] = {"ok": False, "text": exc.message}
+    else:
+        bonus_note = (
+            f"（含连续 {res['streak']} 天额外 +{res['streak_bonus']} 🍗）"
+            if res["streak_bonus"]
+            else ""
+        )
+        request.session["checkin_feedback"] = {
+            "ok": True,
+            "text": (
+                f"签到成功！获得 {res['total_awarded']} 🍗{bonus_note}，"
+                f"当前余额 {res['drumsticks']} 🍗 · Lv.{res['level']}"
+            ),
+        }
+    return redirect("checkin-hub")
+
+
+@require_http_methods(["POST"])
+@never_cache
+@csrf_protect
+def redeem_invite_view(request):
+    if not request.user.is_authenticated:
+        return redirect("login")
+    try:
+        allowed = _auth_budget(request, "redeem-invite", limit=5)
+    except RedisError:
+        request.session["checkin_feedback"] = {
+            "ok": False,
+            "text": "兑换服务暂时不可用，请稍后再试。",
+        }
+        return redirect("checkin-hub")
+    if not allowed:
+        request.session["checkin_feedback"] = {
+            "ok": False,
+            "text": "兑换过于频繁，请稍后再试。",
+        }
+        return redirect("checkin-hub")
+    try:
+        code = redeem_invitation_with_drumsticks(user_id=request.user.pk)
+    except EconomyError as exc:
+        request.session["checkin_feedback"] = {"ok": False, "text": exc.message}
+    else:
+        request.session["redeemed_invite_code"] = code
+        request.session["checkin_feedback"] = {
+            "ok": True,
+            "text": (
+                f"已消耗 {INVITE_REDEEM_COST} 鸡腿成功兑换单次邀请码，"
+                "请妥善保管（仅展示一次）。"
+            ),
+        }
+    return redirect("checkin-hub")
+
+
+@require_http_methods(["POST"])
+@never_cache
+@csrf_protect
+def feed_post(request, target_kind, target_id):
+    if not request.user.is_authenticated:
+        return redirect("login")
+    kind_upper = str(target_kind).upper()
+    if kind_upper == FreeFeed.TargetKind.TOPIC:
+        topic = get_object_or_404(public_topics(), pk=target_id)
+        if not can_view_topic_content(request.user, topic):
+            raise Http404()
+        recipient_id = topic.author_id
+        redirect_url = reverse("topic-detail", args=[topic.pk])
+    elif kind_upper == FreeFeed.TargetKind.REPLY:
+        reply = get_object_or_404(
+            Reply.objects.select_related("topic", "topic__node__group"),
+            pk=target_id,
+            status=Topic.Status.PUBLISHED,
+        )
+        topic = reply.topic
+        if (
+            topic.status != Topic.Status.PUBLISHED
+            or topic.node.status == Node.Status.HIDDEN
+            or topic.node.group.status != Group.Status.ACTIVE
+            or not can_view_topic_content(request.user, topic)
+        ):
+            raise Http404()
+        recipient_id = reply.author_id
+        redirect_url = f"{reverse('topic-detail', args=[topic.pk])}#reply-{reply.pk}"
+    else:
+        return HttpResponseBadRequest("Invalid target kind.")
+
+    try:
+        allowed = _auth_budget(request, "economy-feed", limit=30)
+    except RedisError:
+        return HttpResponse("暂时无法投喂，请稍后再试。", status=503)
+    if not allowed:
+        resp = HttpResponse("投喂过于频繁，请稍后再试。", status=429)
+        resp["Retry-After"] = "60"
+        return resp
+    try:
+        give_free_feed(
+            giver_id=request.user.pk,
+            recipient_id=recipient_id,
+            target_kind=kind_upper,
+            target_id=target_id,
+        )
+    except EconomyError as exc:
+        if _is_hx(request):
+            return HttpResponse(exc.message, status=400)
+        return redirect(redirect_url)
+    return redirect(redirect_url)
 
 
 @require_safe

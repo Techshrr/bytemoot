@@ -2,7 +2,7 @@
 {% load discussion_text %}
 {% block head_meta %}
   <link rel="canonical" href="{{ canonical_url }}">
-  <meta name="description" content="{{ topic.body_md|truncatechars:160 }}">
+  <meta name="description" content="{% if topic.read_permission == 'PUBLIC' %}{{ topic.body_md|truncatechars:160 }}{% else %}{{ topic.title }}{% endif %}">
 {% endblock %}
 {% block title %}{{ topic.title }} · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
@@ -18,21 +18,58 @@
       </div>
       <h1>{{ topic.title }}</h1>
       <div class="topic-detail-meta">
-        <span>{% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a> <span class="badge badge-op">OP</span>{% endif %}</span>
+        {% include "web/partials/user_avatar.html" with author=topic.author size="sm" %}
+        <span>
+          {% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a> <span class="badge badge-level">Lv.{{ topic.author|user_level }}</span> <span class="badge badge-op">OP</span>{% endif %}
+        </span>
         <span aria-hidden="true">·</span>
         <time class="mono-meta" datetime="{{ topic.created_at|date:'c' }}">{{ topic.created_at|date:"Y-m-d H:i" }}</time>
         <span aria-hidden="true">·</span>
         <span class="mono-meta">{{ topic.reply_count }} 条回复</span>
+        {% if topic_feed_count %}<span aria-hidden="true">·</span><span class="mono-meta">🍗 {{ topic_feed_count }}</span>{% endif %}
         <span aria-hidden="true">·</span>
         <a class="meta-text" href="{% if can_reply %}#reply-form-heading{% else %}#replies-heading{% endif %}">跳至回复</a>
       </div>
     </header>
-    <div class="topic-body">
-      {{ topic.body_md|discussion_markdown }}
-    </div>
-    {% for image in topic_images %}
-      <p><a href="{% url 'attachment-image' image.asset_id %}">查看附件 {{ forloop.counter }}</a></p>
-    {% endfor %}
+    {% if can_view_content %}
+      <div class="topic-body">
+        {{ topic.body_md|discussion_markdown }}
+      </div>
+      {% for image in topic_images %}
+        <p><a href="{% url 'attachment-image' image.asset_id %}">查看附件 {{ forloop.counter }}</a></p>
+      {% endfor %}
+    {% else %}
+      <section class="permission-gate-box" role="status" aria-label="查看权限限制">
+        {% if topic.read_permission == "LOGIN" %}
+          <p class="permission-gate-title">🔒 此主题仅限已登录社区成员查看正文</p>
+          <p class="meta-text">登录后即可阅读完整讨论与附件。</p>
+          <div class="form-actions">
+            <a class="btn-link btn-sm" href="{% url 'login' %}">密码登录</a>
+            <a class="btn-link btn-secondary btn-sm" href="{% url 'login-code' %}">邮箱验证码登录</a>
+          </div>
+        {% elif topic.read_permission == "REPLY" %}
+          <p class="permission-gate-title">💬 此主题已开启「回复后可见」</p>
+          <p class="meta-text">{% if request.user.is_authenticated %}在本帖下方发表至少一条有效回复后，刷新即可查看完整正文与附件。{% else %}请先登录并在下方发表回复后解锁查看。{% endif %}</p>
+          <div class="form-actions">
+            {% if request.user.is_authenticated %}
+              <a class="btn-link btn-sm" href="#reply-form-heading">前往发表回复</a>
+            {% else %}
+              <a class="btn-link btn-sm" href="{% url 'login' %}">登录后回复解锁</a>
+            {% endif %}
+          </div>
+        {% elif topic.read_permission == "LEVEL" %}
+          <p class="permission-gate-title">🏅 此主题需达到 Lv.{{ topic.min_read_level }}+ 社区等级才可查看</p>
+          <p class="meta-text">每日签到、发表主题、参与有效回复与收获鸡腿投喂均可累积经验升级。</p>
+          <div class="form-actions">
+            {% if request.user.is_authenticated %}
+              <a class="btn-link btn-sm" href="{% url 'checkin-hub' %}">前往签到中心提升等级</a>
+            {% else %}
+              <a class="btn-link btn-sm" href="{% url 'login' %}">登录后查看等级</a>
+            {% endif %}
+          </div>
+        {% endif %}
+      </section>
+    {% endif %}
     {% if can_update_resolution %}
       <section class="resolution-bar" aria-label="状态流转">
         <span class="meta-text mono-meta">状态流转</span>
@@ -62,6 +99,12 @@
           {% include "web/partials/follow_topic_button.html" %}
           {% include "web/partials/bookmark_button.html" %}
         {% endwith %}
+        {% if request.user.pk != topic.author_id and can_view_content %}
+          <form method="post" action="{% url 'feed-post' 'TOPIC' topic.pk %}" class="inline-action">
+            {% csrf_token %}
+            <button type="submit" class="btn-secondary btn-sm">🍗 投喂{% if topic_feed_count %} ({{ topic_feed_count }}){% endif %}</button>
+          </form>
+        {% endif %}
         <a class="meta-text" href="{% url 'report-topic' topic.pk %}">举报主题</a>
       {% endif %}
       {% if can_view_topic_revisions %}
@@ -94,11 +137,12 @@
       <h2 id="replies-heading">全部回复 <span class="mono-meta">({{ topic.reply_count }})</span></h2>
     </div>
     {% for reply in page %}
-      <article id="reply-{{ reply.pk }}" class="reply-card prose">
+      <article id="reply-{{ reply.pk }}" class="reply-card prose{% if reply.author_id == topic.author_id %} is-op{% endif %}">
         <div class="reply-header">
           <span class="reply-author-group">
+            {% include "web/partials/user_avatar.html" with author=reply.author size="sm" %}
             <span class="floor-badge">#{{ reply.floor_no }}</span>
-            {% if reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' reply.author_id %}">{{ reply.author.username }}</a>{% if reply.author_id == topic.author_id %} <span class="badge badge-op">OP</span>{% endif %}{% endif %}
+            {% if reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' reply.author_id %}">{{ reply.author.username }}</a> <span class="badge badge-level">Lv.{{ reply.author|user_level }}</span>{% if reply.author_id == topic.author_id %} <span class="badge badge-op">OP</span>{% endif %}{% endif %}
             <span aria-hidden="true">·</span>
             <time class="mono-meta" datetime="{{ reply.created_at|date:'c' }}">{{ reply.created_at|date:"Y-m-d H:i" }}</time>
             {% if reply.edited_at %}<span class="meta-text">· 已编辑</span>{% endif %}
@@ -108,7 +152,11 @@
         {% if reply.reply_to_id %}
           <div class="reply-quote-ref">
             {% if reply.reply_to.status == "PUBLISHED" %}
-              <span class="mono-meta">↳</span> 引用 <a href="#reply-{{ reply.reply_to_id }}">#{{ reply.reply_to.floor_no }} 楼</a> · {% if reply.reply_to.author.status == "CLOSED" %}已注销用户{% else %}{{ reply.reply_to.author.username }}{% endif %}
+              <div class="reply-quote-head">
+                <span class="mono-meta">↳</span>
+                <span>引用 <a href="#reply-{{ reply.reply_to_id }}" data-jump-reply="reply-{{ reply.reply_to_id }}">#{{ reply.reply_to.floor_no }} 楼</a> · {% if reply.reply_to.author.status == "CLOSED" %}已注销用户{% else %}{{ reply.reply_to.author.username }}{% endif %}</span>
+              </div>
+              <p class="reply-quote-snippet">{{ reply.reply_to.body_md|plain_excerpt:85 }}</p>
             {% else %}
               <span class="mono-meta">↳</span> 引用 #{{ reply.reply_to.floor_no }} 楼（原回复已不可见）
             {% endif %}
@@ -124,6 +172,16 @@
           {% if can_reply %}
             <button type="button" class="btn-secondary btn-sm" data-reply-to-id="{{ reply.pk }}" data-reply-floor="{{ reply.floor_no }}">回复此楼</button>
           {% endif %}
+          {% with r_feed=reply_feed_counts|dict_get:reply.pk %}
+            {% if request.user.is_authenticated and request.user.pk != reply.author_id and can_view_content %}
+              <form method="post" action="{% url 'feed-post' 'REPLY' reply.pk %}" class="inline-action">
+                {% csrf_token %}
+                <button type="submit" class="btn-secondary btn-sm">🍗 投喂{% if r_feed %} ({{ r_feed }}){% endif %}</button>
+              </form>
+            {% elif r_feed %}
+              <span class="meta-text mono-meta">🍗 {{ r_feed }}</span>
+            {% endif %}
+          {% endwith %}
           {% if request.user.is_authenticated %}
             <a class="meta-text" href="{% url 'report-reply' topic.pk reply.pk %}">举报</a>
           {% endif %}
@@ -151,12 +209,25 @@
     {% endif %}
     {% if can_reply %}
       <section class="reply-composer" aria-labelledby="reply-form-heading">
-        <h3 id="reply-form-heading">发表回复</h3>
+        <div class="composer-head">
+          <div class="composer-identity">
+            {% include "web/partials/user_avatar.html" with author=request.user size="sm" %}
+            <h3 id="reply-form-heading">发表回复</h3>
+          </div>
+          <span class="meta-text mono-meta">有效回复每天前 5 条获 +2 🍗</span>
+        </div>
         <div id="reply-quote-banner" class="reply-quote-banner" hidden>
           <span id="reply-quote-label"></span>
           <button type="button" class="btn-secondary btn-sm" data-clear-reply-quote>取消引用</button>
         </div>
-        <form method="post" action="{% url 'topic-detail' topic.pk %}">
+        <div class="md-toolbar" data-md-toolbar hidden>
+          <button type="button" class="btn-secondary btn-sm" data-md-wrap="**" data-md-placeholder="加粗文本">粗体</button>
+          <button type="button" class="btn-secondary btn-sm" data-md-wrap="`" data-md-placeholder="command">行内代码</button>
+          <button type="button" class="btn-secondary btn-sm" data-md-block="bash">代码块</button>
+          <button type="button" class="btn-secondary btn-sm" data-md-prefix="> ">引用</button>
+          <span class="meta-text mono-meta md-shortcut-hint">Ctrl+Enter 发送</span>
+        </div>
+        <form method="post" action="{% url 'topic-detail' topic.pk %}" data-composer-form>
           {% csrf_token %}
           {{ form.as_p }}
           <div class="form-actions">
@@ -165,6 +236,17 @@
           </div>
           <div id="reply-markdown-preview" class="markdown-preview-pane prose" hidden></div>
         </form>
+      </section>
+    {% elif not request.user.is_authenticated and not topic.is_locked %}
+      <section class="reply-guest-cta" aria-label="登录参与讨论">
+        <div>
+          <strong>登录后即可参与讨论或解锁回复可见内容</strong>
+          <p class="meta-text">支持账号密码或 6 位邮箱动态验证码登录。</p>
+        </div>
+        <div class="form-actions">
+          <a class="btn-link btn-sm" href="{% url 'login' %}">密码登录</a>
+          <a class="btn-link btn-secondary btn-sm" href="{% url 'login-code' %}">验证码登录</a>
+        </div>
       </section>
     {% endif %}
   </section>

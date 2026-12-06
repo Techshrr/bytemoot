@@ -37,6 +37,16 @@ class MailService:
         cls._send(f"重置 {site} 密码", body, recipient, label="Password reset")
 
     @classmethod
+    def send_login_code(cls, recipient: str, code: str) -> None:
+        site = current_site_name()
+        body = (
+            f"你正在使用邮箱动态验证码登录 {site}，本次 6 位登录验证码为：\n\n"
+            f"{code}\n\n"
+            "验证码 10 分钟内有效，单次使用后即失效。如果这不是你的操作，请直接忽略此邮件。"
+        )
+        cls._send(f"{site} 登录验证码：{code}", body, recipient, label="Login code")
+
+    @classmethod
     def send_provider_linked(cls, recipient: str, provider: str) -> None:
         site = current_site_name()
         provider_label = "Google" if provider == "google" else "GitHub"

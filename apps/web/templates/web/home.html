@@ -34,21 +34,53 @@
 {% block sidebar %}
   <aside aria-label="社区信息">
     <section class="sidebar-panel">
-      <h2>{{ site.site_name }}</h2>
-      <p class="meta-text">{{ site.site_description }}</p>
       {% if not request.user.is_authenticated %}
+        <h2>{{ site.site_name }}</h2>
+        <p class="meta-text">{{ site.site_description }}</p>
         <div class="form-actions">
           <a class="btn-link" href="{% url 'login' %}">登录</a>
+          <a class="btn-link btn-secondary" href="{% url 'login-code' %}">验证码登录</a>
           <a class="btn-link btn-secondary" href="{% url 'signup' %}">注册</a>
         </div>
       {% else %}
-        <p class="meta-text">当前账号：<strong class="mono-meta">{{ request.user.username }}</strong></p>
-        {% if sidebar_nodes %}
-          <div class="form-actions">
-            <a class="btn-link btn-sm" href="{% url 'new-topic' sidebar_nodes.0.slug %}">发布主题</a>
-            <a class="btn-link btn-secondary btn-sm" href="{% url 'node-directory' %}">选择节点</a>
+        <div class="sidebar-user-head">
+          {% include "web/partials/user_avatar.html" with author=request.user size="md" %}
+          <div class="sidebar-user-info">
+            <div class="sidebar-user-name">
+              <a href="{% url 'member-profile' request.user.pk %}"><strong>{{ request.user.username }}</strong></a>
+              <span class="badge badge-level">Lv.{{ economy_summary.progress.level }} {{ economy_summary.progress.title }}</span>
+            </div>
+            <div class="meta-text mono-meta">🍗 {{ economy_summary.progress.drumsticks }} 鸡腿 · 连签 {{ economy_summary.streak }} 天</div>
           </div>
-        {% endif %}
+        </div>
+        <progress class="exp-progress" value="{{ economy_summary.progress.progress_percent }}" max="100" aria-label="等级升级进度"></progress>
+        <div class="sidebar-progress-meta mono-meta">
+          <span>EXP {{ economy_summary.progress.experience }}</span>
+          {% if economy_summary.progress.next_level %}
+            <span>距 Lv.{{ economy_summary.progress.next_level }} 还差 {{ economy_summary.progress.needed_experience }}</span>
+          {% else %}
+            <span>已满级</span>
+          {% endif %}
+        </div>
+        <div class="sidebar-daily-grid">
+          <div class="daily-stat"><span>今日签到</span><strong>{% if economy_summary.checked_in %}+{{ economy_summary.today_checkin_drumsticks }} 🍗{% else %}待领 3–10{% endif %}</strong></div>
+          <div class="daily-stat"><span>今日发帖</span><strong>{{ economy_summary.today_topic_count }}/{{ economy_summary.today_topic_limit }} (+{{ economy_summary.today_topic_drumsticks }} 🍗)</strong></div>
+          <div class="daily-stat"><span>今日评论</span><strong>{{ economy_summary.today_reply_count }}/{{ economy_summary.today_reply_limit }} (+{{ economy_summary.today_reply_drumsticks }} 🍗)</strong></div>
+          <div class="daily-stat"><span>免费投喂</span><strong>剩 {{ economy_summary.today_feed_remaining }}/{{ economy_summary.today_feed_quota }}</strong></div>
+        </div>
+        <div class="form-actions">
+          {% if economy_summary.checked_in %}
+            <a class="btn-link btn-secondary btn-sm" href="{% url 'checkin-hub' %}">今日已签 · 排行榜</a>
+          {% else %}
+            <form method="post" action="{% url 'checkin-claim' %}" class="inline-action">
+              {% csrf_token %}
+              <button type="submit" class="btn-sm">每日签到 🍗</button>
+            </form>
+          {% endif %}
+          {% if sidebar_nodes %}
+            <a class="btn-link btn-sm" href="{% url 'new-topic' sidebar_nodes.0.slug %}">发布主题</a>
+          {% endif %}
+        </div>
       {% endif %}
     </section>
     {% if hot_topics %}

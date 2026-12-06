@@ -86,3 +86,43 @@
 - `resolution_status VARCHAR(16) NOT NULL DEFAULT 'OPEN'`：枚举覆盖 `OPEN` / `IN_PROGRESS` / `COMPLETED` / `SOLVED`，并设数据库 `CHECK(resolution_status IN (...))` 约束。
 
 `apps/discussions/migrations/0006_topic_kind_and_resolution.py` 使用 Django `db_default` 在 PostgreSQL 18 上实现无重写表的瞬间加列；`0007_topic_kind_index.py` 使用 `AddIndexConcurrently` 创建条件部分索引 `idx_topics_kind_feed(kind, -is_pinned, -last_activity_at, -id) WHERE status = 'PUBLISHED'`，确保按类型筛选与排序不发生全表扫或锁表阻塞。仅主题作者或当前节点有权限的版主可通过 `update_topic_resolution` 在事务行锁内推进状态（已锁定或非 `PUBLISHED` 主题禁止修改）。反向迁移先删除部分索引、再移除两列及约束，不影响其余主题与回复数据。
+
+---
+
+## ADR-026：社区成长体系、每日随机签到、鸡腿账本与等级权益（2026-12-06）
+
+- **状态**：已批准。
+- **背景**：纯讨论列表缺少日常活跃激励、等级成长感与高信誉成员贡献回馈机制。原 `docs/01` §1.2 与 `docs/11` 将积分商城与排行榜列为后续以独立 ADR 审批的功能。
+- **决策**：
+  1. **独立有界模块 `apps.economy`**：全部持久化状态保存于 PostgreSQL 主库三张表：
+     - `economy_wallet`：用户鸡腿余额（`drumsticks >= 0`）、累计成长经验（`experience >= 0`）、自动计算的等级 `level (0..6)`、连续签到天数 `checkin_streak`、累计签到次数 `total_checkins` 与 `last_checkin_date`。
+     - `economy_ledger`：不可变收支流水账本（`CHECKIN`、`CHECKIN_STREAK_BONUS`、`TOPIC_REWARD`、`REPLY_REWARD`、`FREE_FEED_RECEIVED`、`INVITE_REDEEM`、`ADMIN_ADJUST`），通过唯一 `idempotency_key` 严格防止并发双领。
+     - `economy_free_feed`：每日免费投喂记录（不扣减投喂者自有余额，额度按用户等级每日刷新），强制 `UNIQUE(giver_id, target_kind, target_id)` 与 `CHECK(giver_id <> recipient_id)` 防刷。
+  2. **核心规则与权益**：
+     - **每日签到**：使用密码学随机 `3–10` 鸡腿与等量经验；连续每满 7 天额外奖励 `+5` 鸡腿与 `+5` 经验；事务内 `select_for_update()` 行锁保护，100 并发同一用户仅允许成功一次。
+     - **日常创作激励**：每日最多奖励 2 篇公开主题（每次 `+5` 🍗/`+5` 经验）与 5 条有效回复（每次 `+2` 🍗/`+2` 经验；回复自己的主题不奖励）。
+     - **等级体系 `Lv.0 ~ Lv.6`**：按累计 `experience` 自动计算（0/50/150/400/1000/2500/6000），消费鸡腿不会降低等级；高等级解锁每日更多免费投喂额度（1..8 次/日）、发帖设置查看权限等级（`Lv.1+` 可设登录/回复可见；`Lv.N` 最高可设为 `Lv.N` 可见）及 `Lv.3+` 兑换邀请码（消耗 150 🍗，在 `INVITE_ONLY` 模式下每 30 天最多兑换 2 枚单次邀请码，仍经由统一 `Invitation` 与 `ChangeLog` 审计写入）。
+  3. **Redis 边界**：签到、发帖奖励、免费投喂与邀请码兑换真值全部落 PostgreSQL 事务，Redis 仅用于 HTTP 防刷限流。
+
+---
+
+## ADR-027：主题服务端阅读权限控制（2026-12-06）
+
+- **状态**：已批准。
+- **背景**：社区教程、资源或交易讨论贴往往需要针对访客、未回复用户或低等级成员设置合理的阅读门槛。
+- **决策**：
+  1. 在 `discussions_topic` 增加两列（使用 `db_default` 零锁表加列）：`read_permission`（`PUBLIC`、`LOGIN`、`REPLY`、`LEVEL`，默认 `PUBLIC`）与 `min_read_level`（`0..6`，默认 `0`），数据库 `CHECK` 约束保证仅当 `read_permission = 'LEVEL'` 时 `min_read_level BETWEEN 1 AND 6`，其余模式必须为 `0`。
+  2. 全链路服务端对象级授权（`can_view_topic_content`）：作者本人、超级管理员与所属节点版主始终可看；普通访客/成员必须严格满足模式条件（`LOGIN` 需已激活登录，`REPLY` 需已在该主题下发表至少一条 `PUBLISHED` 回复，`LEVEL` 需满足 `wallet.level >= min_read_level`）。
+  3. **防侧信道与信息泄露**：受限制主题在未满足条件时，服务端不渲染主题正文、不放行附件下载（返回 `404`）、不暴露修订历史、不生成首页列表摘要与 `<meta name="description">`，且公开搜索对其仅匹配标题而不检索 `body_md`。
+
+---
+
+## ADR-028：已激活账号邮箱动态验证码免密登录（2026-12-06）
+
+- **状态**：已批准。
+- **背景**：完善交易型极客社区账户邮件体系，允许已注册且激活的成员使用 6 位一次性邮箱动态验证码快速登录，同时避免依赖不可信外部服务。
+- **决策**：
+  1. 新增 `accounts_login_code` 表存储 `salted_hmac` 哈希后的 6 位 CSPRNG 验证码（10 分钟有效、最多 5 次尝试、单次消费后立即作废）。
+  2. **S0 注册策略绝对边界**：仅对库中已存在且 `status = 'ACTIVE' AND is_active = TRUE` 的用户发送与校验登录码；未注册邮箱返回统一中性提示（防枚举）且**绝不创建任何用户记录**。
+  3. 验证码投递复用 PostgreSQL 事务性 Outbox（`account.login_code_requested.v1`，payload 采用短时签名封装并在 `mail-worker` 经统一 `MailService` 发出）。
+

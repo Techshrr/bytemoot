@@ -5,6 +5,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.economy.services import (
+    award_reply_publish,
+    award_topic_publish,
+    get_or_create_wallet,
+)
+from apps.moderation.permissions import can_moderate_node
 from apps.nodes.models import Group, Node
 from apps.notifications.models import OutboxEvent
 
@@ -27,6 +33,57 @@ def _normalize_kind_and_status(kind, resolution_status):
     return resolved_kind, resolved_status
 
 
+def _normalize_read_permission(read_permission, min_read_level, *, actor_user=None, node_id=None):
+    perm = read_permission or Topic.ReadPermission.PUBLIC
+    if perm not in Topic.ReadPermission.values:
+        raise ValidationError("Invalid topic read permission.")
+    try:
+        min_lvl = int(min_read_level or 0)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError("Invalid min_read_level.") from exc
+    if perm == Topic.ReadPermission.LEVEL:
+        if not 1 <= min_lvl <= 6:
+            raise ValidationError("等级查看门槛必须在 Lv.1 至 Lv.6 之间。")
+    else:
+        min_lvl = 0
+    if perm != Topic.ReadPermission.PUBLIC and actor_user is not None:
+        is_privileged = (
+            can_moderate_node(actor_user, node_id) if node_id else actor_user.is_superuser
+        )
+        if not is_privileged:
+            wallet = get_or_create_wallet(actor_user.pk, lock=False)
+            if wallet.level < 1:
+                raise ValidationError("需达到 Lv.1 后才可设置主题查看权限。")
+            if perm == Topic.ReadPermission.LEVEL and min_lvl > wallet.level:
+                raise ValidationError(
+                    f"当前等级 Lv.{wallet.level} 最多只能设置 Lv.{wallet.level} 查看门槛。"
+                )
+    return perm, min_lvl
+
+
+def can_view_topic_content(user, topic, *, has_replied=None) -> bool:
+    """Enforce server-side object authorization for protected topic bodies/attachments."""
+    perm = getattr(topic, "read_permission", Topic.ReadPermission.PUBLIC)
+    if perm == Topic.ReadPermission.PUBLIC:
+        return True
+    if not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        return False
+    if user.pk == topic.author_id or can_moderate_node(user, topic.node_id):
+        return True
+    if perm == Topic.ReadPermission.LOGIN:
+        return True
+    if perm == Topic.ReadPermission.LEVEL:
+        wallet = getattr(user, "economy_wallet", None)
+        if wallet is None:
+            wallet = get_or_create_wallet(user.pk, lock=False)
+        return wallet.level >= topic.min_read_level
+    if perm == Topic.ReadPermission.REPLY:
+        if has_replied is not None:
+            return has_replied
+        return topic.replies.filter(author_id=user.pk, status=Topic.Status.PUBLISHED).exists()
+    return False
+
+
 @transaction.atomic
 def publish_topic(
     *,
@@ -36,6 +93,8 @@ def publish_topic(
     body_md,
     kind=Topic.Kind.DISCUSSION,
     resolution_status=Topic.ResolutionStatus.OPEN,
+    read_permission=Topic.ReadPermission.PUBLIC,
+    min_read_level=0,
 ):
     title, body_md = title.strip(), body_md.strip()
     if not title or len(title) > 180 or not body_md or len(body_md) > 30000:
@@ -63,6 +122,9 @@ def publish_topic(
         .exists()
     ):
         raise PermissionDenied()
+    resolved_perm, resolved_min_lvl = _normalize_read_permission(
+        read_permission, min_read_level, actor_user=author, node_id=node.pk
+    )
     topic = Topic.objects.create(
         node=node,
         author=author,
@@ -70,6 +132,8 @@ def publish_topic(
         body_md=body_md,
         kind=resolved_kind,
         resolution_status=resolved_status,
+        read_permission=resolved_perm,
+        min_read_level=resolved_min_lvl,
     )
     TopicRevision.objects.create(
         topic=topic,
@@ -78,6 +142,7 @@ def publish_topic(
         title=title,
         body_md=body_md,
     )
+    award_topic_publish(user_id=author.pk, topic_id=topic.pk)
     return topic
 
 
@@ -146,6 +211,9 @@ def publish_reply(*, author_id, node_id, topic_id, body_md, reply_to_id=None):
         aggregate_id=reply.pk,
         payload={"reply_id": reply.pk, "topic_id": topic.pk},
         idempotency_key=f"discussion-reply-created:{reply.pk}",
+    )
+    award_reply_publish(
+        user_id=author_id, topic_author_id=topic.author_id, reply_id=reply.pk
     )
     return reply
 
@@ -223,6 +291,8 @@ def edit_post(
     reply_id=None,
     kind=None,
     resolution_status=None,
+    read_permission=None,
+    min_read_level=None,
 ):
     body_md, reason = body_md.strip(), reason.strip()
     if not body_md or len(body_md) > 30000 or len(reason) > 300:
@@ -242,6 +312,22 @@ def edit_post(
             if resolution_status not in Topic.ResolutionStatus.values:
                 raise ValidationError("Invalid topic resolution status.")
             changes["resolution_status"] = resolution_status
+        if read_permission is not None and read_permission != "":
+            actor = User.objects.filter(pk=author_id).first()
+            perm, min_lvl = _normalize_read_permission(
+                read_permission,
+                min_read_level if min_read_level is not None else topic.min_read_level,
+                actor_user=actor,
+                node_id=node_id,
+            )
+            changes["read_permission"] = perm
+            changes["min_read_level"] = min_lvl
+        elif min_read_level is not None and topic.read_permission == Topic.ReadPermission.LEVEL:
+            actor = User.objects.filter(pk=author_id).first()
+            perm, min_lvl = _normalize_read_permission(
+                topic.read_permission, min_read_level, actor_user=actor, node_id=node_id
+            )
+            changes["min_read_level"] = min_lvl
     else:
         revisions, target = ReplyRevision, {"reply": post}
         previous, changes = {}, {"edited_at": timezone.now()}

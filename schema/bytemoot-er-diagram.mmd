@@ -24,3 +24,8 @@ erDiagram
   accounts_user ||--o{ moderation_report : reports
   accounts_user ||--o{ moderation_action : moderates
   accounts_user ||--o{ moderation_role_grant : grants
+  accounts_user ||--o{ accounts_login_code : verifies
+  accounts_user ||--|| economy_wallet : owns
+  accounts_user ||--o{ economy_ledger : records
+  accounts_user ||--o{ economy_free_feed : gives
+  accounts_user ||--o{ economy_free_feed : receives

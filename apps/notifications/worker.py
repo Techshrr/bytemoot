@@ -9,6 +9,7 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.accounts.login_code import unseal_login_code_payload
 from apps.accounts.models import User
 from apps.accounts.recovery import can_recover_password, eligible_users
 from apps.accounts.verification import EmailVerificationError, issue_email_verification
@@ -68,6 +69,12 @@ def _deliver(event, origin):
         path = reverse("reset-password", args=[user.pk])
         link = origin + path + "#" + urlencode({"token": token})
         MailService.send_password_reset(user.email, link)
+        return
+    if event.event_type == "account.login_code_requested.v1":
+        unsealed = unseal_login_code_payload(event.payload or {})
+        if unsealed:
+            recipient, code = unsealed
+            MailService.send_login_code(recipient, code)
         return
     if event.event_type == "account.provider_linked.v1":
         recipient = _active_recipient_email(event.aggregate_id)

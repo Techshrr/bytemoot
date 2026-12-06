@@ -21,6 +21,7 @@
         <nav class="primary-nav" aria-label="社区">
           <a href="{% url 'home' %}">讨论流</a>
           <a href="{% url 'node-directory' %}">节点</a>
+          <a href="{% url 'checkin-hub' %}">签到 🍗</a>
           <a href="{% url 'search' %}">搜索</a>
         </nav>
         {% block account_nav %}
@@ -50,16 +51,22 @@
     </header>
   {% endblock %}
   <div class="page-shell{% block shell_class %}{% endblock %}">
-    <main id="main-content" class="main-panel">
+    <main id="main-content" class="main-panel{% block main_class %}{% endblock %}">
       {% block content %}{% endblock %}
     </main>
     {% block sidebar %}{% endblock %}
   </div>
   {% block footer %}
     <footer class="site-footer">
-      <span class="mono-meta">{{ site.site_name|default:"ByteMoot" }}</span>
-      <a href="{% url 'node-directory' %}">节点导航</a>
-      <a href="{% url 'search' %}">搜索主题</a>
+      <div class="site-footer-inner">
+        <span class="mono-meta">{{ site.site_name|default:"ByteMoot" }}</span>
+        <div class="site-footer-links">
+          <a href="{% url 'home' %}">讨论流</a>
+          <a href="{% url 'node-directory' %}">节点导航</a>
+          <a href="{% url 'checkin-hub' %}">签到与等级</a>
+          <a href="{% url 'search' %}">搜索主题</a>
+        </div>
+      </div>
     </footer>
   {% endblock %}
   {% block extra_scripts %}{% endblock %}

@@ -2,6 +2,7 @@ MAIL_EVENTS = (
     "account.registered.v1",
     "account.password_reset_requested.v1",
     "account.verification_requested.v1",
+    "account.login_code_requested.v1",
     "account.provider_linked.v1",
     "account.provider_unlinked.v1",
     "moderation.content_hidden.v1",

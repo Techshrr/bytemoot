@@ -31,5 +31,15 @@ def search_topics(query):
         provider.search(public, query)
         .filter(public_topic_filter(), is_locked=False)
         .select_related(None)
-        .only("pk", "title", "kind", "resolution_status", "is_pinned", "is_locked", "reply_count")
+        .only(
+            "pk",
+            "title",
+            "kind",
+            "resolution_status",
+            "read_permission",
+            "min_read_level",
+            "is_pinned",
+            "is_locked",
+            "reply_count",
+        )
     )

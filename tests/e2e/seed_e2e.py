@@ -86,6 +86,7 @@ def main() -> None:
             "title": "Welcome to ByteMoot E2E",
             "kind": Topic.Kind.BENCHMARK,
             "resolution_status": Topic.ResolutionStatus.OPEN,
+            "is_pinned": True,
             "body_md": (
                 "Testing **Markdown**, [link](https://example.com), and ADR-009 routes.\n\n"
                 f"```bash\n{LONG_BASH_SAMPLE}\n```"

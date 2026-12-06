@@ -16,11 +16,10 @@
     } else {
       root.removeAttribute("data-theme");
     }
-    const toggle = document.querySelector("[data-theme-toggle]");
-    if (toggle) {
+    document.querySelectorAll("[data-theme-toggle]").forEach((toggle) => {
       toggle.hidden = false;
       toggle.textContent = THEME_LABELS[mode] || THEME_LABELS[""];
-    }
+    });
   }
 
   function initThemeToggle() {
@@ -46,6 +45,80 @@
       }
     }
     return "CODE";
+  }
+
+  // Zero-innerHTML deterministic DOM syntax highlighter compliant with strict CSP.
+  const TOKEN_REGEX = new RegExp(
+    [
+      "(#[^\\n]*)",
+      "(\\/\\/[^\\n]*)",
+      "(\"[^\"\\n]{0,240}\"|'[^'\\n]{0,240}')",
+      "(https?:\\/\\/[^\\s'\"`<>]+)",
+      "(\\|[^\\n]*\\|)",
+      "\\b(SELECT|FROM|WHERE|JOIN|LEFT|ORDER|BY|LIMIT|GROUP|INSERT|INTO|UPDATE|DELETE|CREATE|ALTER|INDEX|AND|OR|NOT|NULL|TRUE|FALSE|def|class|return|import|export|if|then|else|elif|fi|for|while|do|done|case|esac|function|local|sudo|curl|wget|docker|compose|python3?|bash|sh|apt-get|systemctl|nginx|server|location|proxy_pass|proxy_set_header|listen|root|try_files)\\b",
+      "(\\b\\d+(?:\\.\\d+)?(?:\\s?(?:MB\\/s|GB\\/s|KB\\/s|MiB|GiB|KiB|IOPS|Mbps|Gbps|ms|us|s|%|k|MHz|GHz|cores?))?\\b)",
+      "([A-Za-z_][A-Za-z0-9_ .-]{1,32}(?=\\s*:))",
+    ].join("|"),
+    "g"
+  );
+
+  function classifyMatch(m) {
+    if (m[1] || m[2]) return "tok-comment";
+    if (m[3] || m[4]) return "tok-string";
+    if (m[5]) return "tok-table";
+    if (m[6]) return "tok-keyword";
+    if (m[7]) return "tok-number";
+    if (m[8]) return "tok-key";
+    return "";
+  }
+
+  function highlightLine(line) {
+    const frag = document.createDocumentFragment();
+    if (/^\s*[-=~+|]{4,}\s*$/.test(line)) {
+      const ruleSpan = document.createElement("span");
+      ruleSpan.className = "tok-comment";
+      ruleSpan.textContent = line;
+      frag.appendChild(ruleSpan);
+      return frag;
+    }
+    TOKEN_REGEX.lastIndex = 0;
+    let last = 0;
+    let match;
+    while ((match = TOKEN_REGEX.exec(line)) !== null) {
+      if (match.index > last) {
+        frag.appendChild(document.createTextNode(line.slice(last, match.index)));
+      }
+      const cls = classifyMatch(match);
+      if (cls) {
+        const span = document.createElement("span");
+        span.className = cls;
+        span.textContent = match[0];
+        frag.appendChild(span);
+      } else {
+        frag.appendChild(document.createTextNode(match[0]));
+      }
+      last = TOKEN_REGEX.lastIndex;
+    }
+    if (last < line.length) {
+      frag.appendChild(document.createTextNode(line.slice(last)));
+    }
+    return frag;
+  }
+
+  function highlightCodeElement(codeEl, rawText) {
+    if (!codeEl || !rawText || rawText.length > 60000) {
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    const lines = rawText.split("\n");
+    for (let i = 0; i < lines.length; i += 1) {
+      if (i > 0) {
+        frag.appendChild(document.createTextNode("\n"));
+      }
+      frag.appendChild(highlightLine(lines[i]));
+    }
+    codeEl.textContent = "";
+    codeEl.appendChild(frag);
   }
 
   async function copyToClipboard(text) {
@@ -77,6 +150,10 @@
       const rawText = (codeEl ? codeEl.textContent : pre.textContent) || "";
       const lineCount = rawText.replace(/\n$/, "").split("\n").length;
       const lang = extractLanguageLabel(codeEl);
+
+      if (codeEl) {
+        highlightCodeElement(codeEl, rawText);
+      }
 
       const shell = document.createElement("div");
       shell.className = "code-block-shell";
@@ -130,6 +207,52 @@
     });
   }
 
+  function initComposerToolbar() {
+    document.querySelectorAll("[data-md-toolbar]").forEach((bar) => {
+      bar.hidden = false;
+    });
+    document.querySelectorAll("[data-composer-form] textarea[name='body_md']").forEach((area) => {
+      if (area.dataset.shortcutBound === "1") {
+        return;
+      }
+      area.dataset.shortcutBound = "1";
+      area.addEventListener("keydown", (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+          event.preventDefault();
+          const form = area.closest("form");
+          if (form) {
+            form.requestSubmit();
+          }
+        }
+      });
+    });
+  }
+
+  function insertIntoTextarea(textarea, before, after, placeholder) {
+    const start = textarea.selectionStart || 0;
+    const end = textarea.selectionEnd || 0;
+    const current = textarea.value;
+    const selected = current.slice(start, end) || placeholder;
+    const next = current.slice(0, start) + before + selected + after + current.slice(end);
+    textarea.value = next;
+    textarea.focus();
+    const selStart = start + before.length;
+    textarea.setSelectionRange(selStart, selStart + selected.length);
+  }
+
+  function flashTargetReply(targetId) {
+    const el = document.getElementById(targetId);
+    if (!el) {
+      return;
+    }
+    el.classList.remove("is-target-flash");
+    void el.offsetWidth;
+    el.classList.add("is-target-flash");
+    window.setTimeout(() => {
+      el.classList.remove("is-target-flash");
+    }, 1800);
+  }
+
   function replaceElement(target, html) {
     const template = document.createElement("template");
     template.innerHTML = html.trim();
@@ -167,9 +290,11 @@
     document.addEventListener("DOMContentLoaded", () => {
       initThemeToggle();
       enhanceCodeBlocks(document);
+      initComposerToolbar();
     });
   } else {
     enhanceCodeBlocks(document);
+    initComposerToolbar();
   }
 
   document.addEventListener("submit", async function (event) {
@@ -245,6 +370,40 @@
         // Ignore storage errors under restricted privacy modes.
       }
       applyTheme(next);
+      return;
+    }
+
+    const jumpLink = event.target.closest("[data-jump-reply]");
+    if (jumpLink) {
+      flashTargetReply(jumpLink.dataset.jumpReply);
+    }
+
+    const mdWrapBtn = event.target.closest("[data-md-wrap]");
+    if (mdWrapBtn) {
+      const area = document.querySelector("[data-composer-form] textarea[name='body_md']");
+      if (area) {
+        const marker = mdWrapBtn.dataset.mdWrap;
+        insertIntoTextarea(area, marker, marker, mdWrapBtn.dataset.mdPlaceholder || "文本");
+      }
+      return;
+    }
+
+    const mdBlockBtn = event.target.closest("[data-md-block]");
+    if (mdBlockBtn) {
+      const area = document.querySelector("[data-composer-form] textarea[name='body_md']");
+      if (area) {
+        const lang = mdBlockBtn.dataset.mdBlock || "bash";
+        insertIntoTextarea(area, "\n```" + lang + "\n", "\n```\n", "# 在此处粘贴命令或输出");
+      }
+      return;
+    }
+
+    const mdPrefixBtn = event.target.closest("[data-md-prefix]");
+    if (mdPrefixBtn) {
+      const area = document.querySelector("[data-composer-form] textarea[name='body_md']");
+      if (area) {
+        insertIntoTextarea(area, "\n" + mdPrefixBtn.dataset.mdPrefix, "\n", "引用内容");
+      }
       return;
     }
 

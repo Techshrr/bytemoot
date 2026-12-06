@@ -1,0 +1,58 @@
+{% extends "web/base.html" %}
+{% block title %}邮箱验证码登录 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block topbar %}{% endblock %}
+{% block shell_class %} layout-auth{% endblock %}
+{% block main_class %} auth-card{% endblock %}
+{% block content %}
+  <div class="auth-card-head">
+    <a class="brand" href="{% url 'home' %}">
+      <svg class="brand-mark" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M8 1.75L14.25 13H1.75L8 1.75Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+      </svg>
+      <span>{{ site.site_name|default:"ByteMoot" }}</span>
+    </a>
+    <button type="button" class="btn-secondary btn-sm theme-toggle" data-theme-toggle hidden>主题: 自动</button>
+  </div>
+  <div class="auth-mode-tabs" role="tablist" aria-label="登录方式">
+    <a class="auth-mode-tab" href="{% url 'login' %}">密码登录</a>
+    <a class="auth-mode-tab is-active" href="{% url 'login-code' %}" aria-current="page">邮箱验证码</a>
+  </div>
+  <h1>邮箱动态验证码登录</h1>
+  <p class="meta-text">仅限已注册并激活的账户使用；未注册邮箱需先完成社区注册。</p>
+  {% if message %}
+    <p class="status-banner {% if is_success %}is-success{% else %}is-error{% endif %}" role="status">{{ message }}</p>
+  {% endif %}
+  <form method="post" action="{% url 'login-code' %}" class="auth-subform">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="send">
+    <p>
+      <label for="code-send-email">注册邮箱</label>
+      <input id="code-send-email" name="email" type="email" value="{{ submitted_email }}" required maxlength="254" autocomplete="email" placeholder="you@example.com">
+    </p>
+    <div class="form-actions">
+      <button type="submit" class="btn-secondary btn-full">发送 6 位一次性验证码</button>
+    </div>
+  </form>
+  <hr class="auth-divider">
+  <form method="post" action="{% url 'login-code' %}">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="verify">
+    <p>
+      <label for="code-verify-email">注册邮箱</label>
+      <input id="code-verify-email" name="email" type="email" value="{{ submitted_email }}" required maxlength="254" autocomplete="email" placeholder="you@example.com">
+    </p>
+    <p>
+      <label for="code-verify-input">6 位动态验证码</label>
+      <input id="code-verify-input" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" required maxlength="6" autocomplete="one-time-code" placeholder="输入邮件中的 6 位数字">
+    </p>
+    <div class="form-actions">
+      <button type="submit" class="btn-full">验证并登录</button>
+    </div>
+  </form>
+  <div class="auth-footer-links">
+    <a href="{% url 'login' %}">返回密码登录</a>
+    <a href="{% url 'recover-account' %}">忘记密码</a>
+    <a href="{% url 'signup' %}">注册新账号</a>
+    <a href="{% url 'home' %}">返回首页</a>
+  </div>
+{% endblock %}

@@ -121,6 +121,8 @@ async function runEngine(engineName) {
         "/nodes",
         "/go/general",
         "/t/1",
+        "/checkin/",
+        "/accounts/login/code/",
         "/search/?q=ByteMoot",
       ]) {
         await page.goto(`${BASE_URL}${route}`, { waitUntil: "networkidle" });
@@ -157,8 +159,12 @@ async function runEngine(engineName) {
           `Expected /topics/1/ -> /t/1, got ${page.url()}`
         );
 
-        // Verify progressive code block copy & collapse/expand controls.
+        // Verify progressive code block syntax highlight tokens, copy & collapse controls.
         await page.locator(".code-copy-btn").first().waitFor({ timeout: 5000 });
+        const tokenCount = await page
+          .locator(".code-block-shell .tok-keyword, .code-block-shell .tok-comment, .code-block-shell .tok-number")
+          .count();
+        assert(tokenCount >= 1, `Expected syntax highlight tokens inside code blocks, got ${tokenCount}`);
         const foldBtn = page.locator(".code-fold-btn").first();
         await foldBtn.waitFor({ timeout: 5000 });
         assert.equal(await foldBtn.getAttribute("aria-expanded"), "false");
@@ -243,6 +249,18 @@ async function runEngine(engineName) {
             caret: "initial",
           });
         } else if (vp.name === "desktop-light") {
+          await page.goto(`${BASE_URL}/accounts/login/`, { waitUntil: "networkidle" });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-login.png`),
+            fullPage: false,
+            caret: "initial",
+          });
+          await page.goto(`${BASE_URL}/checkin/`, { waitUntil: "networkidle" });
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-checkin.png`),
+            fullPage: false,
+            caret: "initial",
+          });
           await page.goto(`${BASE_URL}/t/1`, { waitUntil: "networkidle" });
           await page.screenshot({
             path: path.join(SCREENSHOT_DIR, `${engineName}-desktop-topic.png`),

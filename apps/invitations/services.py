@@ -82,6 +82,37 @@ def _audit(actor, invitation, action, old_values):
 @sensitive_variables()
 def issue(*, actor, max_uses=1, expires_at=None, bound_email=None, note=""):
     actor = _actor(actor)
+    return _issue_internal(
+        actor=actor,
+        max_uses=max_uses,
+        expires_at=expires_at,
+        bound_email=bound_email,
+        note=note,
+        audit_reason="Invitation issued",
+    )
+
+
+@transaction.atomic
+@sensitive_variables()
+def issue_member_redeemed(*, member, note="Drumstick redemption"):
+    """Issue a single-use invitation for an active member inside an economy transaction."""
+    current = User.objects.filter(
+        pk=getattr(member, "pk", None), is_active=True, status=User.Status.ACTIVE
+    ).first()
+    if current is None:
+        raise PermissionDenied("Active member required.")
+    return _issue_internal(
+        actor=current,
+        max_uses=1,
+        expires_at=None,
+        bound_email=None,
+        note=note[:160],
+        audit_reason="Member drumstick redemption",
+    )
+
+
+@sensitive_variables()
+def _issue_internal(*, actor, max_uses, expires_at, bound_email, note, audit_reason):
     if type(max_uses) is not int or not 1 <= max_uses <= 2147483647:
         raise ValidationError("max_uses must be a positive integer.")
     if not isinstance(note, str) or len(note) > 160:
@@ -108,7 +139,18 @@ def issue(*, actor, max_uses=1, expires_at=None, bound_email=None, note=""):
         if bound_email is not None
         else None,
     )
-    _audit(actor, invitation, "issued", {})
+    ChangeLog.objects.create(
+        actor=actor,
+        subject="invitation",
+        old_values={},
+        new_values={
+            "invitation_id": invitation.pk,
+            "state": invitation.state,
+            "max_uses": invitation.max_uses,
+        },
+        reason=audit_reason,
+        request_id=uuid.uuid4(),
+    )
     return raw
 
 

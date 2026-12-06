@@ -208,3 +208,38 @@ media_attachment_link,media,文件与主题或回复的引用关联,reply_id,BIG
 media_attachment_link,media,文件与主题或回复的引用关联,created_at,TIMESTAMPTZ,否,now(),关联时间,"PK(id); CHECK(exactly 1 of topic_id/reply_id); UQ(asset_id); FK(asset_id,topic_id,reply_id)",idx_asset_target_topic(topic_id); idx_asset_target_reply(reply_id),同一 asset 仅可关联一目标的 v1 策略由服务校验 + unique(asset_id) 强制（头像不使用本表）。
 nodes_node_slug_alias,nodes,ADR-022 历史节点 slug 别名表，支撑公开链接权限安全 301 重定向,slug,VARCHAR(48),否,无,PK，历史保留的规范化节点 slug，禁止再分配给其他节点,PK(slug); FK(node_id); CHECK(slug format),idx_node_slug_alias_node(node_id),仅由 nodes.configure_node 在事务内维护；隐藏节点或分组使旧链接返回 404。
 nodes_node_slug_alias,nodes,ADR-022 历史节点 slug 别名表，支撑公开链接权限安全 301 重定向,node_id,BIGINT FK nodes_node.id,否,无,指向稳定的目标节点 ID；ON DELETE RESTRICT,PK(slug); FK(node_id); CHECK(slug format),idx_node_slug_alias_node(node_id),仅由 nodes.configure_node 在事务内维护；隐藏节点或分组使旧链接返回 404。
+discussions_topic,discussions,ADR-027 主题查看权限模式,read_permission,VARCHAR(16),否,PUBLIC,PUBLIC / LOGIN / REPLY / LEVEL,CHECK(read_permission in enum),,"PUBLIC 公开；LOGIN 登录可见；REPLY 回复后可见；LEVEL 需达指定等级。"
+discussions_topic,discussions,ADR-027 主题最低阅读等级门槛,min_read_level,SMALLINT,否,0,0..6（仅 LEVEL 模式为 1..6）,CHECK(min_read_level BETWEEN 0 AND 6); CHECK(consistent with read_permission),,仅 author/版主/超管或满足条件的用户可浏览正文、附件与修订历史。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,id,BIGINT IDENTITY,否,自动生成,PK,PK(id); FK(user_id); CHECK(attempts>=0),idx_login_code_user_created(user_id,created_at DESC),仅用于 ACTIVE 账户免密登录，绝不自动建号。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,user_id,BIGINT FK accounts_user.id,否,无,目标已激活用户；ON DELETE RESTRICT,PK(id); FK(user_id),idx_login_code_user_created(user_id,created_at DESC),申请新码时同事务作废该用户未消费旧码。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,code_hash,VARCHAR(128),否,无,6 位 CSPRNG 验证码的 salted HMAC-SHA256 摘要,PK(id); FK(user_id),,明文仅短时签名进 Outbox 由 worker 投递，绝不落库明文。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,expires_at,TIMESTAMPTZ,否,无,过期时间（创建后 10 分钟）,PK(id); FK(user_id),,超时立即失效。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,attempts,SMALLINT,否,0,累计失败尝试次数,CHECK(attempts>=0),,达到 5 次失败自动作废。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,consumed_at,TIMESTAMPTZ,是,,消费或作废时间戳,PK(id); FK(user_id),,非空即不可再使用或重放。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,created_at,TIMESTAMPTZ,否,now(),创建时间,PK(id); FK(user_id),idx_login_code_user_created(user_id,created_at DESC),记录发码时间。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,user_id,BIGINT PK/FK accounts_user.id,否,无,用户一对一主键；ON DELETE RESTRICT,PK(user_id); FK(user_id),idx_wallet_checkin_rank,"所有读写均在事务行锁内推进，严禁 Redis 替代真值。"
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,drumsticks,INTEGER,否,0,当前可用鸡腿余额（非负）,CHECK(drumsticks>=0),idx_wallet_checkin_rank,签到、创作、投喂增加；兑换邀请码扣减。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,experience,INTEGER,否,0,累计社区经验（非负，消费不扣）,CHECK(experience>=0),,用于自动升级 Lv.0..Lv.6。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,level,SMALLINT,否,0,当前社区等级 Lv.0..Lv.6,CHECK(level BETWEEN 0 AND 6),,随 experience 自动计算并解锁发帖权限与免费投喂额度。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,checkin_streak,INTEGER,否,0,当前连续签到天数,CHECK(checkin_streak>=0),idx_wallet_checkin_rank,每逢连续 7 天额外奖励 +5 鸡腿。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,total_checkins,INTEGER,否,0,历史累计签到次数,CHECK(total_checkins>=0),idx_wallet_checkin_rank,驱动社区签到排行榜。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,last_checkin_date,DATE,是,,最近一次成功签到本地日期,PK(user_id),,事务行锁下校验同一自然日防双领。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,updated_at,TIMESTAMPTZ,否,now(),最后更新时间,PK(user_id),,自动更新。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,id,BIGINT IDENTITY,否,自动生成,PK,PK(id); UQ(idempotency_key); CHECK(balance_after>=0),idx_ledger_user_created(user_id,created_at DESC); idx_ledger_user_kind_created(user_id,kind,created_at DESC),只增不改，保证每笔变更可审计与幂等。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,user_id,BIGINT FK accounts_user.id,否,无,账户所属用户；ON DELETE RESTRICT,PK(id); FK(user_id),idx_ledger_user_created,关联用户。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,kind,VARCHAR(24),否,无,CHECKIN / CHECKIN_STREAK_BONUS / TOPIC_REWARD / REPLY_REWARD / FREE_FEED_RECEIVED / INVITE_REDEEM / ADMIN_ADJUST,CHECK(kind in enum),idx_ledger_user_kind_created,区分收入与兑换支出。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,delta_drumsticks,INTEGER,否,无,鸡腿变化量（可正负）,PK(id),,正为入账，负为兑换支出。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,delta_experience,INTEGER,否,无,经验变化量,PK(id),,兑换消费时为 0。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,balance_after,INTEGER,否,无,本次变更后钱包鸡腿余额,CHECK(balance_after>=0),,账本快照一致性依据。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,ref_type,VARCHAR(24),否,'',关联业务对象类型（topic/reply/invitation/空）,PK(id),,用于追溯来源。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,ref_id,BIGINT,是,,关联业务对象 ID,PK(id),,可为空（如每日签到）。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,note,VARCHAR(160),否,'',可读中文流水说明,PK(id),,用于个人流水明细展示。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,idempotency_key,VARCHAR(120),否,无,唯一幂等键,UQ(idempotency_key),,防 100 并发双领或重复发奖。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,created_at,TIMESTAMPTZ,否,now(),入账时间,PK(id),idx_ledger_user_created,按倒序展示最近流水。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,id,BIGINT IDENTITY,否,自动生成,PK,PK(id); UQ(giver_id,target_kind,target_id); CHECK(giver_id<>recipient_id),idx_feed_giver_date(giver_id,feed_date); idx_feed_target(target_kind,target_id),禁止自我投喂与对同一目标重复投喂。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,giver_id,BIGINT FK accounts_user.id,否,无,投喂者；ON DELETE RESTRICT,FK(giver_id); UQ(giver_id,target_kind,target_id),idx_feed_giver_date,每日上限按 giver 等级自动计算。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,recipient_id,BIGINT FK accounts_user.id,否,无,获赠作者；ON DELETE RESTRICT,FK(recipient_id); CHECK(giver_id<>recipient_id),,每次投喂给接收者入账 +1 鸡腿与 +1 经验。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,target_kind,VARCHAR(16),否,无,TOPIC / REPLY,CHECK(target_kind in enum),idx_feed_target,目标类型。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,target_id,BIGINT,否,无,目标主题或回复 ID,UQ(giver_id,target_kind,target_id),idx_feed_target,用于统计单帖/单楼获投喂次数。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,feed_date,DATE,否,无,投喂发生自然日,PK(id),idx_feed_giver_date,统计今日已用免费额度。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,created_at,TIMESTAMPTZ,否,now(),记录时间,PK(id),,创建时间。

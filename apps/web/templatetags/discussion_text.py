@@ -87,3 +87,67 @@ def plain_excerpt(text, limit=140):
     if len(collapsed) <= limit:
         return collapsed
     return collapsed[:limit].rstrip() + "…"
+
+
+_LEVEL_NAMES = {
+    0: "见习",
+    1: "萌新",
+    2: "正式",
+    3: "活跃",
+    4: "资深",
+    5: "核心",
+    6: "元老",
+}
+
+
+@register.filter
+def avatar_tone(user_id):
+    try:
+        return int(user_id) % 8
+    except (TypeError, ValueError):
+        return 0
+
+
+@register.filter
+def avatar_initial(username):
+    text = str(username or "?").strip()
+    return text[0].upper() if text else "?"
+
+
+@register.filter
+def user_level(user):
+    if user is None:
+        return 0
+    wallet = getattr(user, "economy_wallet", None)
+    if wallet is not None:
+        return wallet.level
+    return 0
+
+
+@register.filter
+def level_title(level):
+    try:
+        return _LEVEL_NAMES.get(int(level), "见习")
+    except (TypeError, ValueError):
+        return "见习"
+
+
+@register.filter
+def read_perm_badge(topic):
+    perm = getattr(topic, "read_permission", "PUBLIC")
+    if perm == "LOGIN":
+        return {"label": "登录可见", "css_class": "badge-perm"}
+    if perm == "REPLY":
+        return {"label": "回复可见", "css_class": "badge-perm"}
+    if perm == "LEVEL":
+        lvl = getattr(topic, "min_read_level", 1) or 1
+        return {"label": f"Lv.{lvl}+", "css_class": "badge-perm"}
+    return None
+
+
+@register.filter
+def dict_get(mapping, key):
+    if isinstance(mapping, dict):
+        return mapping.get(key, 0)
+    return 0
+

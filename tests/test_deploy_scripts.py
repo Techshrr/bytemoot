@@ -344,3 +344,13 @@ def test_offsite_backup_upload_download_list_and_safe_prune(tmp_path, monkeypatc
                 apply=True,
                 now_utc=now,
             )
+
+
+def test_scheduled_backup_script_uses_output_dir_and_does_not_upload_raw_sha256():
+    """scheduled-backup.sh must pass --output-dir and rely on offsite-backup.py for .sha256."""
+    content = (ROOT / "deploy/scheduled-backup.sh").read_text(encoding="utf-8")
+    assert "--output-dir " in content
+    assert "--out " not in content
+    assert '${ENC_FILE}.sha256"' not in content or '--file "${ENC_FILE}.sha256"' not in content
+    assert "bytemoot-${PROJECT}-" in content
+

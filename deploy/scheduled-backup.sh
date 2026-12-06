@@ -120,13 +120,6 @@ bytemoot_run_offsite_backup "$ENV_FILE" upload \
   --bucket "$BUCKET" \
   --key "$REMOTE_KEY" \
   --file "$ENC_FILE"
-if [[ -f "${ENC_FILE}.sha256" ]]; then
-  bytemoot_run_offsite_backup "$ENV_FILE" upload \
-    --endpoint-url "$ENDPOINT_URL" \
-    --bucket "$BUCKET" \
-    --key "${REMOTE_KEY}.sha256" \
-    --file "${ENC_FILE}.sha256"
-fi
 
 echo "Applying safe retention policy on ${FULL_PREFIX} (keep_min=${KEEP_MIN}, max_age_days=${MAX_AGE_DAYS})..."
 bytemoot_run_offsite_backup "$ENV_FILE" prune \
@@ -149,7 +142,7 @@ if [[ "$(bytemoot_env_get "$ENV_FILE" BYTEMOOT_PITR_ENABLED "0")" == "1" ]]; the
 fi
 
 # Retain at most the 2 newest local encrypted bundles on the host to prevent disk exhaustion.
-mapfile -t LOCAL_ENCS < <(ls -1t "${BACKUP_OUT_DIR}/${PROJECT}-"*.tar.gz.enc 2>/dev/null || true)
+mapfile -t LOCAL_ENCS < <(ls -1t "${BACKUP_OUT_DIR}/bytemoot-${PROJECT}-"*.tar.gz.enc 2>/dev/null || true)
 if (( ${#LOCAL_ENCS[@]} > 2 )); then
   for old_enc in "${LOCAL_ENCS[@]:2}"; do
     rm -f "$old_enc" "${old_enc}.sha256"

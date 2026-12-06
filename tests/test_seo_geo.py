@@ -84,9 +84,9 @@ def test_llms_geo_endpoints_and_sitemap_respect_indexing_and_privacy(settings):
         body_md="PRIVATE_REPLY_SECRET_MARKER",
         read_permission=Topic.ReadPermission.REPLY,
     )
-    hidden_topic = publish_topic(
-        node_id=hidden_node.pk,
-        author_id=admin.pk,
+    hidden_topic = Topic.objects.create(
+        node=hidden_node,
+        author=admin,
         title="隐藏节点内部主题",
         body_md="HIDDEN_NODE_SECRET_MARKER",
     )
@@ -150,7 +150,7 @@ def test_jsonld_og_meta_crawl_budget_and_kind_resolution_filtering(settings):
         node_id=node.pk,
         author_id=member.pk,
         title="Tokyo YABS 基准",
-        body_md="BENCH_JSONLD_MARKER",
+        body_md="BENCH-JSONLD-MARKER",
         kind=Topic.Kind.BENCHMARK,
     )
     trade_topic = publish_topic(
@@ -194,7 +194,7 @@ def test_jsonld_og_meta_crawl_budget_and_kind_resolution_filtering(settings):
     assert any(
         any(
             item.get("@type") == "DiscussionForumPosting"
-            and "BENCH_JSONLD_MARKER" in item.get("text", "")
+            and "BENCH-JSONLD-MARKER" in item.get("text", "")
             for item in block.get("@graph", [])
         )
         for block in bench_ld

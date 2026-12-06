@@ -138,6 +138,18 @@ async function runEngine(engineName) {
         await checkLayout(page, `${engineName}/${vp.name}${route}`);
       }
 
+      if (vp.name === "mobile-320") {
+        await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+        const firstTopicTop = await page.evaluate(() => {
+          const first = document.querySelector(".topic-feed > li.topic-item");
+          return first ? first.getBoundingClientRect().top : 9999;
+        });
+        assert(
+          firstTopicTop < 500,
+          `Mobile 320px first topic pushed below fold (top=${Math.round(firstTopicTop)}px)`
+        );
+      }
+
       if (vp.name === "desktop-dark") {
         await page.goto(`${BASE_URL}/accounts/login/`, { waitUntil: "networkidle" });
         const colors = await page.evaluate(() => {
@@ -152,6 +164,14 @@ async function runEngine(engineName) {
           ratio >= 4.5,
           `Dark mode primary button contrast ${ratio.toFixed(2)}:1 < 4.5:1 (${colors.fg} on ${colors.bg})`
         );
+
+        await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+        await page.locator(".topic-title-link").first().hover();
+        const darkHoverDecoration = await page.evaluate(() => {
+          const link = document.querySelector(".topic-title-link");
+          return link ? getComputedStyle(link).textDecorationLine : "";
+        });
+        assert.equal(darkHoverDecoration, "none", `Expected no hover underline in dark mode, got ${darkHoverDecoration}`);
       }
 
       if (vp.name === "desktop-light") {
@@ -166,6 +186,9 @@ async function runEngine(engineName) {
           hasPinFlag: Boolean(document.querySelector(".title-flag-pin")),
           hasReadonlyBadge: Boolean(document.querySelector(".badge-readonly")),
           hasAnnouncementBar: Boolean(document.querySelector(".announcement-bar")),
+          hasReplyCol: Boolean(document.querySelector(".topic-row-right .reply-count")),
+          duplicateFeedTabs: document.querySelectorAll("#main-content .feed-tabs").length,
+          jsonLdCount: document.querySelectorAll('script[type="application/ld+json"]').length,
         }));
         assert(homeLayout.hasLeftDock, "Missing 3-column .left-dock on home");
         assert(homeLayout.svgAvatars >= 1, "Expected SVG cartoon avatars on home");
@@ -175,6 +198,16 @@ async function runEngine(engineName) {
         assert(homeLayout.hasPinFlag, "Missing trailing Pin flag on pinned topic");
         assert(homeLayout.hasReadonlyBadge, "Missing red 只读 badge on locked topic");
         assert(homeLayout.hasAnnouncementBar, "Missing homepage announcement bar");
+        assert(homeLayout.hasReplyCol, "Missing fixed right-edge reply count badge on topic row");
+        assert.equal(homeLayout.duplicateFeedTabs, 0, "Expected redundant .feed-tabs removed on home");
+        assert(homeLayout.jsonLdCount >= 1, "Expected JSON-LD structured data on home");
+
+        await page.locator(".topic-title-link").first().hover();
+        const lightHoverDecoration = await page.evaluate(() => {
+          const link = document.querySelector(".topic-title-link");
+          return link ? getComputedStyle(link).textDecorationLine : "";
+        });
+        assert.equal(lightHoverDecoration, "none", `Expected no hover underline in light mode, got ${lightHoverDecoration}`);
 
         // Open and dismiss announcement modal cleanly via native <dialog>.
         await page.locator("[data-open-announcement]").click();
@@ -182,9 +215,11 @@ async function runEngine(engineName) {
         await page.locator("[data-dismiss-announcement]").click();
         assert.equal(await page.locator("#site-announcement-dialog[open]").count(), 0);
 
-        // Verify unified single-email OTP form and zero theme toggle on auth pages.
+        // Verify unified single-email OTP form, minimal auth footer, and zero theme toggle on auth pages.
         await page.goto(`${BASE_URL}/accounts/login/`, { waitUntil: "networkidle" });
         assert.equal(await page.locator("[data-theme-toggle]").count(), 0, "Login page should not render theme toggle");
+        assert.equal(await page.locator(".auth-footer .footer-ip").count(), 1, "Login page missing minimal auth footer");
+        assert.equal(await page.locator(".site-footer-grid").count(), 0, "Login page should not render heavy 5-col footer");
         await page.goto(`${BASE_URL}/accounts/login/code/`, { waitUntil: "networkidle" });
         assert.equal(await page.locator("[data-theme-toggle]").count(), 0, "OTP login page should not render theme toggle");
         const otpEmails = await page.locator('main input[name="email"]').count();
@@ -240,9 +275,10 @@ async function runEngine(engineName) {
         await loginWithForm(page);
         await page.goto(`${BASE_URL}/t/1`, { waitUntil: "networkidle" });
 
-        // Global logout form present on non-home pages (F-26).
+        // Global logout form present on non-home pages (F-26) and non-trade topic hides resolution bar.
         const hasGlobalLogout = await page.locator('header form[action="/accounts/logout/"]').count();
         assert(hasGlobalLogout >= 1, "Missing global logout form in site header on /t/1");
+        assert.equal(await page.locator(".resolution-bar").count(), 0, "Benchmark /t/1 should not show trade resolution bar");
 
         // Progressive bookmark toggle & revert (use CSP-safe locator wait, no eval).
         const bmSelector = 'form[action*="/bookmark/"] button[type="submit"]';

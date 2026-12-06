@@ -1,39 +1,42 @@
 ---
-version: alpha
-name: Vercel Analysis
-description: An analysis of Vercel's design language — the Geist system, a stark black-on-near-white developer-platform aesthetic where a single ink tone carries every heading, CTA, and border, and the only color the page allows itself is a multi-stop mesh gradient (cyan / blue / violet / magenta / amber) confined to the hero. Geist Sans drives tightly-tracked display type, Geist Mono labels the technical eyebrows, and pill-shaped black buttons mark the marketing CTAs while 6px square buttons handle app and nav chrome.
+version: v4
+name: ByteMoot Design System (Vercel Monochrome Precision x Geek Forum)
+description: ByteMoot adapts Vercel's monochrome Geist discipline for an eye-care, high-density geek discussion and trading community — soft neutral canvases (#f4f5f7 light / #0f1117 dark), 1px crisp borders, single blue accent (#2563eb / #52a8ff), accessible muted text (#525866 light >= 6.4:1 / #8b949e dark >= 5.7:1), and minimal semantic status badges.
 
 colors:
   primary: "#171717"
   on-primary: "#ffffff"
+  primary-dark: "#f3f4f6"
+  on-primary-dark: "#0f1117"
   ink: "#171717"
-  body: "#4d4d4d"
-  mute: "#8f8f8f"
-  faint: "#a1a1a1"
-  hairline: "#ebebeb"
-  hairline-soft: "#f2f2f2"
-  canvas: "#fafafa"
+  body: "#374151"
+  mute: "#525866"
+  faint: "#8b949e"
+  hairline: "#e5e7eb"
+  hairline-strong: "#d1d5db"
+  hairline-soft: "#f1f3f6"
+  canvas: "#f4f5f7"
   canvas-elevated: "#ffffff"
-  link: "#0070f3"
-  link-deep: "#0761d1"
-  link-soft: "#d3e5ff"
-  error: "#ee0000"
-  error-deep: "#c50000"
-  warning: "#f5a623"
-  warning-soft: "#ffefcf"
-  warning-deep: "#ab570a"
-  violet: "#7928ca"
-  violet-soft: "#d8ccf1"
-  cyan: "#50e3c2"
-  cyan-soft: "#aaffec"
-  pink: "#ff0080"
-  magenta: "#eb367f"
-  gradient-develop-start: "#007cf0"
-  gradient-develop-end: "#00dfd8"
-  gradient-preview-start: "#7928ca"
-  gradient-preview-end: "#ff0080"
-  gradient-ship-start: "#ff4d4d"
-  gradient-ship-end: "#f9cb28"
+  canvas-dark: "#0f1117"
+  canvas-dark-elevated: "#161922"
+  link: "#2563eb"
+  link-deep: "#1d4ed8"
+  link-dark: "#52a8ff"
+  link-soft: "#eff6ff"
+  error: "#dc2626"
+  error-deep: "#991b1b"
+  error-soft: "#fef2f2"
+  success: "#047857"
+  success-soft: "#ecfdf5"
+  warning: "#b45309"
+  warning-soft: "#fffbeb"
+  warning-deep: "#9a3412"
+  violet: "#6d28d9"
+  violet-soft: "#f5f3ff"
+  teal: "#0f766e"
+  teal-soft: "#f0fdfa"
+  rose: "#be123c"
+  rose-soft: "#fff1f2"
 
 typography:
   display-xl:
@@ -467,11 +470,11 @@ Cards are rectangles at 12–16px radius; marketing buttons and category tabs ar
 - Don't add a second decorative system — the mesh gradient is the only flourish; everything else is ink on white.
 - Don't loosen the display tracking — large Geist headings carry tight negative letter-spacing by design.
 
-## Forum Adaptation Rules (High-Density Geek & Trading Community)
-Adapt the Vercel monochrome precision aesthetic for a high-density, fast-scanning forum (similar to NodeSeek) with strong post categories, trade states, and technical/benchmark content:
+## Forum Adaptation Rules (V4 Unified System)
+Adapt the Vercel monochrome precision aesthetic for a high-density, fast-scanning geek and trading community (`site.css` single-source CSS variables):
 
-1. **Density First**: Use compact list rows and tight vertical rhythm rather than marketing-page hero spacing. Favor 1px hairline dividers and compact padding (e.g. 8px-12px vertical for feed rows) so users can scan many threads quickly.
-2. **Clear Status & Category Badges**: Make thread types (e.g. discussion, benchmark/review, trade/sell/buy/group-buy, help/solved) and trade/resolution states immediately scannable with concise, low-clutter badges. Mute or de-emphasize completed/closed items so active threads stand out.
-3. **Utility Controls Over Marketing CTAs**: Keep action buttons (post, reply, filter, sort, bookmark) crisp and compact with functional radii (around 6px), reserving pill shapes only for rare primary highlights.
-4. **Code, Logs & Specs**: Render commands, configs, IPs, and benchmark outputs in monospace with easy copy actions and collapsible blocks for long outputs. Prevent horizontal page overflow on mobile.
-5. **Dual-Column Desktop Layout**: Pair a dense main thread stream and filter bar with a concise right sidebar for trending topics, trade/activity highlights, and quick actions.
+1. **Single-Role Navigation (Zero Redundancy)**: Topbar serves 4 global hubs (`讨论`, `抽奖大厅`, `节点`, `签到`) with active `is-active` highlighting; desktop left dock handles topic category filtering; feed toolbar focuses strictly on sorting and open-only toggle without repeating tabs.
+2. **Low-Noise Thread Rows & Fixed Reply Column**: Keep thread titles crisp (`15px / 1.48`, zero hover underline). Display at most 2 concise category/status badges ahead of the title, move node tags and borderless mono level tags to the metadata line, and anchor reply counts in a fixed right-edge pill column.
+3. **Vercel Monochrome Utility CTAs & Unified Dark Mode**: Use high-contrast monochrome ink buttons (`--color-primary` / `--color-on-primary`, >= 14.6:1 contrast) rather than off-brand green CTAs. Every badge (`tier-1..5`, `readonly`, `role-*`, `lottery`, `promo`) MUST synchronize Light, `prefers-color-scheme: dark`, and `data-theme="dark"` tokens with WCAG AA (>= 4.5:1) contrast.
+4. **Comfortable Reading Width & Safe Disclosure**: Use two-column layout (`~760px` article stream + `296px` author/trade-safety/node rail) on topic detail pages. Wrap attachments inside progressive `<details>` disclosures and filter resolution controls strictly by `topic.kind`.
+5. **Mobile-First First Screen (`<= 36rem`) & SEO/GEO Clarity**: Keep mobile chrome ultra-compact so at least 3 real threads sit above the fold on 320px viewports. Every public route ships structured JSON-LD (`WebSite`, `CollectionPage`, `DiscussionForumPosting`, `ProfilePage`), Open Graph metadata, clean `PUBLIC`-only sitemaps, and `/llms.txt` + `/llms-full.txt` curated markdown feeds.

@@ -1,5 +1,16 @@
 {% extends "web/base.html" %}
-{% block head_meta %}{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}{% endblock %}
+{% load discussion_text %}
+{% block head_meta %}
+  {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
+  <meta name="description" content="{{ node.description|default:node.name }}">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{ node.name }} · {{ site.site_name|default:'ByteMoot' }}">
+  <meta property="og:description" content="{{ node.description|default:node.name }}">
+  {% if canonical_url %}<meta property="og:url" content="{{ canonical_url }}">{% endif %}
+  {% if page.has_previous %}<link rel="prev" href="?page={{ page.previous_page_number }}">{% endif %}
+  {% if page.has_next %}<link rel="next" href="?page={{ page.next_page_number }}">{% endif %}
+  {% json_ld json_ld_data %}
+{% endblock %}
 {% block title %}{{ node.name }} · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block shell_class %} layout-with-sidebar{% endblock %}
 {% block content %}
@@ -14,7 +25,7 @@
     <div>
       <h1>{{ node.name }}</h1>
       {% if node.description %}<p class="meta-text">{{ node.description }}</p>{% endif %}
-      {% if node.status == "READ_ONLY" %}<p class="badge badge-done">只读节点</p>{% endif %}
+      {% if node.status == "READ_ONLY" %}<p class="badge badge-readonly">只读节点</p>{% endif %}
     </div>
     <div class="form-actions">
       {% if request.user.is_authenticated %}

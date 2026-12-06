@@ -1,5 +1,12 @@
 {% extends "web/base.html" %}
-{% block head_meta %}{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}{% endblock %}
+{% block head_meta %}
+  {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
+  <meta name="description" content="{{ site.site_name|default:'ByteMoot' }} 社区全部公开讨论节点目录">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="节点导航 · {{ site.site_name|default:'ByteMoot' }}">
+  <meta property="og:description" content="{{ site.site_name|default:'ByteMoot' }} 社区全部公开讨论节点目录">
+  {% if canonical_url %}<meta property="og:url" content="{{ canonical_url }}">{% endif %}
+{% endblock %}
 {% block title %}节点 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">

@@ -14,6 +14,12 @@ SECURE_SSL_REDIRECT = True
 SECURE_HSTS_SECONDS = 31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 ALLOW_ROBOTS_INDEXING = os.environ.get("DJANGO_ALLOW_ROBOTS_INDEXING") == "1"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.ManifestStaticFilesStorage",
+    },
+}
 # Enable only behind an isolated proxy which overwrites this header.
 if os.environ.get('DJANGO_TRUST_PROXY') == '1':
     if not TRUSTED_CLIENT_IP_PROXIES:  # noqa: F405

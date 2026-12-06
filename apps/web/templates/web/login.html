@@ -13,14 +13,24 @@
     </a>
   </div>
   <div class="auth-mode-tabs" role="tablist" aria-label="登录方式">
-    <a class="auth-mode-tab is-active" href="{% url 'login' %}" aria-current="page">密码登录</a>
-    <a class="auth-mode-tab" href="{% url 'login-code' %}">验证码登录</a>
+    <a class="auth-mode-tab is-active" href="{% url 'login' %}" role="tab" aria-selected="true" aria-current="page">密码登录</a>
+    <a class="auth-mode-tab" href="{% url 'login-code' %}" role="tab" aria-selected="false">验证码登录</a>
   </div>
   <h1>账号登录</h1>
   {% if message %}<p class="status-banner is-error" role="status">{{ message }}</p>{% endif %}
+  {{ form.non_field_errors }}
   <form method="post" action="{% url 'login' %}">
     {% csrf_token %}
-    {{ form.as_p }}
+    <p>
+      <label for="id_email">邮箱</label>
+      <input id="id_email" name="email" type="email" value="{{ form.email.value|default:'' }}" required maxlength="254" autocomplete="username" placeholder="you@example.com">
+      {{ form.email.errors }}
+    </p>
+    <p>
+      <label for="id_password">密码</label>
+      <input id="id_password" name="password" type="password" required maxlength="256" autocomplete="current-password" placeholder="输入账号密码">
+      {{ form.password.errors }}
+    </p>
     <div class="form-actions">
       <button type="submit" class="btn-full">登录</button>
     </div>
@@ -38,3 +48,4 @@
     <a href="{% url 'home' %}">返回首页</a>
   </div>
 {% endblock %}
+{% block footer %}{% include "web/partials/auth_footer.html" %}{% endblock %}

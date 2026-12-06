@@ -15,32 +15,29 @@
       {% endif %}
     </div>
     <div class="topic-row-meta">
+      {% if show_node %}
+        <a class="node-tag" href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a>
+      {% endif %}
       <span class="meta-inline">
         {% icon "user" 12 %}
         {% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a class="meta-author" href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a> {% include "web/partials/role_badges.html" with user=topic.author is_admin=topic.author_is_admin is_mod=topic.author_is_mod %}{% endif %}
       </span>
-      <span class="meta-inline mono-meta" title="回复数">
-        {% icon "message-square" 12 %}
-        <span>{{ topic.reply_count }}</span>
-      </span>
       {% if topic.last_reply_username %}
-        <span class="meta-inline" title="最后回复">
-          {% icon "zap" 12 %}
+        <span class="meta-inline" title="最后回复人">
+          {% icon "corner-down-right" 12 %}
           <span>{{ topic.last_reply_username }}</span>
         </span>
       {% endif %}
       <time class="meta-time mono-meta" datetime="{{ topic.last_activity_at|date:'c' }}">{{ topic.last_activity_at|relative_zh }}</time>
       {% if topic.excerpt and topic.read_permission == "PUBLIC" %}
         <details class="topic-excerpt">
-          <summary>摘要</summary>
+          <summary>{% icon "chevron-down" 11 %}<span>摘要</span></summary>
           <p>{{ topic.excerpt|plain_excerpt:150 }}</p>
         </details>
       {% endif %}
     </div>
   </div>
   <div class="topic-row-right">
-    {% if show_node %}
-      <a class="node-tag" href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a>
-    {% endif %}
+    <a class="reply-count mono-meta" href="{% url 'topic-detail' topic.pk %}#replies-heading" title="{{ topic.reply_count }} 条回复" aria-label="{{ topic.reply_count }} 条回复">{{ topic.reply_count }}</a>
   </div>
 </li>

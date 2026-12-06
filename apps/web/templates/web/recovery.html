@@ -40,6 +40,7 @@
     <a href="{% url 'home' %}">返回首页</a>
   </div>
 {% endblock %}
+{% block footer %}{% include "web/partials/auth_footer.html" %}{% endblock %}
 {% block extra_scripts %}
   {% if reset %}<script src="{% static 'web/verify_email.js' %}" defer></script>{% endif %}
 {% endblock %}

@@ -7,7 +7,18 @@ from django.utils.cache import add_never_cache_headers
 from apps.siteconfig.indexing import indexing_enabled
 from apps.siteconfig.models import SiteSettings
 
-PUBLIC_INDEXABLE_VIEWS = {"home", "node-directory", "node-detail", "topic-detail", "member-profile"}
+PUBLIC_INDEXABLE_VIEWS = {
+    "home",
+    "node-directory",
+    "node-detail",
+    "topic-detail",
+    "member-profile",
+    "featured-topics",
+    "about",
+    "llms-txt",
+    "llms-full-txt",
+}
+_NOISY_FEED_PARAMS = ("filter", "sort", "hide_done", "author_only")
 OAUTH_FORM_ACTION_ORIGINS = {
     "google": "https://accounts.google.com",
     "github": "https://github.com",
@@ -39,6 +50,8 @@ class SecurityHeadersMiddleware:
             or not indexing_enabled()
         ):
             response["X-Robots-Tag"] = "noindex, nofollow"
+        elif any(request.GET.get(p) for p in _NOISY_FEED_PARAMS):
+            response["X-Robots-Tag"] = "noindex, follow"
         return response
 
 

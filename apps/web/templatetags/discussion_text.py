@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import timedelta
 from functools import lru_cache
@@ -156,6 +157,22 @@ def dict_get(mapping, key):
     if isinstance(mapping, dict):
         return mapping.get(key, 0)
     return 0
+
+
+@register.simple_tag
+def json_ld(payload):
+    """Render an escaped JSON-LD <script> block safe for HTML inclusion."""
+    if not payload:
+        return ""
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    escaped = (
+        raw.replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+    return mark_safe(f'<script type="application/ld+json">{escaped}</script>')
 
 
 _ICON_NAME_RE = re.compile(r"^[a-z0-9-]+$")

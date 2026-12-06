@@ -114,6 +114,12 @@ from apps.siteconfig.models import RegistrationPolicy
 from apps.siteconfig.services import PolicyConflict, update_registration_policy
 from apps.web.client_address import client_address, client_network_key
 from apps.web.context_processors import load_site_and_announcement
+from apps.web.seo import (
+    build_node_jsonld,
+    build_profile_jsonld,
+    build_topic_jsonld,
+    build_website_jsonld,
+)
 from common.rate_limit import auth_budget as _common_auth_budget
 from common.rate_limit import request_budget as _common_request_budget
 
@@ -742,6 +748,9 @@ def member_profile(request, user_id):
             "recent_topics": recent_topics,
             "recent_replies": recent_replies,
             "canonical_url": request.build_absolute_uri(reverse("member-profile", args=[user.pk])),
+            "json_ld_data": build_profile_jsonld(
+                request, user, member_topic_count, member_reply_count
+            ),
         },
     )
 
@@ -951,6 +960,7 @@ def node_detail(request, slug):
             "page": page,
             "followed": followed,
             "canonical_url": request.build_absolute_uri(reverse("node-detail", args=[node.slug])),
+            "json_ld_data": build_node_jsonld(request, node),
             **feed_ctx,
         },
     )
@@ -994,6 +1004,21 @@ class ReplyForm(forms.Form):
     reply_to_id = forms.IntegerField(
         label="引用回复编号", required=False, min_value=1, max_value=2**63 - 1,
     )
+
+
+def _allowed_resolution_choices(kind):
+    if kind in (Topic.Kind.TRADE_SELL, Topic.Kind.TRADE_BUY, Topic.Kind.TRADE_GROUP):
+        return [
+            (Topic.ResolutionStatus.OPEN, "进行中"),
+            (Topic.ResolutionStatus.IN_PROGRESS, "交易中"),
+            (Topic.ResolutionStatus.COMPLETED, "已成交"),
+        ]
+    if kind == Topic.Kind.HELP:
+        return [
+            (Topic.ResolutionStatus.OPEN, "进行中"),
+            (Topic.ResolutionStatus.SOLVED, "已解决"),
+        ]
+    return []
 
 
 @require_http_methods(["GET", "HEAD", "POST"])
@@ -1156,7 +1181,10 @@ def topic_detail(request, topic_id):
          "canonical_url": request.build_absolute_uri(reverse("topic-detail", args=[topic.pk])),
          "can_edit_topic": can_edit(topic, topic, request.user.pk),
          "can_update_resolution": can_update_resolution,
-         "resolution_choices": Topic.ResolutionStatus.choices,
+         "resolution_choices": _allowed_resolution_choices(topic.kind),
+         "json_ld_data": build_topic_jsonld(
+             request, topic, page, reply_feed_counts, can_view_content
+         ),
          "can_view_topic_revisions": request.user.is_authenticated and (
              topic.author_id == request.user.pk or can_moderate
          ),
@@ -1848,6 +1876,7 @@ def home(request):
         "economy_summary": economy_summary,
         "user_card_stats": user_card_stats,
         "canonical_url": request.build_absolute_uri(reverse("home")),
+        "json_ld_data": build_website_jsonld(request, site),
         **feed_ctx,
     })
 
@@ -2120,14 +2149,20 @@ def robots(request):
     body = "User-agent: *\nDisallow: /\n"
     if indexing_enabled():
         body += "".join(
-            f"Allow: {path}\n" for path in ("/$", "/nodes$", "/go/", "/t/", "/u/")
+            f"Allow: {path}\n"
+            for path in (
+                "/$", "/nodes$", "/go/", "/t/", "/u/",
+                "/featured/", "/about/", "/feed.xml", "/llms.txt", "/llms-full.txt",
+            )
         )
         for action in (
             "new", "edit", "revisions", "report", "moderate", "resolution",
             "bookmark", "follow", "attachments",
         ):
             body += f"Disallow: /*/{action}/\n"
-        body += "Allow: /sitemap.xml\nAllow: /sitemap-\n"
+        for param in ("sort", "hide_done", "author_only"):
+            body += f"Disallow: /*?{param}=\n"
+        body += "Disallow: /search/\nAllow: /sitemap.xml\nAllow: /sitemap-\n"
         body += f"Sitemap: {request.build_absolute_uri(reverse('sitemap-index'))}\n"
     return HttpResponse(body, content_type="text/plain; charset=utf-8")
 

@@ -5,7 +5,7 @@
 {% block content %}
   <div class="panel-header">
     <div>
-      <h1>每日签到与鸡腿成长中心 🍗</h1>
+      <h1 class="icon-heading">{% icon "calendar-check" 20 %}<span>每日签到与鸡腿成长中心</span></h1>
       <p class="meta-text">每日随机领取 3–10 鸡腿与等量经验，连续每满 7 天额外加赠 +5 鸡腿。</p>
     </div>
   </div>
@@ -27,17 +27,17 @@
           <div>
             <div class="profile-name-row">
               <strong>{{ request.user.username }}</strong>
-              <span class="badge badge-level">Lv.{{ summary.progress.level }} {{ summary.progress.title }}</span>
+              <span class="badge badge-level {{ summary.progress.level|level_tier }}">Lv.{{ summary.progress.level }} {{ summary.progress.title }}</span>
             </div>
-            <p class="meta-text mono-meta">当前余额 <strong>{{ summary.progress.drumsticks }} 🍗</strong> · 累计经验 {{ summary.progress.experience }} · 已连签 {{ summary.streak }} 天（总 {{ summary.total_checkins }} 次）</p>
+            <p class="meta-text mono-meta">当前余额 <strong>{{ summary.progress.drumsticks }} 鸡腿</strong> · 累计经验 {{ summary.progress.experience }} · 已连签 {{ summary.streak }} 天（总 {{ summary.total_checkins }} 次）</p>
           </div>
         </div>
         {% if summary.checked_in %}
-          <span class="badge badge-solved">今日已签 (+{{ summary.today_checkin_drumsticks }} 🍗)</span>
+          <span class="badge badge-solved">今日已签 (+{{ summary.today_checkin_drumsticks }} 鸡腿)</span>
         {% else %}
           <form method="post" action="{% url 'checkin-claim' %}">
             {% csrf_token %}
-            <button type="submit">立即签到领取随机鸡腿 🍗</button>
+            <button type="submit" class="icon-inline-btn">{% icon "flame" 15 %}<span>立即签到领取随机鸡腿</span></button>
           </form>
         {% endif %}
       </div>
@@ -53,15 +53,15 @@
       <div class="daily-metrics-4">
         <div class="daily-metric-box">
           <span class="meta-text">今日签到获得</span>
-          <strong class="mono-meta">+{{ summary.today_checkin_drumsticks }} 🍗</strong>
+          <strong class="mono-meta">+{{ summary.today_checkin_drumsticks }} 鸡腿</strong>
         </div>
         <div class="daily-metric-box">
           <span class="meta-text">今日发帖可得</span>
-          <strong class="mono-meta">{{ summary.today_topic_count }}/{{ summary.today_topic_limit }} 篇 (+{{ summary.today_topic_drumsticks }} 🍗)</strong>
+          <strong class="mono-meta">{{ summary.today_topic_count }}/{{ summary.today_topic_limit }} 篇 (+{{ summary.today_topic_drumsticks }} 鸡腿)</strong>
         </div>
         <div class="daily-metric-box">
           <span class="meta-text">今日评论可得</span>
-          <strong class="mono-meta">{{ summary.today_reply_count }}/{{ summary.today_reply_limit }} 条 (+{{ summary.today_reply_drumsticks }} 🍗)</strong>
+          <strong class="mono-meta">{{ summary.today_reply_count }}/{{ summary.today_reply_limit }} 条 (+{{ summary.today_reply_drumsticks }} 鸡腿)</strong>
         </div>
         <div class="daily-metric-box">
           <span class="meta-text">今日免费投喂额度</span>
@@ -73,12 +73,12 @@
     <section class="redeem-box" aria-label="鸡腿权益兑换">
       <div>
         <h2>兑换社区单次邀请码</h2>
-        <p class="meta-text">达到 Lv.{{ invite_min_level }}+ 且社区开启「仅邀请注册」时，可消耗 {{ invite_cost }} 🍗 兑换 1 枚单次邀请码（消费不影响等级；近 30 天最多 2 枚）。</p>
+        <p class="meta-text">达到 Lv.{{ invite_min_level }}+ 且社区开启「仅邀请注册」时，可消耗 {{ invite_cost }} 鸡腿兑换 1 枚单次邀请码（消费不影响等级；近 30 天最多 2 枚）。</p>
       </div>
       {% if can_redeem_invite %}
         <form method="post" action="{% url 'checkin-redeem-invite' %}">
           {% csrf_token %}
-          <button type="submit" class="btn-secondary">消耗 {{ invite_cost }} 🍗 兑换</button>
+          <button type="submit" class="btn-secondary">消耗 {{ invite_cost }} 鸡腿兑换</button>
         </form>
       {% else %}
         <span class="badge badge-done">{% if summary.progress.level < invite_min_level %}需 Lv.{{ invite_min_level }}+{% else %}当前非仅邀请模式{% endif %}</span>
@@ -86,7 +86,7 @@
     </section>
   {% else %}
     <section class="permission-gate-box">
-      <p class="permission-gate-title">登录后开启每日随机签到与等级权益 🍗</p>
+      <p class="permission-gate-title">{% icon "flame" 15 %}<span>登录后开启每日随机签到与等级权益</span></p>
       <p class="meta-text">每日签到可获得 3–10 鸡腿与经验，自动解锁更高投喂额度、帖子查看权限门槛与邀请码兑换。</p>
       <div class="form-actions">
         <a class="btn-link btn-sm" href="{% url 'login' %}">密码登录</a>
@@ -105,7 +105,7 @@
         <tbody>
           {% for lvl, min_exp, title, quota, desc in level_table %}
             <tr>
-              <td><span class="badge badge-level">Lv.{{ lvl }}</span></td>
+              <td><span class="badge badge-level {{ lvl|level_tier }}">Lv.{{ lvl }}</span></td>
               <td>{{ title }}</td>
               <td class="mono-meta">{{ min_exp }}</td>
               <td class="mono-meta">{{ quota }} 次/日</td>
@@ -124,7 +124,7 @@
         {% for entry in ledger %}
           <li class="feed-item">
             <div>
-              <strong>{% if entry.delta_drumsticks > 0 %}+{% endif %}{{ entry.delta_drumsticks }} 🍗</strong>
+              <strong>{% if entry.delta_drumsticks > 0 %}+{% endif %}{{ entry.delta_drumsticks }} 鸡腿</strong>
               <span> · {{ entry.note }}</span>
             </div>
             <span class="meta-text mono-meta">余额 {{ entry.balance_after }} · {{ entry.created_at|date:"m-d H:i" }}</span>
@@ -140,7 +140,7 @@
 {% block sidebar %}
   <aside aria-label="签到排行榜">
     <section class="sidebar-panel">
-      <h2>活跃签到榜 TOP {{ leaderboard|length }}</h2>
+      <h2>{% if leaderboard %}活跃签到榜 TOP {{ leaderboard|length }}{% else %}活跃签到榜{% endif %}</h2>
       <ul class="leaderboard-list">
         {% for row in leaderboard %}
           <li class="leaderboard-item">
@@ -148,9 +148,9 @@
             {% include "web/partials/user_avatar.html" with author=row.user size="sm" %}
             <div class="leaderboard-user">
               <a href="{% url 'member-profile' row.user_id %}">{{ row.user.username }}</a>
-              <span class="badge badge-level">Lv.{{ row.level }}</span>
+              <span class="badge badge-level {{ row.level|level_tier }}">Lv.{{ row.level }}</span>
             </div>
-            <span class="mono-meta meta-text">{{ row.total_checkins }}天 · {{ row.drumsticks }}🍗</span>
+            <span class="mono-meta meta-text">{{ row.total_checkins }}天 · {{ row.drumsticks }}鸡腿</span>
           </li>
         {% empty %}
           <li class="meta-text">暂无签到记录，成为今日第一位签到极客。</li>

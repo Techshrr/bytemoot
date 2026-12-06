@@ -13,8 +13,8 @@
     </a>
   </div>
   <div class="auth-mode-tabs" role="tablist" aria-label="登录方式">
-    <a class="auth-mode-tab" href="{% url 'login' %}">密码登录</a>
-    <a class="auth-mode-tab is-active" href="{% url 'login-code' %}" aria-current="page">验证码登录</a>
+    <a class="auth-mode-tab" href="{% url 'login' %}" role="tab" aria-selected="false">密码登录</a>
+    <a class="auth-mode-tab is-active" href="{% url 'login-code' %}" role="tab" aria-selected="true" aria-current="page">验证码登录</a>
   </div>
   <h1>邮箱验证码登录</h1>
   <p class="meta-text">仅支持已激活账号，验证后直接登录社区。</p>
@@ -45,3 +45,4 @@
     <a href="{% url 'home' %}">返回首页</a>
   </div>
 {% endblock %}
+{% block footer %}{% include "web/partials/auth_footer.html" %}{% endblock %}

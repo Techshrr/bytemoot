@@ -1,11 +1,13 @@
 <div class="feed-toolbar" aria-label="讨论筛选与排序">
-  <nav class="feed-tabs" aria-label="主题分类">
-    {% for key, label in filter_tabs %}
-      <a class="feed-tab{% if active_filter == key %} is-active{% endif %}"
-         href="?filter={{ key }}{% if active_sort != 'active' %}&amp;sort={{ active_sort }}{% endif %}{% if hide_done %}&amp;hide_done=1{% endif %}"
-         {% if active_filter == key %}aria-current="true"{% endif %}>{{ label }}</a>
-    {% endfor %}
-  </nav>
+  {% if not hide_tabs %}
+    <nav class="feed-tabs" aria-label="主题分类">
+      {% for key, label in filter_tabs %}
+        <a class="feed-tab{% if active_filter == key %} is-active{% endif %}"
+           href="?filter={{ key }}{% if active_sort != 'active' %}&amp;sort={{ active_sort }}{% endif %}{% if hide_done %}&amp;hide_done=1{% endif %}"
+           {% if active_filter == key %}aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+  {% endif %}
   <div class="feed-controls">
     <div class="feed-sort-group" role="group" aria-label="排序方式">
       {% for key, label in sort_options %}
@@ -17,5 +19,8 @@
     <a class="feed-toggle{% if hide_done %} is-active{% endif %}"
        href="?{% if active_filter != 'all' %}filter={{ active_filter }}&amp;{% endif %}{% if active_sort != 'active' %}sort={{ active_sort }}&amp;{% endif %}{% if not hide_done %}hide_done=1{% else %}hide_done=0{% endif %}"
        aria-pressed="{% if hide_done %}true{% else %}false{% endif %}">仅看进行中</a>
+    {% if active_filter != 'all' or active_sort != 'active' or hide_done %}
+      <a class="feed-reset-link" href="{{ request.path }}">重置</a>
+    {% endif %}
   </div>
 </div>

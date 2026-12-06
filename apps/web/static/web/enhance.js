@@ -11,6 +11,9 @@
   };
 
   function getSpriteBaseUrl() {
+    if (document.documentElement.dataset.iconSprite) {
+      return document.documentElement.dataset.iconSprite;
+    }
     const existing = document.querySelector("svg.icon use");
     if (existing) {
       const href = existing.getAttribute("href") || "";

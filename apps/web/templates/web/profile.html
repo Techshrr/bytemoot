@@ -1,6 +1,14 @@
 {% extends "web/base.html" %}
 {% load discussion_text %}
-{% block head_meta %}{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}{% endblock %}
+{% block head_meta %}
+  {% if canonical_url %}
+    <link rel="canonical" href="{{ canonical_url }}">
+    <meta property="og:type" content="profile">
+    <meta property="og:title" content="{% if member %}{{ member.profile.display_name|default:member.username }}{% else %}个人资料{% endif %} · {{ site.site_name|default:'ByteMoot' }}">
+    <meta property="og:url" content="{{ canonical_url }}">
+  {% endif %}
+  {% json_ld json_ld_data %}
+{% endblock %}
 {% block title %}个人资料 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   {% if form %}
@@ -52,7 +60,7 @@
             <h1>{{ member.profile.display_name|default:member.username }}</h1>
             {% include "web/partials/role_badges.html" with user=member is_admin=member_is_admin is_mod=member_is_mod %}
           </div>
-          <p class="meta-text mono-meta">@{{ member.username }} · {{ member_progress.title }} · 🍗 {{ member_progress.drumsticks }} 鸡腿 · 经验 {{ member_progress.experience }} · 主题 {{ member_topic_count }} · 回复 {{ member_reply_count }}{% if member_wallet %} · 连签 {{ member_wallet.checkin_streak }} 天{% endif %}</p>
+          <p class="meta-text mono-meta">@{{ member.username }} · {{ member_progress.title }} · {{ member_progress.drumsticks }} 鸡腿 · 经验 {{ member_progress.experience }} · 主题 {{ member_topic_count }} · 回复 {{ member_reply_count }}{% if member_wallet %} · 连签 {{ member_wallet.checkin_streak }} 天{% endif %}</p>
         </div>
       </div>
     </div>

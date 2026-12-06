@@ -150,7 +150,7 @@ def test_jsonld_og_meta_crawl_budget_and_kind_resolution_filtering(settings):
         node_id=node.pk,
         author_id=member.pk,
         title="Tokyo YABS 基准",
-        body_md="BENCH-JSONLD-MARKER",
+        body_md="BENCHJSONLDMARKER",
         kind=Topic.Kind.BENCHMARK,
     )
     trade_topic = publish_topic(
@@ -194,7 +194,7 @@ def test_jsonld_og_meta_crawl_budget_and_kind_resolution_filtering(settings):
     assert any(
         any(
             item.get("@type") == "DiscussionForumPosting"
-            and "BENCH-JSONLD-MARKER" in item.get("text", "")
+            and "BENCHJSONLDMARKER" in item.get("text", "")
             for item in block.get("@graph", [])
         )
         for block in bench_ld

@@ -60,7 +60,8 @@ def test_turnstile_enabled_scopes_csp_and_gates_auth_before_invite_consumption()
     RegistrationPolicy.objects.update_or_create(
         pk=1, defaults={"mode": "INVITE_ONLY", "email_signup_enabled": True}
     )
-    invite = issue(actor=admin, max_uses=1, note="Turnstile test invite")
+    raw_invite = issue(actor=admin, max_uses=1, note="Turnstile test invite")
+    inv_row = Invitation.objects.get(note="Turnstile test invite")
 
     c = Client()
     # Protected auth routes relax ONLY Turnstile origins without 'unsafe-inline'.
@@ -82,12 +83,12 @@ def test_turnstile_enabled_scopes_csp_and_gates_auth_before_invite_consumption()
             "username": "ts_blocked",
             "email": "ts_blocked@example.test",
             "password": PASSWORD,
-            "invite_code": invite.raw_code,
+            "invite_code": raw_invite,
         },
     )
     assert bad_signup.status_code == 400
     assert not User.objects.filter(username="ts_blocked").exists()
-    inv_row = Invitation.objects.get(pk=invite.invitation.pk)
+    inv_row.refresh_from_db()
     assert inv_row.uses == 0
 
     # Wrong action or wrong hostname fails closed.
@@ -115,7 +116,7 @@ def test_turnstile_enabled_scopes_csp_and_gates_auth_before_invite_consumption()
                 "username": "ts_blocked2",
                 "email": "ts_blocked2@example.test",
                 "password": PASSWORD,
-                "invite_code": invite.raw_code,
+                "invite_code": raw_invite,
                 "cf-turnstile-response": "tok",
             },
         )
@@ -149,7 +150,7 @@ def test_turnstile_enabled_scopes_csp_and_gates_auth_before_invite_consumption()
                 "username": "ts_allowed",
                 "email": "ts_allowed@example.test",
                 "password": PASSWORD,
-                "invite_code": invite.raw_code,
+                "invite_code": raw_invite,
                 "cf-turnstile-response": "valid-tok",
             },
         )

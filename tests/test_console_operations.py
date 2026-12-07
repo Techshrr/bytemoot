@@ -93,14 +93,25 @@ def test_console_security_invites_oauth_and_email_ops(monkeypatch):
     assert r_pol.status_code == 200
     assert RegistrationPolicy.objects.get(pk=1).mode == RegistrationPolicy.Mode.INVITE_ONLY
 
-    # Issue and revoke invitation code
-    r_inv = c.post(
-        reverse("console:security"),
-        {"action": "issue_invite", "max_uses": 3, "expire_days": 7, "note": "Console invite"},
-    )
-    assert r_inv.status_code == 201
-    html_inv = r_inv.content.decode("utf-8")
-    assert "BM-" in html_inv
+    # Issue invitation code with test HMAC keys configured
+    with override_settings(
+        INVITATION_CURRENT_KEY_VERSION=1,
+        INVITATION_CODE_KEYS={1: "c" * 40},
+        INVITATION_EMAIL_KEYS={1: "e" * 40},
+    ):
+        r_inv = c.post(
+            reverse("console:security"),
+            {
+                "action": "issue_invite",
+                "max_uses": 3,
+                "expire_days": 7,
+                "note": "Console invite",
+            },
+        )
+        assert r_inv.status_code == 201
+        html_inv = r_inv.content.decode("utf-8")
+        assert "新邀请码已签发" in html_inv
+        assert "1." in html_inv
 
     # OAuth save & SMTP self test mail
     monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_SECRET", "g-sec")

@@ -260,6 +260,7 @@ def test_oauth_runtime_list_apps_and_disable_preserves_existing_identities(monke
         github_oauth_enabled=True,
         github_client_id="gh-client-runtime-abc",
     )
+    invalidate_runtime_config_cache()
     providers = effective_oauth_providers()
     assert "github" in providers
     assert providers["github"]["APP"]["client_id"] == "gh-client-runtime-abc"
@@ -276,6 +277,7 @@ def test_oauth_runtime_list_apps_and_disable_preserves_existing_identities(monke
         github_oauth_enabled=False,
         github_client_id="gh-client-runtime-abc",
     )
+    invalidate_runtime_config_cache()
     assert oauth_provider_status("github")["status"] == STATE_DISABLED
     assert SocialAccount.objects.filter(user=member, provider="github").exists()
     c = Client()

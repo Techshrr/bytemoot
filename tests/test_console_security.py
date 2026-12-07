@@ -94,13 +94,21 @@ def test_all_console_routes_reject_anonymous_member_site_mod_and_suspended_su():
         assert resp.status_code == 302, url
         assert reverse("login") in resp["Location"]
 
-    for denied_user in (member, mod, suspended_su):
+    for denied_user in (member, mod):
         c = Client()
         c.force_login(denied_user)
         for name, kwargs in all_routes:
             url = reverse(name, kwargs=kwargs)
             resp = c.get(url)
             assert resp.status_code == 403, f"{denied_user.username} accessed {url}"
+
+    c_susp = Client()
+    c_susp.force_login(suspended_su)
+    for name, kwargs in all_routes:
+        url = reverse(name, kwargs=kwargs)
+        resp = c_susp.get(url)
+        assert resp.status_code == 302, f"suspended_su not kicked on {url}"
+        assert reverse("login") in resp["Location"]
 
     assert ChangeLog.objects.filter(
         subject="console_access_denied", actor=member

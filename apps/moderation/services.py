@@ -221,7 +221,7 @@ def admin_set_site_role(*, actor_id: int, user_id: int, role: str, enabled: bool
     clean_reason = (reason or "").strip()
     if not clean_reason or len(clean_reason) > 500:
         raise ValidationError("请填写 1 至 500 字的授权说明。")
-    if target is None or role not in (RoleGrant.Role.ADMIN, RoleGrant.Role.MODERATOR):
+    if target is None or role not in ("ADMIN", "MODERATOR"):
         raise ValidationError("无效的账户或角色类型。")
     scope = {"user_id": user_id, "node_id": None, "scope_type": "SITE", "role": role}
     if enabled:

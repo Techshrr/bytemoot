@@ -29,6 +29,8 @@ jobs:
         run: |
           mkdir -p deploy/secrets
           printf 'dummy-nonproduction-password\n' > deploy/secrets/db_password
+          printf 'dummy-nonproduction-app-password\n' > deploy/secrets/db_app_password
+          printf 'dummy-nonproduction-migrator-password\n' > deploy/secrets/db_migrator_password
           printf 'dummy-nonproduction-key\n' > deploy/secrets/django_secret_key
           printf 'dummy-nonproduction-redis\n' > deploy/secrets/redis_password
           printf 'dummy-nonproduction-invitation-code-key\n' > deploy/secrets/invitation_code_key
@@ -63,6 +65,7 @@ jobs:
             docker compose --env-file deploy/env.production.example \
               -f compose.yaml -f compose.prod.yaml -f compose.tls.yaml \
               -f compose.oauth.google.yaml -f compose.oauth.github.yaml \
-              -f compose.mail.yaml -f compose.media.r2.yaml -f compose.pitr.yaml config --format json \
-            | python3 scripts/check_compose_network.py --tls --oauth --mail --r2 --pitr
+              -f compose.mail.yaml -f compose.media.r2.yaml -f compose.pitr.yaml \
+              -f compose.db-roles.yaml --profile migration config --format json \
+            | python3 scripts/check_compose_network.py --tls --oauth --mail --r2 --pitr --db-roles
           rm -rf deploy/secrets .env

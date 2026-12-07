@@ -90,14 +90,14 @@
         return;
       }
       ev.preventDefault();
-      var msg = btn.dataset.confirm || "确认执行此敏感管理操作？";
+      var msg = btn.dataset.confirm || "确认执行这项管理操作吗？";
       var dlg = document.getElementById("console-confirm-dialog");
       if (!dlg) {
         dlg = document.createElement("dialog");
         dlg.id = "console-confirm-dialog";
         dlg.className = "c-dialog";
         dlg.innerHTML =
-          '<div class="c-dialog-head">敏感操作确认</div>' +
+          '<div class="c-dialog-head">操作确认</div>' +
           '<div class="c-dialog-body"><p id="c-dialog-msg"></p></div>' +
           '<div class="c-dialog-foot">' +
           '<button type="button" class="c-btn c-btn-sec c-btn-sm" data-c-cancel>取消</button>' +

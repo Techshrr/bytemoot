@@ -180,6 +180,10 @@ docker exec -i --user postgres "$pg_cid" sh -ec '
     --clean --if-exists --no-owner --no-privileges --exit-on-error
 ' < "${bundle_dir}/database.dump"
 
+if [[ "$(bytemoot_env_get "$ENV_FILE" BYTEMOOT_DB_ROLES_HARDENED "0")" == "1" ]]; then
+  bash deploy/pg-harden-roles.sh --env-file "$ENV_FILE"
+fi
+
 echo "Checking migration consistency with ${IMAGE}..."
 docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" run --rm web python manage.py migrate --check
 

@@ -139,6 +139,11 @@ def dashboard(request):
         "google": oauth_provider_status("google"),
         "github": oauth_provider_status("github"),
         "smtp": effective_smtp_config(),
+        "storage_backend": getattr(settings, "MEDIA_STORAGE_BACKEND", ""),
+        "storage_is_r2": (getattr(settings, "MEDIA_STORAGE_BACKEND", "") or "").endswith(
+            "PrivateR2Storage"
+        ),
+        "r2_bucket": getattr(settings, "R2_BUCKET", ""),
     }
     return render(
         request,
@@ -252,7 +257,7 @@ def settings_view(request):
                     )
                     feedback = {
                         "ok": True,
-                        "message": f"已安全回滚站点设置（当前 v{site_obj.version}）。",
+                        "message": f"已还原历史站点设置（当前第 {site_obj.version} 版）。",
                     }
                 else:
                     site_obj = update_site_settings(
@@ -272,11 +277,11 @@ def settings_view(request):
                     )
                     feedback = {
                         "ok": True,
-                        "message": f"站点与 SEO 配置已更新（v{site_obj.version}）。",
+                        "message": f"全站与搜索引擎设置已保存（当前第 {site_obj.version} 版）。",
                     }
             except PolicyConflict:
                 status = 409
-                feedback = {"ok": False, "message": "配置已被其他操作更新，请刷新后重试。"}
+                feedback = {"ok": False, "message": "页面配置已被其他操作更新，请刷新页面后重试。"}
             except (ValidationError, ValueError) as exc:
                 status = 400
                 feedback = {"ok": False, "message": str(exc)}
@@ -351,7 +356,17 @@ def security_view(request):
                         reason=request.POST.get("reason") or "",
                         expected_version=int(request.POST.get("version") or policy.version),
                     )
-                    feedback = {"ok": True, "message": f"注册策略已保存为 {policy.mode}。"}
+                    _reg_labels = {
+                        "CLOSED": "关闭注册",
+                        "INVITE_ONLY": "仅允许邀请码注册",
+                        "OPEN": "开放注册",
+                    }
+                    feedback = {
+                        "ok": True,
+                        "message": (
+                            f"注册方式已更新为：{_reg_labels.get(policy.mode, policy.mode)}。"
+                        ),
+                    }
                 elif action == "turnstile":
                     integ = update_integration_config(
                         actor=request.user,
@@ -367,7 +382,7 @@ def security_view(request):
                             request.POST.get("turnstile_gate_low_level_trade") == "on"
                         ),
                     )
-                    feedback = {"ok": True, "message": "Turnstile 防护配置已生效。"}
+                    feedback = {"ok": True, "message": "Cloudflare 人机验证设置已保存并生效。"}
                 elif action == "issue_invite":
                     max_uses = int(request.POST.get("max_uses") or 1)
                     days = int(request.POST.get("expire_days") or 0)
@@ -393,10 +408,10 @@ def security_view(request):
                     feedback = {"ok": True, "message": f"邀请码 #{inv_id} 已撤销。"}
                 else:
                     status = 400
-                    feedback = {"ok": False, "message": "未知的安全配置动作。"}
+                    feedback = {"ok": False, "message": "未知的安全设置操作。"}
             except PolicyConflict:
                 status = 409
-                feedback = {"ok": False, "message": "策略版本号冲突，请刷新后重试。"}
+                feedback = {"ok": False, "message": "页面配置已被其他操作更新，请刷新页面后重试。"}
             except (ValidationError, InvitationError, ImproperlyConfigured, ValueError) as exc:
                 status = 400
                 feedback = {"ok": False, "message": str(exc)}
@@ -471,10 +486,10 @@ def oauth_view(request):
                     github_oauth_enabled=request.POST.get("github_oauth_enabled") == "on",
                     github_client_id=request.POST.get("github_client_id") or "",
                 )
-                feedback = {"ok": True, "message": "第三方 OAuth 非敏感配置已更新。"}
+                feedback = {"ok": True, "message": "第三方登录设置已保存。"}
             except PolicyConflict:
                 status = 409
-                feedback = {"ok": False, "message": "配置版本冲突，请刷新。"}
+                feedback = {"ok": False, "message": "页面配置已被其他操作更新，请刷新页面后重试。"}
             except (ValidationError, ValueError) as exc:
                 status = 400
                 feedback = {"ok": False, "message": str(exc)}
@@ -549,7 +564,7 @@ def email_view(request):
                     qs = qs.filter(pk=int(ev_id))
             except (TypeError, ValueError):
                 status = 400
-                feedback = {"ok": False, "message": "无效的 Outbox 事件 ID。"}
+                feedback = {"ok": False, "message": "无效的邮件任务编号。"}
             else:
                 updated = qs.update(
                     status=OutboxEvent.Status.PENDING,
@@ -563,11 +578,11 @@ def email_view(request):
                     subject="outbox_retry",
                     old_values={},
                     new_values={"requeued_count": updated, "event_id": ev_id or "ALL_FAILED"},
-                    reason="管理员重新排程失败的邮件 Outbox 任务",
+                    reason="管理员重新发送失败的邮件任务",
                 )
                 feedback = {
                     "ok": True,
-                    "message": f"已重新入队 {updated} 条失败任务等待 Worker 投递。",
+                    "message": f"已将 {updated} 项失败邮件任务重新加入发送队列。",
                 }
         else:
             try:
@@ -584,10 +599,10 @@ def email_view(request):
                     smtp_use_ssl=request.POST.get("smtp_use_ssl") == "on",
                     smtp_from_email=request.POST.get("smtp_from_email") or "",
                 )
-                feedback = {"ok": True, "message": "SMTP 非敏感配置已更新。"}
+                feedback = {"ok": True, "message": "邮件服务器设置已保存。"}
             except PolicyConflict:
                 status = 409
-                feedback = {"ok": False, "message": "配置版本冲突，请刷新。"}
+                feedback = {"ok": False, "message": "页面配置已被其他操作更新，请刷新页面后重试。"}
             except (ValidationError, ValueError) as exc:
                 status = 400
                 feedback = {"ok": False, "message": str(exc)}
@@ -702,19 +717,47 @@ def system_view(request):
                 subject="system_outbox_retry",
                 old_values={},
                 new_values={"requeued": count},
-                reason="系统运维页面重新触发失败 Outbox 任务",
+                reason="系统状态页面重新触发失败邮件队列任务",
             )
-            feedback = {"ok": True, "message": f"已重新排程 {count} 条 FAILED 队列任务。"}
+            feedback = {"ok": True, "message": f"已将 {count} 项失败邮件任务重新加入发送队列。"}
 
     db_ok = True
     pg_version = "PostgreSQL"
     migration_count = 0
+    db_role_info = {
+        "session_user": "-",
+        "is_superuser": False,
+        "table_owner": "-",
+        "is_hardened": False,
+    }
     try:
         with connection.cursor() as cur:
             cur.execute("SELECT version()")
             row = cur.fetchone()
             if row and row[0]:
                 pg_version = " ".join(str(row[0]).split()[:2])
+            cur.execute(
+                """
+                SELECT
+                    session_user,
+                    COALESCE((
+                        SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = session_user
+                    ), false),
+                    COALESCE((
+                        SELECT tableowner FROM pg_catalog.pg_tables
+                        WHERE schemaname = 'public' AND tablename = 'siteconfig_change_log'
+                    ), '')
+                """
+            )
+            role_row = cur.fetchone()
+            if role_row:
+                s_user, is_su, t_owner = role_row
+                db_role_info = {
+                    "session_user": s_user,
+                    "is_superuser": bool(is_su),
+                    "table_owner": t_owner or "-",
+                    "is_hardened": bool(not is_su and t_owner and t_owner != s_user),
+                }
         migration_count = MigrationRecorder.Migration.objects.count()
     except Exception:
         db_ok = False
@@ -763,6 +806,7 @@ def system_view(request):
                 "escrow_custody_enabled": bool(
                     getattr(settings, "ESCROW_CUSTODY_ENABLED", False)
                 ),
+                "db_role_info": db_role_info,
             },
             secrets_bundle=secrets_bundle,
         ),

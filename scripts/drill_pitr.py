@@ -30,6 +30,10 @@ def drill():
         run("sh", "-ec", "for i in $(seq 1 45); do "
             "pg_isready -h 127.0.0.1 && exit 0; sleep 1; done; exit 1")
         sql(
+            "CREATE ROLE bytemoot_audit_maintenance "
+            "NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT; "
+            "CREATE ROLE drill_audit_op LOGIN NOSUPERUSER; "
+            "GRANT bytemoot_audit_maintenance TO drill_audit_op; "
             "CREATE TABLE drill (id integer PRIMARY KEY, "
             "written_at timestamptz NOT NULL DEFAULT clock_timestamp()); "
             "INSERT INTO drill (id) VALUES (1)"
@@ -74,7 +78,18 @@ def drill():
             raise RuntimeError(
                 f"Unexpected recovery result: source={source!r}, restored={restored!r}"
             )
-        print(f"PITR passed in {time.monotonic() - started:.2f}s from recovery startup.")
+        role_restored = sql(
+            "SELECT pg_has_role('drill_audit_op', 'bytemoot_audit_maintenance', 'member')",
+            port="5433",
+        )
+        if role_restored != "t":
+            raise RuntimeError(
+                f"Audit maintenance role membership lost after PITR: {role_restored!r}"
+            )
+        print(
+            f"PITR passed in {time.monotonic() - started:.2f}s "
+            "from recovery startup (role memberships intact)."
+        )
         print(f"Latest recovered fixture row: {restored[-1]}; excluded fixture row: {source[-1]}.")
     finally:
         docker("stop", container, capture=True)

@@ -52,7 +52,7 @@ docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" up -d postgres redis
 bytemoot_wait_db_redis 90
 
 echo "Applying database migrations..."
-docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" run --rm web python manage.py migrate --noinput
+bytemoot_run_migrate "$ENV_FILE"
 
 echo "Verifying container deployment settings and local media write..."
 docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" run --rm web python manage.py check --deploy

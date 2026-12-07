@@ -17,7 +17,7 @@ def check_secret_file(services, consumer, variable):
     } == {consumer}
 
 
-def check(config, *, tls=False, mail=False, r2=False, oauth=False, pitr=False):
+def check(config, *, tls=False, mail=False, r2=False, oauth=False, pitr=False, db_roles=False):
     services = config["services"]
     assert config["networks"]["internal"]["internal"] is True
     for name in ("postgres", "redis"):
@@ -84,6 +84,26 @@ def check(config, *, tls=False, mail=False, r2=False, oauth=False, pitr=False):
         )
         pg_cmd = " ".join(services["postgres"].get("command", []))
         assert "archive_mode=on" in pg_cmd and "archive_timeout=180" in pg_cmd
+    if db_roles:
+        assert {
+            name for name, service in services.items()
+            if any(secret["source"] == "db_password" for secret in service.get("secrets", []))
+        } == {"postgres"}, "Only postgres may mount superuser db_password secret"
+        for runtime_svc in ("web", "notification-worker", "mail-worker"):
+            if runtime_svc in services:
+                svc = services[runtime_svc]
+                assert svc["environment"]["DB_USER"] == "bytemoot_app", runtime_svc
+                assert svc["environment"]["DB_PASSWORD_FILE"] == "/run/secrets/db_app_password"
+                assert any(s["source"] == "db_app_password" for s in svc.get("secrets", []))
+        assert "migrator" in services, "Hardened db-roles overlay must define migrator"
+        mig = services["migrator"]
+        assert set(mig["networks"]) == {"internal"}
+        assert mig["environment"]["DB_USER"] == "bytemoot_migrator"
+        assert mig["environment"]["DB_PASSWORD_FILE"] == "/run/secrets/db_migrator_password"
+        assert {
+            name for name, service in services.items()
+            if any(s["source"] == "db_migrator_password" for s in service.get("secrets", []))
+        } == {"migrator"}
 
 
 if __name__ == "__main__":
@@ -93,6 +113,9 @@ if __name__ == "__main__":
     parser.add_argument("--r2", action="store_true", help="Check the private R2 overlay.")
     parser.add_argument("--oauth", action="store_true", help="Check both OAuth overlays.")
     parser.add_argument("--pitr", action="store_true", help="Check the PITR WAL archiver overlay.")
+    parser.add_argument(
+        "--db-roles", action="store_true", help="Check 4-role PostgreSQL isolation."
+    )
     args = parser.parse_args()
     check(
         json.load(sys.stdin),
@@ -101,5 +124,6 @@ if __name__ == "__main__":
         r2=args.r2,
         oauth=args.oauth,
         pitr=args.pitr,
+        db_roles=args.db_roles,
     )
     print("Production Compose network checks passed.")

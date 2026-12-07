@@ -222,6 +222,8 @@ commands, local secrets, tests and migration boundaries. See
   explicit `PASS`, `BLOCKED`, and `NOT_RUN` evidence status.
 - [Backup AEAD specification](docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md)
 - [RC.4 final acceptance and security report](docs/32-RC4-FINAL-ACCEPTANCE-AND-SECURITY-REPORT.md)
+- [Super admin console UX content guidelines](docs/33-CONSOLE-UX-CONTENT-GUIDELINES.md)
+- [PostgreSQL append-only role hardening report](docs/34-DB-APPEND-ONLY-ROLE-HARDENING-REPORT.md)
 - [Security reporting](SECURITY.md)
 
 Production cutover (`P6`) remains explicitly gated on owner review, live re-verification of

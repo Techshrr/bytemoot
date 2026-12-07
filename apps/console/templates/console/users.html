@@ -1,56 +1,56 @@
 {% extends "console/base.html" %}
 {% load console_tags %}
-{% block console_title %}用户、权限与安全{% endblock %}
-{% block breadcrumb %}用户、权限与安全{% endblock %}
+{% block console_title %}成员与权限管理{% endblock %}
+{% block breadcrumb %}成员与权限管理{% endblock %}
 {% block console_content %}
   <div class="c-page-head">
     <div>
-      <h1>成员账户、角色边界与权限管理</h1>
-      <p class="c-page-sub">支持按用户名或邮箱搜索，调整账户状态、授予/撤销超管与版主，并支持真实撤销全部在线会话。</p>
+      <h1>成员与权限管理</h1>
+      <p class="c-page-sub">按用户名或邮箱查找成员，管理账号状态、分配版主或管理员权限，并在安全需要时强制退出成员的登录设备。</p>
     </div>
   </div>
 
   <section class="c-card">
     <form method="get" class="c-filter-bar">
-      <input type="search" name="q" value="{{ q }}" placeholder="搜索用户名或邮箱">
-      <select name="status" aria-label="按账户状态筛选">
-        <option value="">全部状态</option>
+      <input type="search" name="q" value="{{ q }}" placeholder="搜索用户名或邮箱地址">
+      <select name="status" aria-label="按账号状态筛选">
+        <option value="">全部账号状态</option>
         {% for val, label in status_choices %}
-          <option value="{{ val }}"{% if status_filter == val %} selected{% endif %}>{{ val }}</option>
+          <option value="{{ val }}"{% if status_filter == val %} selected{% endif %}>{{ val|status_label }}</option>
         {% endfor %}
       </select>
-      <select name="role" aria-label="按角色筛选">
-        <option value="">全部角色</option>
+      <select name="role" aria-label="按管理权限筛选">
+        <option value="">全部成员身份</option>
         <option value="superuser"{% if role_filter == 'superuser' %} selected{% endif %}>超级管理员</option>
-        <option value="grant"{% if role_filter == 'grant' %} selected{% endif %}>含站级/节点版主授权</option>
+        <option value="grant"{% if role_filter == 'grant' %} selected{% endif %}>已授权版主 / 管理员</option>
       </select>
-      <button type="submit" class="c-btn">筛选</button>
+      <button type="submit" class="c-btn">筛选成员</button>
     </form>
 
     <div class="c-table-wrap">
       <table class="c-table">
-        <thead><tr><th>ID</th><th>用户名</th><th>邮箱</th><th>状态</th><th>角色</th><th>等级 / 鸡腿</th><th>注册渠道</th><th>管理</th></tr></thead>
+        <thead><tr><th>成员编号</th><th>用户名</th><th>邮箱</th><th>账号状态</th><th>身份角色</th><th>等级与鸡腿</th><th>注册方式</th><th>操作</th></tr></thead>
         <tbody>
           {% for u in page %}
             <tr>
               <td class="mono">#{{ u.pk }}</td>
               <td><a href="{% url 'console:user-detail' u.pk %}"><strong>{{ u.username }}</strong></a></td>
               <td class="mono">{{ u.email }}</td>
-              <td><span class="c-badge is-{{ u.status|status_tone }}">{{ u.status }}</span></td>
-              <td>{% if u.is_superuser %}<span class="c-badge is-warn">超管</span>{% else %}成员{% endif %}</td>
+              <td><span class="c-badge is-{{ u.status|status_tone }}">{{ u.status|status_label }}</span></td>
+              <td>{% if u.is_superuser %}<span class="c-badge is-warn">超级管理员</span>{% else %}普通成员{% endif %}</td>
               <td class="mono">{% if u.economy_wallet %}Lv.{{ u.economy_wallet.level }} · {{ u.economy_wallet.drumsticks }}{% else %}Lv.0 · 0{% endif %}</td>
-              <td class="mono">{{ u.created_via }}</td>
-              <td><a class="c-btn c-btn-sec c-btn-sm" href="{% url 'console:user-detail' u.pk %}">详情与管控</a></td>
+              <td>{{ u.created_via|created_via_label }}</td>
+              <td><a class="c-btn c-btn-sec c-btn-sm" href="{% url 'console:user-detail' u.pk %}">管理账号</a></td>
             </tr>
           {% empty %}
-            <tr><td colspan="8" class="c-empty">未找到匹配成员。</td></tr>
+            <tr><td colspan="8" class="c-empty">未找到符合条件的成员，请尝试调整搜索关键词或筛选条件。</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
     {% if page.paginator.num_pages > 1 %}
       <div class="c-pagination">
-        <span>第 {{ page.number }} / {{ page.paginator.num_pages }} 页（共 {{ page.paginator.count }} 人）</span>
+        <span>第 {{ page.number }} / {{ page.paginator.num_pages }} 页（共 {{ page.paginator.count }} 位成员）</span>
         <div class="c-actions">
           {% if page.has_previous %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.previous_page_number }}&amp;q={{ q|urlencode }}&amp;status={{ status_filter|urlencode }}&amp;role={{ role_filter|urlencode }}">上一页</a>{% endif %}
           {% if page.has_next %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.next_page_number }}&amp;q={{ q|urlencode }}&amp;status={{ status_filter|urlencode }}&amp;role={{ role_filter|urlencode }}">下一页</a>{% endif %}

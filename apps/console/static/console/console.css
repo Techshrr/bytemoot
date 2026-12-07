@@ -757,6 +757,32 @@ dialog.c-dialog::backdrop {
   margin: 24px auto;
 }
 
+.c-tech-details {
+  margin-top: 12px;
+  border: 1px dashed var(--c-border);
+  border-radius: 8px;
+  background: var(--c-subtle);
+  padding: 8px 12px;
+  font-size: 12.5px;
+  color: var(--c-muted);
+}
+
+.c-tech-details summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--c-text-2);
+  user-select: none;
+}
+
+.c-tech-details[open] summary {
+  margin-bottom: 8px;
+}
+
+.c-tech-details ul {
+  margin: 6px 0 0;
+  padding-inline-start: 18px;
+}
+
 @media (max-width: 64rem) {
   .c-shell {
     grid-template-columns: 1fr;

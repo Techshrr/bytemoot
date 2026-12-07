@@ -146,12 +146,13 @@ def user_detail(request, user_id: int):
                         status=new_st,
                         reason=reason,
                     )
-                    feedback = {"ok": True, "message": f"账号状态已更新为 {new_st}。"}
+                    _status_zh = "已停用" if new_st == User.Status.SUSPENDED else "正常"
+                    feedback = {"ok": True, "message": f"成员账号状态已调整为：{_status_zh}。"}
                 elif action == "force_logout":
                     admin_force_logout_user(
                         actor_id=request.user.pk, target_user_id=target.pk, reason=reason
                     )
-                    feedback = {"ok": True, "message": "已真实撤销该用户的全部在线会话。"}
+                    feedback = {"ok": True, "message": "已强制退出该成员在全部设备上的登录状态。"}
                 elif action in {"grant_su", "revoke_su"}:
                     enabled = action == "grant_su"
                     admin_set_superuser_flag(
@@ -160,7 +161,7 @@ def user_detail(request, user_id: int):
                         enabled=enabled,
                         reason=reason,
                     )
-                    feedback = {"ok": True, "message": "超级管理员权限已更新并刷新会话版本。"}
+                    feedback = {"ok": True, "message": "超级管理员权限已更新并立即生效。"}
                 elif action in {"grant_site_role", "revoke_site_role"}:
                     role = request.POST.get("role") or ""
                     admin_set_site_role(
@@ -170,7 +171,8 @@ def user_detail(request, user_id: int):
                         enabled=action == "grant_site_role",
                         reason=reason,
                     )
-                    feedback = {"ok": True, "message": f"站级角色 {role} 变更已生效。"}
+                    _role_zh = "全站管理员" if role == "ADMIN" else "全站版主"
+                    feedback = {"ok": True, "message": f"{_role_zh}权限调整已生效。"}
                 elif action in {"grant_node_mod", "revoke_node_mod"}:
                     node_id = int(request.POST.get("node_id") or 0)
                     set_node_moderator(
@@ -188,9 +190,9 @@ def user_detail(request, user_id: int):
                             "node_id": node_id,
                             "enabled": action == "grant_node_mod",
                         },
-                        reason=(reason or "控制台调整节点版主")[:500],
+                        reason=(reason or "控制台调整版块版主权限")[:500],
                     )
-                    feedback = {"ok": True, "message": "节点版主授权已更新。"}
+                    feedback = {"ok": True, "message": "版块版主权限已更新。"}
                 elif action == "adjust_wallet":
                     delta_d = int(request.POST.get("delta_drumsticks") or 0)
                     delta_e = int(request.POST.get("delta_experience") or 0)
@@ -205,7 +207,7 @@ def user_detail(request, user_id: int):
                         reason=reason,
                         idempotency_key=idem,
                     )
-                    feedback = {"ok": True, "message": "鸡腿/经验账本已原子调整并记录审计。"}
+                    feedback = {"ok": True, "message": "鸡腿与经验余额已更新并记入操作日志。"}
                 else:
                     status = 400
                     feedback = {"ok": False, "message": "未知的用户管理指令。"}
@@ -311,7 +313,7 @@ def nodes_view(request):
                         sort_order=int(request.POST.get("sort_order") or 0),
                         reason=request.POST.get("reason") or "",
                     )
-                    feedback = {"ok": True, "message": "节点分组已保存并审计。"}
+                    feedback = {"ok": True, "message": "版块分组已保存。"}
                 elif kind == "node":
                     save_node(
                         actor_id=request.user.pk,
@@ -324,7 +326,7 @@ def nodes_view(request):
                         sort_order=int(request.POST.get("sort_order") or 0),
                         reason=request.POST.get("reason") or "",
                     )
-                    feedback = {"ok": True, "message": "节点设置已保存并审计。"}
+                    feedback = {"ok": True, "message": "讨论版块已保存。"}
                 else:
                     status = 400
                     feedback = {"ok": False, "message": "未知的节点操作。"}
@@ -398,8 +400,8 @@ def topics_view(request):
                             reason=reason,
                         )
                     else:
-                        raise ValidationError("不支持的治理操作类型。")
-                feedback = {"ok": True, "message": f"已完成 {len(topic_ids)} 篇主题的治理操作。"}
+                        raise ValidationError("不支持的操作类型。")
+                feedback = {"ok": True, "message": f"已完成 {len(topic_ids)} 篇主题的处理。"}
             except (ValidationError, PermissionDenied, IntegrityError, ValueError) as exc:
                 status = 400
                 feedback = {"ok": False, "message": str(exc)}
@@ -468,7 +470,7 @@ def replies_view(request):
                     visible=action == "restore",
                     reason=reason,
                 )
-                feedback = {"ok": True, "message": f"回复 #{rid} 状态已更新并重算摘要。"}
+                feedback = {"ok": True, "message": f"第 #{rid} 号回复状态已更新。"}
             except (ValidationError, PermissionDenied, IntegrityError, ValueError) as exc:
                 status = 400
                 feedback = {"ok": False, "message": str(exc)}
@@ -601,7 +603,8 @@ def escrow_view(request):
                 feedback = {
                     "ok": True,
                     "message": (
-                        f"已发布新版担保费率策略 v{created.version}（已成立订单保持原规则不变）。"
+                        f"已发布第 v{created.version} 版担保交易规则"
+                        "（已成交的历史订单继续沿用原规则）。"
                     ),
                 }
             except (ValidationError, PermissionDenied, IntegrityError, ValueError) as exc:

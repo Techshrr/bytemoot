@@ -570,9 +570,48 @@ def test_append_only_database_triggers_block_update_and_delete():
     cl.refresh_from_db()
     assert cl.actor_id is None
 
-    # Controlled archival maintenance flag works strictly inside transaction.
-    with transaction.atomic():
+    # GUC flag alone MUST fail closed unless session_user belongs to bytemoot_audit_maintenance.
+    with pytest.raises(DatabaseError, match="append-only"):
+        with transaction.atomic():
+            with connection.cursor() as cur:
+                cur.execute("SET LOCAL bytemoot.allow_audit_maintenance = 'on'")
+                cur.execute(
+                    "DELETE FROM siteconfig_change_log WHERE id = %s",
+                    [cl.pk],
+                )
+
+    # Grant real bytemoot_audit_maintenance membership, then verify controlled maintenance succeeds.
+    with connection.cursor() as cur:
+        cur.execute(
+            """
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_roles WHERE rolname = 'bytemoot_audit_maintenance'
+                ) THEN
+                    CREATE ROLE bytemoot_audit_maintenance
+                        NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+                END IF;
+                EXECUTE format('GRANT bytemoot_audit_maintenance TO %I', session_user);
+            END
+            $$;
+            """
+        )
+    try:
+        with transaction.atomic():
+            with connection.cursor() as cur:
+                cur.execute("SET LOCAL bytemoot.allow_audit_maintenance = 'on'")
+            ChangeLog.objects.filter(pk=cl.pk).delete()
+        assert not ChangeLog.objects.filter(pk=cl.pk).exists()
+    finally:
         with connection.cursor() as cur:
-            cur.execute("SET LOCAL bytemoot.allow_audit_maintenance = 'on'")
-        ChangeLog.objects.filter(pk=cl.pk).delete()
-    assert not ChangeLog.objects.filter(pk=cl.pk).exists()
+            cur.execute(
+                """
+                DO $$
+                BEGIN
+                    EXECUTE format('REVOKE bytemoot_audit_maintenance FROM %I', session_user);
+                EXCEPTION WHEN undefined_object THEN NULL;
+                END
+                $$;
+                """
+            )

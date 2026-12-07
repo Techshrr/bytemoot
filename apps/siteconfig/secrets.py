@@ -25,20 +25,20 @@ class SecretStatus:
 
 
 CORE_SECRET_SPECS = (
-    ("DJANGO_SECRET_KEY", "SECRET_KEY", "Django 主签名密钥"),
-    ("DB_PASSWORD", "DB_PASSWORD", "PostgreSQL 数据库口令"),
-    ("REDIS_PASSWORD", "REDIS_PASSWORD", "Redis 缓存访问口令"),
-    ("INVITATION_CODE_KEY", "INVITATION_CODE_KEYS", "邀请码 HMAC 密钥"),
-    ("INVITATION_EMAIL_KEY", "INVITATION_EMAIL_KEYS", "邀请邮箱摘要密钥"),
+    ("DJANGO_SECRET_KEY", "SECRET_KEY", "网站核心安全密钥"),
+    ("DB_PASSWORD", "DB_PASSWORD", "数据库访问密码"),
+    ("REDIS_PASSWORD", "REDIS_PASSWORD", "缓存服务密码"),
+    ("INVITATION_CODE_KEY", "INVITATION_CODE_KEYS", "邀请码加密密钥"),
+    ("INVITATION_EMAIL_KEY", "INVITATION_EMAIL_KEYS", "邀请邮箱校验密钥"),
 )
 
 INTEGRATION_SECRET_SPECS = (
-    ("TURNSTILE_SECRET_KEY", "TURNSTILE_SECRET_KEY", "Cloudflare Turnstile Secret Key"),
-    ("GOOGLE_OAUTH_CLIENT_SECRET", "", "Google OAuth Client Secret"),
-    ("GITHUB_OAUTH_CLIENT_SECRET", "", "GitHub OAuth Client Secret"),
-    ("SMTP_PASSWORD", "EMAIL_HOST_PASSWORD", "SMTP 发信认证口令"),
-    ("R2_ACCESS_KEY_ID", "R2_ACCESS_KEY_ID", "Cloudflare R2 Access Key ID"),
-    ("R2_SECRET_ACCESS_KEY", "R2_SECRET_ACCESS_KEY", "Cloudflare R2 Secret Access Key"),
+    ("TURNSTILE_SECRET_KEY", "TURNSTILE_SECRET_KEY", "Cloudflare 人机验证密钥"),
+    ("GOOGLE_OAUTH_CLIENT_SECRET", "", "Google 登录密钥"),
+    ("GITHUB_OAUTH_CLIENT_SECRET", "", "GitHub 登录密钥"),
+    ("SMTP_PASSWORD", "EMAIL_HOST_PASSWORD", "邮件服务密码"),
+    ("R2_ACCESS_KEY_ID", "R2_ACCESS_KEY_ID", "对象存储访问 ID"),
+    ("R2_SECRET_ACCESS_KEY", "R2_SECRET_ACCESS_KEY", "对象存储访问密钥"),
 )
 
 
@@ -76,7 +76,7 @@ def inspect_secret(
                 label=label,
                 present=bool(content),
                 source="FILE" if content else "UNSET",
-                source_label="Docker Secret 文件" if content else "Secret 文件为空",
+                source_label="由服务器安全文件提供" if content else "服务器密钥文件为空",
                 updated_at=mtime if content else None,
             )
         except OSError:
@@ -86,7 +86,7 @@ def inspect_secret(
                 label=label,
                 present=False,
                 source="UNSET",
-                source_label="Secret 文件不可读",
+                source_label="服务器密钥文件不可读",
                 updated_at=None,
             )
 
@@ -98,7 +98,7 @@ def inspect_secret(
             label=label,
             present=True,
             source="ENV",
-            source_label="部署环境变量",
+            source_label="由服务器安全配置提供",
             updated_at=None,
         )
 
@@ -109,7 +109,7 @@ def inspect_secret(
             label=label,
             present=True,
             source="SETTINGS",
-            source_label="运行时配置覆盖",
+            source_label="由服务器配置提供",
             updated_at=None,
         )
 
@@ -119,7 +119,7 @@ def inspect_secret(
         label=label,
         present=False,
         source="UNSET",
-        source_label="未配置",
+        source_label="尚未配置",
         updated_at=None,
     )
 

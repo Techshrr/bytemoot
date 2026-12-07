@@ -41,6 +41,14 @@ fi
 if [[ -n "$(bytemoot_env_get "$ENV_FILE" R2_BUCKET)" ]]; then
   [[ -s "${SECRETS_DIR}/r2_access_key_id" && -s "${SECRETS_DIR}/r2_secret_access_key" ]] || { echo 'ERROR: R2 secret files missing' >&2; exit 1; }
 fi
+if [[ "$(bytemoot_env_get "$ENV_FILE" BYTEMOOT_DB_ROLES_HARDENED "0")" == "1" ]]; then
+  for role_secret in db_app_password db_migrator_password; do
+    [[ -s "${SECRETS_DIR}/${role_secret}" ]] || {
+      echo "ERROR: hardened DB role secret missing or empty: ${SECRETS_DIR}/${role_secret}" >&2
+      exit 1
+    }
+  done
+fi
 if [[ "$(bytemoot_env_get "$ENV_FILE" BYTEMOOT_PITR_ENABLED "0")" == "1" ]]; then
   [[ -n "$(bytemoot_env_get "$ENV_FILE" BACKUP_S3_ENDPOINT_URL)" && -n "$(bytemoot_env_get "$ENV_FILE" BACKUP_S3_BUCKET)" ]] || {
     echo 'ERROR: BACKUP_S3_ENDPOINT_URL and BACKUP_S3_BUCKET are required when BYTEMOOT_PITR_ENABLED=1.' >&2

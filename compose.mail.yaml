@@ -9,8 +9,8 @@ services:
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_NAME: ${POSTGRES_DB:-bytemoot}
-      DB_USER: ${POSTGRES_USER:-bytemoot}
-      DB_PASSWORD_FILE: /run/secrets/db_password
+      DB_USER: ${DB_APP_USER:-${POSTGRES_USER:-bytemoot}}
+      DB_PASSWORD_FILE: /run/secrets/db_app_password
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost}
       SMTP_HOST: ${SMTP_HOST:?Set the SMTP host}
@@ -18,7 +18,7 @@ services:
       SMTP_USER: ${SMTP_USER:?Set the SMTP user}
       SMTP_PASSWORD_FILE: /run/secrets/smtp_password
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:?Set the SMTP sender}
-    secrets: [db_password, django_secret_key, smtp_password]
+    secrets: [db_app_password, django_secret_key, smtp_password]
     depends_on:
       postgres: {condition: service_healthy}
     networks: [internal, egress]

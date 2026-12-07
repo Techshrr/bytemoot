@@ -1,33 +1,33 @@
 {% extends "console/base.html" %}
-{% block console_title %}鸡腿经济与等级{% endblock %}
-{% block breadcrumb %}鸡腿经济与等级{% endblock %}
+{% block console_title %}鸡腿与等级制度{% endblock %}
+{% block breadcrumb %}鸡腿与等级制度{% endblock %}
 {% block console_content %}
   <div class="c-page-head">
     <div>
-      <h1>社区经济账本、等级成长表与签到规则</h1>
-      <p class="c-page-sub">全站累计发放鸡腿余额 <strong class="mono">{{ totals.total_drumsticks|default:0 }}</strong> · 累计经验 <strong class="mono">{{ totals.total_exp|default:0 }}</strong>。鸡腿调整须在用户详情页经 <code>admin_adjust_wallet</code> 原子写账。</p>
+      <h1>鸡腿经济与等级制度</h1>
+      <p class="c-page-sub">全站成员当前累计鸡腿余额 <strong class="mono">{{ totals.total_drumsticks|default:0 }}</strong> · 累计经验 <strong class="mono">{{ totals.total_exp|default:0 }}</strong>。如需单独增减某位成员的鸡腿，请前往<a href="{% url 'console:users' %}">成员详情页</a>操作。</p>
     </div>
   </div>
 
   <div class="c-grid-2">
     <section class="c-card">
-      <div class="c-card-head"><h2>现行积分与邀请兑换参数</h2></div>
+      <div class="c-card-head"><h2>签到、发帖与邀请码兑换规则</h2></div>
       <div class="c-table-wrap">
         <table class="c-table">
           <tbody>
-            <tr><th>每日签到奖励</th><td class="mono">{{ rules.checkin_range }}（连签 7 天额外 +{{ rules.streak_bonus }}）</td></tr>
-            <tr><th>发帖 / 回复每日激励上限</th><td class="mono">发帖 {{ rules.daily_topic_limit }} 篇 · 回复 {{ rules.daily_reply_limit }} 条</td></tr>
-            <tr><th>兑换邀请码门槛</th><td class="mono">需 Lv.{{ rules.invite_min_level }}+ · 消耗 {{ rules.invite_cost }} 鸡腿 · 30 天上限 {{ rules.invite_30d_limit }} 枚</td></tr>
+            <tr><th>每日签到奖励</th><td class="mono">{{ rules.checkin_range }}（连续签到 7 天额外奖励 +{{ rules.streak_bonus }} 鸡腿）</td></tr>
+            <tr><th>每日创作激励上限</th><td class="mono">发帖前 {{ rules.daily_topic_limit }} 篇 · 回复前 {{ rules.daily_reply_limit }} 条</td></tr>
+            <tr><th>鸡腿兑换邀请码规则</th><td class="mono">达到 Lv.{{ rules.invite_min_level }} 及以上 · 每次消耗 {{ rules.invite_cost }} 鸡腿 · 近 30 天最多兑换 {{ rules.invite_30d_limit }} 枚</td></tr>
           </tbody>
         </table>
       </div>
     </section>
 
     <section class="c-card">
-      <div class="c-card-head"><h2>Lv.0–Lv.6 等级自动权益</h2></div>
+      <div class="c-card-head"><h2>社区等级与对应权益</h2></div>
       <div class="c-table-wrap">
         <table class="c-table">
-          <thead><tr><th>等级</th><th>称号</th><th>所需 EXP</th><th>日投喂</th><th>权益</th></tr></thead>
+          <thead><tr><th>等级</th><th>等级称号</th><th>所需经验</th><th>每日免费点赞</th><th>解锁权益说明</th></tr></thead>
           <tbody>
             {% for lvl, exp, title, quota, desc in level_table %}
               <tr><td class="mono">Lv.{{ lvl }}</td><td>{{ title }}</td><td class="mono">{{ exp }}</td><td class="mono">{{ quota }}</td><td>{{ desc }}</td></tr>
@@ -39,19 +39,19 @@
   </div>
 
   <section class="c-card">
-    <div class="c-card-head"><h2>全站账本不可变流水（LedgerEntry）</h2></div>
+    <div class="c-card-head"><h2>全站鸡腿与经验收支明细</h2></div>
     <form method="get" class="c-filter-bar">
-      <select name="kind" aria-label="按流水类型筛选">
-        <option value="">全部流水类型</option>
+      <select name="kind" aria-label="按明细类型筛选">
+        <option value="">全部收支类型</option>
         {% for val, label in kinds %}
-          <option value="{{ val }}"{% if kind_filter == val %} selected{% endif %}>{{ label }} ({{ val }})</option>
+          <option value="{{ val }}"{% if kind_filter == val %} selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
-      <button type="submit" class="c-btn">筛选流水</button>
+      <button type="submit" class="c-btn">筛选明细</button>
     </form>
     <div class="c-table-wrap">
       <table class="c-table">
-        <thead><tr><th>时间</th><th>成员</th><th>类型</th><th>鸡腿变动</th><th>经验变动</th><th>变动后余额</th><th>备注</th></tr></thead>
+        <thead><tr><th>发生时间</th><th>成员</th><th>明细类型</th><th>鸡腿变动</th><th>经验变动</th><th>变动后余额</th><th>备注说明</th></tr></thead>
         <tbody>
           {% for row in page %}
             <tr>
@@ -61,10 +61,10 @@
               <td class="mono">{{ row.delta_drumsticks }}</td>
               <td class="mono">{{ row.delta_experience }}</td>
               <td class="mono">{{ row.balance_after }}</td>
-              <td>{{ row.note }}</td>
+              <td>{{ row.note|default:"-" }}</td>
             </tr>
           {% empty %}
-            <tr><td colspan="7" class="c-empty">暂无流水记录。</td></tr>
+            <tr><td colspan="7" class="c-empty">暂无符合条件的收支明细。</td></tr>
           {% endfor %}
         </tbody>
       </table>

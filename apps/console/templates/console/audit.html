@@ -1,25 +1,26 @@
 {% extends "console/base.html" %}
-{% block console_title %}全局审计日志{% endblock %}
-{% block breadcrumb %}全局审计日志{% endblock %}
+{% load console_tags %}
+{% block console_title %}全局操作日志{% endblock %}
+{% block breadcrumb %}全局操作日志{% endblock %}
 {% block console_content %}
   <div class="c-page-head">
     <div>
-      <h1>全站管理与安全审计账本（ChangeLog）</h1>
-      <p class="c-page-sub">由 PostgreSQL 数据库行级 BEFORE UPDATE/DELETE 触发器强制追加写保护（阻止常规修改与删除；所有敏感配置已脱敏且绝不含明文密钥）。</p>
+      <h1>全局操作日志</h1>
+      <p class="c-page-sub">记录所有重要后台操作与权限变更。系统已在数据库层面强制启用防篡改保护，普通应用会话无法修改或删除历史日志；任何密钥明文绝不会记入日志。</p>
     </div>
   </div>
 
   <div class="c-banner is-warn">
-    <span>审计留存与隔离策略：<code>siteconfig_change_log</code> 仅超级管理员可检视、长期追加留存；<code>accounts_security_event</code> 遵循 90 天过期机制且仅记录掩码后网段（IPv4 /24、IPv6 /48）。</span>
+    <span>安全留存说明：操作日志仅超级管理员可查看并受数据库角色与触发器双重追加写保护；成员登录与安全事件日志默认留存 90 天，仅保留掩码脱敏后的网络段信息。</span>
   </div>
 
   <section class="c-card">
     <form method="get" class="c-filter-bar">
-      <input type="search" name="q" value="{{ q }}" placeholder="搜索操作人、主题或原因关键词">
-      <select name="subject" aria-label="按审计域筛选">
-        <option value="">全部审计域</option>
+      <input type="search" name="q" value="{{ q }}" placeholder="搜索操作人、操作类别或原因关键词">
+      <select name="subject" aria-label="按操作类别筛选">
+        <option value="">全部操作类别</option>
         {% for s in subjects %}
-          <option value="{{ s }}"{% if subject_filter == s %} selected{% endif %}>{{ s }}</option>
+          <option value="{{ s }}"{% if subject_filter == s %} selected{% endif %}>{{ s|audit_subject_label }}</option>
         {% endfor %}
       </select>
       <button type="submit" class="c-btn">筛选日志</button>
@@ -27,19 +28,19 @@
 
     <div class="c-table-wrap">
       <table class="c-table">
-        <thead><tr><th>ID</th><th>时间</th><th>操作人</th><th>审计域</th><th>变更原因</th><th>新值摘要</th></tr></thead>
+        <thead><tr><th>日志编号</th><th>操作时间</th><th>操作人</th><th>操作类别</th><th>原因说明</th><th>变更内容摘要</th></tr></thead>
         <tbody>
           {% for log in page %}
             <tr>
               <td class="mono">#{{ log.pk }}</td>
               <td class="mono">{{ log.created_at|date:"Y-m-d H:i:s" }}</td>
-              <td>{{ log.actor.username|default:"system" }}</td>
-              <td class="mono">{{ log.subject }}</td>
+              <td>{{ log.actor.username|default:"系统自动" }}</td>
+              <td>{{ log.subject|audit_subject_label }}</td>
               <td>{{ log.reason }}</td>
               <td class="mono">{{ log.new_values|truncatechars:90 }}</td>
             </tr>
           {% empty %}
-            <tr><td colspan="6" class="c-empty">未找到匹配的审计日志记录。</td></tr>
+            <tr><td colspan="6" class="c-empty">未找到符合条件的操作日志记录。</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -53,5 +54,13 @@
         </div>
       </div>
     {% endif %}
+
+    <details class="c-tech-details">
+      <summary>技术详情</summary>
+      <ul>
+        <li>防篡改触发器已受数据库角色校验与最小权限表隔离保护，受控表：<code>siteconfig_change_log</code>、<code>escrow_event</code>、<code>economy_ledger</code>。</li>
+        <li>账号安全事件记录表：<code>accounts_security_event</code>（IPv4 <code>/24</code>、IPv6 <code>/48</code> 掩码存储）。</li>
+      </ul>
+    </details>
   </section>
 {% endblock %}

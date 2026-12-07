@@ -76,7 +76,7 @@ def verify_sensitive_post(request) -> tuple[bool, str]:
     if 0 < len(pwd) <= 256 and request.user.check_password(pwd):
         mark_reauth(request)
         return True, ""
-    return False, "近期重认证已过期，请先输入当前管理员密码完成身份核验。"
+    return False, "身份验证已超时，请先输入您的当前管理员密码以继续操作。"
 
 
 def console_budget(request, action: str, *, limit: int = 25) -> tuple[bool, int]:

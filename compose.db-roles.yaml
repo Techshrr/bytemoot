@@ -1,0 +1,33 @@
+# Hardened PostgreSQL separation-of-duties overlay (P1 RC.4).
+# Web, notification-worker, and mail-worker authenticate strictly as DB_APP_USER (no DDL, no trigger/role control).
+# Schema migrations run exclusively via the one-shot `migrator` profile as DB_MIGRATOR_USER.
+services:
+  web:
+    environment:
+      DB_USER: ${DB_APP_USER:-bytemoot_app}
+  notification-worker:
+    environment:
+      DB_USER: ${DB_APP_USER:-bytemoot_app}
+  migrator:
+    image: ${BYTEMOOT_IMAGE:-bytemoot:local}
+    profiles: ["migration"]
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    environment:
+      DJANGO_SETTINGS_MODULE: ${DJANGO_SETTINGS_MODULE:-config.settings.production}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-bytemoot}
+      DB_USER: ${DB_MIGRATOR_USER:-bytemoot_migrator}
+      DB_PASSWORD_FILE: /run/secrets/db_migrator_password
+      DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost}
+    secrets: [db_migrator_password, django_secret_key]
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [internal]
+    security_opt: [no-new-privileges:true]
+secrets:
+  db_app_password:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/db_app_password
+  db_migrator_password:
+    file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/db_migrator_password

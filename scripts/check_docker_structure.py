@@ -4,9 +4,9 @@ from pathlib import Path
 p = Path(__file__).resolve().parents[1]
 needed = [
     "Dockerfile", "compose.yaml", "compose.dev.yaml", "compose.prod.yaml",
-    "compose.pitr.yaml",
+    "compose.db-roles.yaml", "compose.pitr.yaml",
     ".env.example", "deploy/env.production.example", "deploy/nginx/bytemoot.conf",
-    "deploy/install.sh", "deploy/upgrade.sh", "deploy/backup.sh",
+    "deploy/install.sh", "deploy/upgrade.sh", "deploy/backup.sh", "deploy/pg-harden-roles.sh",
     "deploy/scheduled-backup.sh", "deploy/wal-archiver-daemon.py",
     "deploy/systemd/bytemoot-backup.service", "deploy/systemd/bytemoot-backup.timer",
     "deploy/monitoring/backup.rules.yaml", "deploy/monitoring/backup.rules.test.yaml",

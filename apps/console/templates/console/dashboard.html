@@ -1,16 +1,16 @@
 {% extends "console/base.html" %}
 {% load console_tags discussion_text %}
-{% block console_title %}仪表盘{% endblock %}
+{% block console_title %}控制台仪表盘{% endblock %}
 {% block breadcrumb %}控制台仪表盘{% endblock %}
 {% block console_content %}
   <div class="c-page-head">
     <div>
-      <h1>系统总览与核心指标</h1>
-      <p class="c-page-sub">实时汇总 PostgreSQL 持久状态、待处理工单与外部集成健康状态。</p>
+      <h1>系统总览</h1>
+      <p class="c-page-sub">查看站点核心数据、待处理审核事项与第三方服务配置情况。</p>
     </div>
     <div class="c-actions">
-      <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'console:settings' %}">站点与 SEO</a>
-      <a class="c-btn c-btn-sm" href="{% url 'console:security' %}">安全与注册防线</a>
+      <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'console:settings' %}">全站与搜索设置</a>
+      <a class="c-btn c-btn-sm" href="{% url 'console:security' %}">注册与安全验证</a>
     </div>
   </div>
 
@@ -18,63 +18,73 @@
     <div class="c-kpi-card">
       <span class="c-kpi-title">注册成员总计</span>
       <strong class="c-kpi-value mono">{{ kpis.total_users }}</strong>
-      <span class="c-kpi-foot">激活 {{ kpis.active_users }} · 今日 +{{ kpis.new_users_today }} · 停用 {{ kpis.suspended_users }}</span>
+      <span class="c-kpi-foot">正常 {{ kpis.active_users }} · 今日新增 {{ kpis.new_users_today }} · 已停用 {{ kpis.suspended_users }}</span>
     </div>
     <div class="c-kpi-card">
       <span class="c-kpi-title">讨论内容与签到</span>
       <strong class="c-kpi-value mono">{{ kpis.published_topics }}</strong>
-      <span class="c-kpi-foot">公开主题 · 回复 {{ kpis.total_replies }} · 签到账户 {{ kpis.total_checkins }}</span>
+      <span class="c-kpi-foot">已发布主题 · 回复 {{ kpis.total_replies }} · 已签到成员 {{ kpis.total_checkins }}</span>
     </div>
     <div class="c-kpi-card">
       <span class="c-kpi-title">待办审核与争议</span>
       <strong class="c-kpi-value mono">{{ kpis.open_reports|add:kpis.disputed_escrows }}</strong>
-      <span class="c-kpi-foot">待审举报 {{ kpis.open_reports }} · 担保争议 {{ kpis.disputed_escrows }} · 进行中担保 {{ kpis.active_escrows }}</span>
+      <span class="c-kpi-foot">待处理举报 {{ kpis.open_reports }} · 担保争议 {{ kpis.disputed_escrows }} · 进行中订单 {{ kpis.active_escrows }}</span>
     </div>
     <div class="c-kpi-card">
-      <span class="c-kpi-title">Outbox 邮件队列</span>
+      <span class="c-kpi-title">邮件发送队列</span>
       <strong class="c-kpi-value mono">{{ kpis.pending_outbox }}</strong>
-      <span class="c-kpi-foot">待投递 {{ kpis.pending_outbox }} · 失败需处理 {{ kpis.failed_outbox }}</span>
+      <span class="c-kpi-foot">等待发送 {{ kpis.pending_outbox }} · 发送失败 {{ kpis.failed_outbox }}</span>
     </div>
   </section>
 
-  <section class="c-card" aria-label="集成服务状态摘要">
+  <section class="c-card" aria-label="第三方服务状态">
     <div class="c-card-head">
-      <h2>外部集成与安全防线配置态（非远端实测）</h2>
-      <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'console:system' %}">系统运维检查</a>
+      <div>
+        <h2>第三方服务状态</h2>
+        <p class="c-page-sub">查看第三方登录、人机验证、邮件发送和文件存储服务的配置与测试情况。</p>
+      </div>
+      <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'console:system' %}">查看系统状态</a>
     </div>
     <div class="c-table-wrap">
       <table class="c-table">
         <thead>
-          <tr><th>模块</th><th>本地配置态</th><th>配置来源</th><th>说明</th><th>入口</th></tr>
+          <tr><th>服务项目</th><th>配置状态</th><th>管理方式</th><th>当前说明</th><th>操作入口</th></tr>
         </thead>
         <tbody>
           <tr>
-            <td>Cloudflare Turnstile</td>
-            <td><span class="c-badge is-{{ integrations.turnstile.status|status_tone }}">{{ integrations.turnstile.status }}</span></td>
-            <td class="mono">{{ integrations.turnstile.source }}</td>
+            <td>Cloudflare 人机验证</td>
+            <td><span class="c-badge is-{{ integrations.turnstile.status|status_tone }}">{{ integrations.turnstile.status|status_label }}</span></td>
+            <td>{{ integrations.turnstile.source|source_label }}</td>
             <td>{{ integrations.turnstile.reason }}</td>
-            <td><a href="{% url 'console:security' %}">配置与测试</a></td>
+            <td><a href="{% url 'console:security' %}">前往设置与测试</a></td>
           </tr>
           <tr>
-            <td>Google OIDC</td>
-            <td><span class="c-badge is-{{ integrations.google.status|status_tone }}">{{ integrations.google.status }}</span></td>
-            <td class="mono">{{ integrations.google.source }}</td>
-            <td>Secret 就绪：{{ integrations.google.secret_status.present|yesno:"已配置,未配置" }}</td>
-            <td><a href="{% url 'console:oauth' %}">配置与检查</a></td>
+            <td>Google 账号登录</td>
+            <td><span class="c-badge is-{{ integrations.google.status|status_tone }}">{{ integrations.google.status|status_label }}</span></td>
+            <td>{{ integrations.google.source|source_label }}</td>
+            <td>{% if integrations.google.secret_status.present %}安全密钥已配置，请进入详情页执行连通性测试{% else %}安全密钥尚未配置{% endif %}</td>
+            <td><a href="{% url 'console:oauth' %}">前往设置与测试</a></td>
           </tr>
           <tr>
-            <td>GitHub OAuth</td>
-            <td><span class="c-badge is-{{ integrations.github.status|status_tone }}">{{ integrations.github.status }}</span></td>
-            <td class="mono">{{ integrations.github.source }}</td>
-            <td>Secret 就绪：{{ integrations.github.secret_status.present|yesno:"已配置,未配置" }}</td>
-            <td><a href="{% url 'console:oauth' %}">配置与检查</a></td>
+            <td>GitHub 账号登录</td>
+            <td><span class="c-badge is-{{ integrations.github.status|status_tone }}">{{ integrations.github.status|status_label }}</span></td>
+            <td>{{ integrations.github.source|source_label }}</td>
+            <td>{% if integrations.github.secret_status.present %}安全密钥已配置，请进入详情页执行连通性测试{% else %}安全密钥尚未配置{% endif %}</td>
+            <td><a href="{% url 'console:oauth' %}">前往设置与测试</a></td>
           </tr>
           <tr>
-            <td>SMTP 事务邮件</td>
-            <td><span class="c-badge is-{{ integrations.smtp.status|status_tone }}">{{ integrations.smtp.status }}</span></td>
-            <td class="mono">{{ integrations.smtp.source }}</td>
-            <td>{{ integrations.smtp.host|default:"localhost" }}:{{ integrations.smtp.port }} · {{ integrations.smtp.reason }}</td>
-            <td><a href="{% url 'console:email' %}">配置与测试发信</a></td>
+            <td>SMTP 邮件发送服务</td>
+            <td><span class="c-badge is-{{ integrations.smtp.status|status_tone }}">{{ integrations.smtp.status|status_label }}</span></td>
+            <td>{{ integrations.smtp.source|source_label }}</td>
+            <td>{% if integrations.smtp.host %}<span class="mono">{{ integrations.smtp.host }}:{{ integrations.smtp.port }}</span> · {% endif %}{{ integrations.smtp.reason }}</td>
+            <td><a href="{% url 'console:email' %}">配置与发送测试邮件</a></td>
+          </tr>
+          <tr>
+            <td>文件与图片存储</td>
+            <td><span class="c-badge is-{% if integrations.storage_is_r2 %}success{% else %}neutral{% endif %}">{% if integrations.storage_is_r2 %}Cloudflare R2{% else %}本地存储{% endif %}</span></td>
+            <td>由服务器统一管理</td>
+            <td>{{ integrations.storage_backend|storage_backend_label }}{% if integrations.r2_bucket %}（存储桶：{{ integrations.r2_bucket }}）{% endif %}</td>
+            <td><a href="{% url 'console:media' %}">查看与巡检</a></td>
           </tr>
         </tbody>
       </table>
@@ -82,7 +92,7 @@
   </section>
 
   <div class="c-grid-2">
-    <section class="c-card" aria-label="待处理举报队列">
+    <section class="c-card" aria-label="待审核举报">
       <div class="c-card-head">
         <h2>待审核举报</h2>
         <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'console:reports' %}">进入审核队列</a>
@@ -90,13 +100,13 @@
       {% if pending_reports %}
         <div class="c-table-wrap">
           <table class="c-table">
-            <thead><tr><th>编号</th><th>类别</th><th>目标</th><th>提交人</th></tr></thead>
+            <thead><tr><th>编号</th><th>违规类别</th><th>举报对象</th><th>举报人</th></tr></thead>
             <tbody>
               {% for r in pending_reports %}
                 <tr>
                   <td class="mono">#{{ r.pk }}</td>
-                  <td><span class="c-badge is-{{ r.status|status_tone }}">{{ r.category }}</span></td>
-                  <td>{% if r.topic %}主题 #{{ r.topic_id }}{% elif r.reply %}回复 #{{ r.reply_id }}{% else %}用户{% endif %}</td>
+                  <td><span class="c-badge is-{{ r.status|status_tone }}">{{ r.category|report_category_label }}</span></td>
+                  <td>{% if r.topic %}主题 #{{ r.topic_id }}{% elif r.reply %}回复 #{{ r.reply_id }}{% else %}成员账号{% endif %}</td>
                   <td>{{ r.reporter.username }}</td>
                 </tr>
               {% endfor %}
@@ -104,52 +114,52 @@
           </table>
         </div>
       {% else %}
-        <div class="c-empty">暂无待处理的社区举报。</div>
+        <div class="c-empty">当前没有待处理的社区举报。</div>
       {% endif %}
     </section>
 
-    <section class="c-card" aria-label="需关注担保订单">
+    <section class="c-card" aria-label="待处理或争议担保订单">
       <div class="c-card-head">
-        <h2>待处理 / 争议担保订单</h2>
-        <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'console:escrow' %}">进入担保中心</a>
+        <h2>待处理或争议担保订单</h2>
+        <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'console:escrow' %}">进入担保管理</a>
       </div>
       {% if disputed_orders %}
         <div class="c-table-wrap">
           <table class="c-table">
-            <thead><tr><th>单号</th><th>状态</th><th>金额</th><th>操作</th></tr></thead>
+            <thead><tr><th>订单编号</th><th>状态</th><th>交易金额</th><th>操作</th></tr></thead>
             <tbody>
               {% for o in disputed_orders %}
                 <tr>
                   <td class="mono">{{ o.order_no }}</td>
                   <td><span class="c-badge is-{{ o.status|status_tone }}">{{ o.get_status_display }}</span></td>
                   <td class="mono">{{ o.amount_display }}</td>
-                  <td><a href="{% url 'escrow-detail' o.pk %}">工作台介入</a></td>
+                  <td><a href="{% url 'escrow-detail' o.pk %}">进入裁决页</a></td>
                 </tr>
               {% endfor %}
             </tbody>
           </table>
         </div>
       {% else %}
-        <div class="c-empty">当前没有待仲裁或待核验到账的担保订单。</div>
+        <div class="c-empty">当前没有需要仲裁或核验到账的担保订单。</div>
       {% endif %}
     </section>
   </div>
 
-  <section class="c-card" aria-label="近期审计变更">
+  <section class="c-card" aria-label="最近的管理操作记录">
     <div class="c-card-head">
-      <h2>近期不可变审计记录（ChangeLog）</h2>
-      <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'console:audit' %}">查看全部审计</a>
+      <h2>最近的管理操作记录</h2>
+      <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'console:audit' %}">查看全部日志</a>
     </div>
     {% if recent_logs %}
       <div class="c-table-wrap">
         <table class="c-table">
-          <thead><tr><th>时间</th><th>操作人</th><th>主题域</th><th>原因摘要</th></tr></thead>
+          <thead><tr><th>操作时间</th><th>操作人</th><th>操作类别</th><th>操作说明</th></tr></thead>
           <tbody>
             {% for log in recent_logs %}
               <tr>
                 <td class="mono">{{ log.created_at|date:"Y-m-d H:i" }}</td>
-                <td>{{ log.actor.username|default:"system" }}</td>
-                <td class="mono">{{ log.subject }}</td>
+                <td>{{ log.actor.username|default:"系统自动" }}</td>
+                <td>{{ log.subject|audit_subject_label }}</td>
                 <td>{{ log.reason|truncatechars:80 }}</td>
               </tr>
             {% endfor %}
@@ -157,7 +167,7 @@
         </table>
       </div>
     {% else %}
-      <div class="c-empty">尚无操作审计记录。</div>
+      <div class="c-empty">暂时还没有管理操作记录。</div>
     {% endif %}
   </section>
 {% endblock %}

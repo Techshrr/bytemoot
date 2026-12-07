@@ -53,12 +53,12 @@ LEVEL_CREDENTIAL_VERIFIED = "CREDENTIAL_VERIFIED"
 LEVEL_FUNCTIONAL_VERIFIED = "FUNCTIONAL_VERIFIED"
 
 LEVEL_LABELS = {
-    LEVEL_UNCONFIGURED: "未配置",
-    LEVEL_BLOCKED: "安全策略拦截",
-    LEVEL_CONFIG_PRESENT: "仅配置存在（未验证远端）",
-    LEVEL_ENDPOINT_REACHABLE: "接口可达（凭证/业务未验证）",
-    LEVEL_CREDENTIAL_VERIFIED: "凭证有效（待真实前台流程核验）",
-    LEVEL_FUNCTIONAL_VERIFIED: "真实业务功能验证成功",
+    LEVEL_UNCONFIGURED: "尚未配置",
+    LEVEL_BLOCKED: "已被安全策略拦截",
+    LEVEL_CONFIG_PRESENT: "已填写，尚未验证",
+    LEVEL_ENDPOINT_REACHABLE: "服务地址可以正常连接",
+    LEVEL_CREDENTIAL_VERIFIED: "密钥验证通过",
+    LEVEL_FUNCTIONAL_VERIFIED: "功能测试成功",
 }
 
 
@@ -104,7 +104,10 @@ def run_smtp_diagnostic(*, actor: User) -> dict:
         return _diag(
             ok=False,
             level=LEVEL_BLOCKED,
-            summary=smtp_cfg.reason or "SMTP 主机未在部署层 SMTP_ALLOWED_HOSTS 授权列表中。",
+            summary=(
+                smtp_cfg.reason
+                or "当前邮件服务器地址未在服务器安全允许列表中，已拦截本次测试。"
+            ),
         )
 
     ok, err, resolved_ip = validate_outbound_target(
@@ -184,8 +187,8 @@ def run_smtp_diagnostic(*, actor: User) -> dict:
         return _diag(
             ok=False,
             level=LEVEL_ENDPOINT_REACHABLE,
-            summary=f"SMTP 主机可达，但认证失败（{safe_err}，口令已保护未泄漏）。",
-            limitation="请核对 SMTP_USER 与部署级 SMTP_PASSWORD。",
+            summary=f"邮件服务器可以连接，但账号或密码验证未通过（错误类型：{safe_err}）。",
+            limitation="请检查发信账号与服务器安全配置中的邮件服务密码是否匹配。",
         )
     except Exception as exc:
         safe_err = type(exc).__name__
@@ -199,12 +202,12 @@ def run_smtp_diagnostic(*, actor: User) -> dict:
                 "host": smtp_cfg.host,
                 "error": safe_err,
             },
-            reason="SMTP 测试发送失败（已脱敏）",
+            reason="邮件服务测试发送失败（敏感凭据已脱敏）",
         )
         return _diag(
             ok=False,
             level=LEVEL_CONFIG_PRESENT,
-            summary=f"SMTP 连接或 TLS 握手失败（{safe_err}，口令已保护未泄漏）。",
+            summary=f"无法连接到邮件服务器或加密连接失败（错误类型：{safe_err}）。",
         )
 
     level = LEVEL_FUNCTIONAL_VERIFIED if sent == 1 else LEVEL_ENDPOINT_REACHABLE
@@ -219,23 +222,23 @@ def run_smtp_diagnostic(*, actor: User) -> dict:
             "port": smtp_cfg.port,
             "resolved_ip": resolved_ip,
         },
-        reason="管理员执行 SMTP Pinned-IP 测试邮件发往自身邮箱",
+        reason="管理员发送测试邮件至自身管理员邮箱",
     )
     if sent == 1:
         return _diag(
             ok=True,
             level=LEVEL_FUNCTIONAL_VERIFIED,
-            summary=f"已通过 Pinned IP（{resolved_ip}）与 TLS 校验向 {recipient} 发送测试邮件。",
+            summary=f"已成功发送测试邮件到您的管理员邮箱 {recipient}。",
             limitation=(
-                "服务器端已受理该测试邮件；"
-                "最终送达与反垃圾评分请在目标邮箱核实 SPF/DKIM/DMARC。"
+                "邮件服务器已接收这封测试邮件；"
+                "是否进入收件箱还请在目标邮箱核实域名发信信誉与拦截情况。"
             ),
             resolved_ip=resolved_ip,
         )
     return _diag(
         ok=False,
         level=LEVEL_ENDPOINT_REACHABLE,
-        summary="SMTP 连接成功但服务器未确认接收邮件。",
+        summary="邮件服务器已建立连接，但未能确认接收测试邮件。",
     )
 
 
@@ -245,7 +248,7 @@ def run_turnstile_diagnostic(*, actor: User) -> dict:
         return _diag(
             ok=False,
             level=LEVEL_UNCONFIGURED,
-            summary=f"Turnstile 当前配置状态为 {cfg.status}：{cfg.reason}",
+            summary=f"Cloudflare 人机验证尚未完成配置：{cfg.reason}",
         )
     verify_url = (
         getattr(settings, "TURNSTILE_VERIFY_URL", TURNSTILE_OFFICIAL_VERIFY_URL)
@@ -273,7 +276,10 @@ def run_turnstile_diagnostic(*, actor: User) -> dict:
         return _diag(
             ok=False,
             level=LEVEL_CONFIG_PRESENT,
-            summary=f"本地配置存在，但 Siteverify 接口不可达（{type(exc).__name__}）。",
+            summary=(
+                "本地配置已填写，但无法连接到 Cloudflare 验证服务器"
+                f"（错误类型：{type(exc).__name__}）。"
+            ),
         )
 
     if (
@@ -285,7 +291,7 @@ def run_turnstile_diagnostic(*, actor: User) -> dict:
         return _diag(
             ok=False,
             level=LEVEL_ENDPOINT_REACHABLE,
-            summary="Siteverify 端点可达但返回格式异常。",
+            summary="Cloudflare 验证服务器可以连接，但返回的数据格式异常。",
         )
 
     error_codes = set(body.get("error-codes") or [])
@@ -295,13 +301,13 @@ def run_turnstile_diagnostic(*, actor: User) -> dict:
             subject="diagnostic_turnstile",
             old_values={},
             new_values={"ok": False, "level": LEVEL_ENDPOINT_REACHABLE, "secret_valid": False},
-            reason="Turnstile Siteverify 可达但部署 Secret 校验无效",
+            reason="Cloudflare 人机验证服务可连接，但密钥校验无效",
         )
         return _diag(
             ok=False,
             level=LEVEL_ENDPOINT_REACHABLE,
-            summary="Cloudflare Siteverify 接口可达，但 TURNSTILE_SECRET_KEY 被远端判定为无效。",
-            limitation="请核对部署层 SecretProvider 中的 TURNSTILE_SECRET_KEY。",
+            summary="Cloudflare 验证服务地址可以正常连接，但服务端人机验证密钥被拒绝。",
+            limitation="请核对服务器安全配置中的 Cloudflare 人机验证密钥是否正确。",
             resolved_ip=resolved_ip,
         )
 
@@ -315,20 +321,20 @@ def run_turnstile_diagnostic(*, actor: User) -> dict:
             "status": cfg.status,
             "resolved_ip": resolved_ip,
         },
-        reason="管理员测试 Turnstile Siteverify 连通性与 Secret 有效性",
+        reason="管理员测试 Cloudflare 人机验证连通性与密钥有效性",
     )
     return _diag(
         ok=True,
         level=LEVEL_CREDENTIAL_VERIFIED,
-        summary="Cloudflare Siteverify 接口可达且部署 Secret 已被受理（未触发 secret 错误码）。",
-        limitation="前端 Site Key 与域名白名单绑定需在真实浏览器登录/注册页完成一次人机校验确认。",
+        summary="Cloudflare 验证服务地址可以正常连接，且服务端密钥已被认可。",
+        limitation="前端站点公钥与绑定域名是否匹配，仍需在真实登录或注册页面完成一次人机验证确认。",
         resolved_ip=resolved_ip,
     )
 
 
 def run_oauth_diagnostic(*, actor: User, provider: str, request) -> dict:
     if provider not in OAUTH_DISCOVERY_ENDPOINTS:
-        return _diag(ok=False, level=LEVEL_UNCONFIGURED, summary="未知 OAuth 提供商。")
+        return _diag(ok=False, level=LEVEL_UNCONFIGURED, summary="未知的第三方登录方式。")
     providers = effective_oauth_providers()
     sec = inspect_secret(
         f"{provider.upper()}_OAUTH_CLIENT_SECRET", category="INTEGRATION", label=provider
@@ -348,14 +354,16 @@ def run_oauth_diagnostic(*, actor: User, provider: str, request) -> dict:
                 "level": LEVEL_UNCONFIGURED,
                 "auto_signup_disabled": auto_signup_off,
             },
-            reason=f"管理员检查 {provider} OAuth 配置未就绪",
+            reason=f"管理员检查 {provider.title()} 登录配置未就绪",
         )
         return _diag(
             ok=False,
             level=LEVEL_UNCONFIGURED,
             summary=(
-                f"{provider.title()} 本地配置未就绪（启用={is_active}，Secret={sec.present}，"
-                f"禁自动注册={auto_signup_off}），回调地址：{callback_url}"
+                f"{provider.title()} 登录配置尚未就绪"
+                f"（开关={'已启用' if is_active else '未启用'}，"
+                f"服务器密钥={'已就绪' if sec.present else '未配置'}）；"
+                f"请复制以下回调地址至平台配置：{callback_url}"
             ),
         )
 
@@ -381,23 +389,23 @@ def run_oauth_diagnostic(*, actor: User, provider: str, request) -> dict:
                 "level": LEVEL_CONFIG_PRESENT,
                 "probe_error": type(exc).__name__,
             },
-            reason=f"管理员检查 {provider} OAuth：本地配置完整但远端端点不可达",
+            reason=f"管理员检查 {provider.title()} 登录：本地配置完整但官方服务地址不可连接",
         )
         return _diag(
             ok=False,
             level=LEVEL_CONFIG_PRESENT,
             summary=(
-                f"{provider.title()} 本地配置与 S0 隔离规则完整，但远端官方端点不可达"
-                f"（{type(exc).__name__}）。"
+                f"{provider.title()} 本地开关与账号隔离保护正常，但无法连接官方服务地址"
+                f"（错误类型：{type(exc).__name__}）。"
             ),
-            limitation="无法确认出站网络与远端 OAuth 端点连通性。",
+            limitation="当前网络暂无法确认与第三方平台官方服务的连通性。",
         )
 
     if not reachable:
         return _diag(
             ok=False,
             level=LEVEL_CONFIG_PRESENT,
-            summary=f"{provider.title()} 远端端点返回非 2xx 状态码。",
+            summary=f"{provider.title()} 官方服务返回异常状态（HTTP {status_code}）。",
         )
 
     ChangeLog.objects.create(
@@ -410,18 +418,18 @@ def run_oauth_diagnostic(*, actor: User, provider: str, request) -> dict:
             "auto_signup_disabled": auto_signup_off,
             "resolved_ip": resolved_ip,
         },
-        reason=f"管理员检查 {provider} OAuth 本地配置、S0 隔离与官方端点可达性",
+        reason=f"管理员检查 {provider.title()} 登录配置、账号隔离与官方服务连通性",
     )
     return _diag(
         ok=True,
         level=LEVEL_ENDPOINT_REACHABLE,
         summary=(
-            f"{provider.title()} 本地配置完整、S0 防自动合号/注册已锁定，且官方端点 TLS 可达；"
+            f"{provider.title()} 配置与账号安全隔离规则正常，且官方服务地址可以正常连接；"
             f"回调地址：{callback_url}"
         ),
         limitation=(
-            "OAuth Client ID / Client Secret 真实有效性及回调白名单匹配无法通过静态探测确认，"
-            "须在真实浏览器完成一次完整授权回调流程验证。"
+            "第三方应用 ID 与密钥是否正确、回调白名单是否匹配，"
+            "需由管理员在登录页实际点击完成一次授权登录确认。"
         ),
         resolved_ip=resolved_ip,
     )
@@ -448,7 +456,7 @@ def run_storage_diagnostic(*, actor: User, min_age_hours: int = 24) -> dict:
         return _diag(
             ok=False,
             level=LEVEL_CONFIG_PRESENT,
-            summary=f"存储后端检测异常（{type(exc).__name__}，凭据已保护）。",
+            summary=f"文件存储连接检查异常（错误类型：{type(exc).__name__}，密钥已隐藏保护）。",
             total_assets=total_assets,
             scanned=scanned,
             orphaned=orphaned,
@@ -468,26 +476,26 @@ def run_storage_diagnostic(*, actor: User, min_age_hours: int = 24) -> dict:
             "orphaned": orphaned,
             "truncated": truncated,
         },
-        reason="管理员执行媒体存储与孤立对象只读检查",
+        reason="管理员执行媒体存储与孤立文件只读检查",
     )
-    suffix = "（已达 2000 条安全扫描上限）" if truncated else ""
+    suffix = "（本次最多检查 2000 个文件）" if truncated else ""
     if is_r2:
         summary = (
-            f"Cloudflare R2 存储后端连通且 ListObjects 签权读验证通过：登记资产 {total_assets} 个，"
-            f"本次巡检对象 {scanned} 个，未关联孤立对象 {orphaned} 个{suffix}。"
+            f"Cloudflare R2 对象存储连接正常且读取密钥验证通过：在册文件 {total_assets} 个，"
+            f"本次巡检 {scanned} 个，未关联冗余文件 {orphaned} 个{suffix}。"
         )
-        limitation=(
-            "本次为只读对象列表验证，未执行测试文件上传写入"
-            "（请通过实际头像/附件上传链路验收写入权限）。"
+        limitation = (
+            "本次仅验证了只读列表权限，尚未执行上传写入测试"
+            "（请在用户资料页上传一次头像或附件确认写入权限正常）。"
         )
     else:
         summary = (
-            f"当前启用本地私有存储（未启用 Cloudflare R2）：登记资产 {total_assets} 个，"
-            f"本次巡检本地对象 {scanned} 个，未关联孤立对象 {orphaned} 个{suffix}。"
+            f"当前正在使用服务器本地存储（未启用 Cloudflare R2）：在册文件 {total_assets} 个，"
+            f"本次巡检本地文件 {scanned} 个，未关联冗余文件 {orphaned} 个{suffix}。"
         )
         limitation = (
-            "若生产计划使用 Cloudflare R2，"
-            "需在部署层切换 MEDIA_STORAGE_BACKEND 并配置 R2 凭据后重测。"
+            "如计划切换至 Cloudflare R2 云端对象存储，"
+            "请在服务器配置中开启并填写存储密钥后重新测试。"
         )
     return _diag(
         ok=True,

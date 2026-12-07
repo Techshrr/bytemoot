@@ -5,36 +5,36 @@
 {% block console_content %}
   <div class="c-page-head">
     <div>
-      <h1>全站幸运抽奖规则与开奖记录监管</h1>
-      <p class="c-page-sub">查看全站抽奖活动、参与条件、256-bit 随机种子与中奖管理页。</p>
+      <h1>抽奖活动监管</h1>
+      <p class="c-page-sub">查看全站幸运抽奖活动的参与门槛、设奖名额、实际开奖人数与兑奖状态，并可直达具体活动的开奖管理后台。</p>
     </div>
   </div>
 
   <section class="c-card">
     <form method="get" class="c-filter-bar">
       <select name="status" aria-label="按抽奖状态筛选">
-        <option value="">全部状态</option>
+        <option value="">全部活动状态</option>
         {% for val, label in statuses %}<option value="{{ val }}"{% if st_filter == val %} selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
-      <button type="submit" class="c-btn">筛选</button>
+      <button type="submit" class="c-btn">筛选活动</button>
     </form>
 
     <div class="c-table-wrap">
       <table class="c-table">
-        <thead><tr><th>ID</th><th>奖品与关联主题</th><th>发起人</th><th>参与门槛 / 中奖</th><th>开奖时间</th><th>状态</th><th>操作</th></tr></thead>
+        <thead><tr><th>活动编号</th><th>奖品与关联主题</th><th>发起人</th><th>参与条件与中奖统计</th><th>开奖时间</th><th>状态</th><th>操作</th></tr></thead>
         <tbody>
           {% for lot in page %}
             <tr>
               <td class="mono">#{{ lot.pk }}</td>
               <td><a href="{% url 'topic-detail' lot.topic_id %}"><strong>{{ lot.prize_title }}</strong></a></td>
               <td>{{ lot.host.username }}</td>
-              <td class="mono">{{ lot.get_entry_mode_display }} · Lv.{{ lot.min_level }}+ · 设 {{ lot.winner_count }} 名 / 已抽出 {{ lot.winner_total }} 名</td>
+              <td class="mono">{{ lot.get_entry_mode_display }} · Lv.{{ lot.min_level }}+ · 设 {{ lot.winner_count }} 名 / 实抽 {{ lot.winner_total }} 名</td>
               <td class="mono">{{ lot.draw_at|date:"Y-m-d H:i" }}</td>
               <td><span class="c-badge is-{{ lot.status|status_tone }}">{{ lot.get_status_display }}</span></td>
-              <td><a class="c-btn c-btn-sec c-btn-sm" href="{% url 'lottery-manage-detail' lot.pk %}">开奖/兑奖后台</a></td>
+              <td><a class="c-btn c-btn-sec c-btn-sm" href="{% url 'lottery-manage-detail' lot.pk %}">管理开奖与兑奖</a></td>
             </tr>
           {% empty %}
-            <tr><td colspan="7" class="c-empty">暂无抽奖活动。</td></tr>
+            <tr><td colspan="7" class="c-empty">暂无符合条件的抽奖活动。</td></tr>
           {% endfor %}
         </tbody>
       </table>

@@ -1,111 +1,115 @@
 {% extends "console/base.html" %}
 {% load console_tags %}
-{% block console_title %}成员详情 {{ target.username }}{% endblock %}
-{% block breadcrumb %}用户详情 · {{ target.username }}{% endblock %}
+{% block console_title %}成员详情 · {{ target.username }}{% endblock %}
+{% block breadcrumb %}成员详情 · {{ target.username }}{% endblock %}
 {% block console_content %}
   <div class="c-page-head">
     <div>
       <h1>{{ target.username }}（#{{ target.pk }}）</h1>
-      <p class="c-page-sub">{{ target.email }} · 注册时间 <span class="mono">{{ target.date_joined|date:"Y-m-d H:i" }}</span> · 状态 <span class="c-badge is-{{ target.status|status_tone }}">{{ target.status }}</span>{% if target.is_superuser %} <span class="c-badge is-warn">超级管理员</span>{% endif %}</p>
+      <p class="c-page-sub">{{ target.email }} · 注册时间 <span class="mono">{{ target.date_joined|date:"Y-m-d H:i" }}</span> · 状态 <span class="c-badge is-{{ target.status|status_tone }}">{{ target.status|status_label }}</span>{% if target.is_superuser %} <span class="c-badge is-warn">超级管理员</span>{% endif %}</p>
     </div>
     <div class="c-actions">
-      <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'console:users' %}">返回用户列表</a>
-      <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'member-profile' target.pk %}">前台主页</a>
+      <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'console:users' %}">返回成员列表</a>
+      <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'member-profile' target.pk %}">查看社区主页</a>
     </div>
   </div>
 
   <div class="c-grid-2">
     <section class="c-card">
-      <div class="c-card-head"><h2>账户状态与强制下线（防误删最后超管）</h2></div>
+      <div class="c-card-head"><h2>账号管控与登录安全</h2></div>
       <form method="post" action="{% url 'console:user-detail' target.pk %}" class="c-form">
         {% csrf_token %}
-        <div class="c-field"><label for="id_acc_reason">操作原因（必填）</label><input id="id_acc_reason" type="text" name="reason" maxlength="500" required placeholder="例如：违规停用、安全强退或权限授予"></div>
+        <div class="c-field">
+          <label for="id_acc_reason">操作原因（必填）</label>
+          <input id="id_acc_reason" type="text" name="reason" maxlength="500" required placeholder="例如：违规停用账号、强制退出异常登录或调整管理员权限">
+          <span class="c-field-help">所有账号权限和状态调整都会记录在操作日志中；为防止站点锁死，系统禁止撤销最后一名超级管理员。</span>
+        </div>
         {% if not console_reauth_valid %}
           <div class="c-field"><label for="id_acc_pwd">管理员密码</label><input id="id_acc_pwd" type="password" name="current_password" required></div>
         {% endif %}
         <div class="c-actions">
           {% if target.status == 'ACTIVE' %}
-            <button type="submit" name="action" value="suspend" class="c-btn c-btn-danger c-btn-sm" data-confirm="确认停用成员 {{ target.username }} 并立即吊销其全部会话？">停用账户并下线</button>
+            <button type="submit" name="action" value="suspend" class="c-btn c-btn-danger c-btn-sm" data-confirm="确认停用成员 {{ target.username }} 并强制退出其在所有设备上的登录？停用后该成员将无法继续登录发帖。">停用账号并下线</button>
           {% elif target.status == 'SUSPENDED' %}
-            <button type="submit" name="action" value="activate" class="c-btn c-btn-sm">恢复激活</button>
+            <button type="submit" name="action" value="activate" class="c-btn c-btn-sm">恢复账号正常</button>
           {% endif %}
-          <button type="submit" name="action" value="force_logout" class="c-btn c-btn-sec c-btn-sm" data-confirm="确认强制撤销该账号所有设备的登录会话？">强制全端下线</button>
+          <button type="submit" name="action" value="force_logout" class="c-btn c-btn-sec c-btn-sm" data-confirm="确认强制退出该账号在所有设备上的登录状态？成员需要重新输入密码登录。">强制退出全部设备</button>
           {% if not target.is_superuser %}
-            <button type="submit" name="action" value="grant_su" class="c-btn c-btn-sec c-btn-sm" data-confirm="高危授权：确认授予 {{ target.username }} 超级管理员权限？">授予超级管理员</button>
+            <button type="submit" name="action" value="grant_su" class="c-btn c-btn-sec c-btn-sm" data-confirm="高风险授权：授予超级管理员后，{{ target.username }} 将拥有整套管理后台的最高权限，确认继续？">设为超级管理员</button>
           {% else %}
-            <button type="submit" name="action" value="revoke_su" class="c-btn c-btn-danger c-btn-sm" data-confirm="高危操作：确认撤销 {{ target.username }} 的超级管理员权限？系统不允许撤销最后一位。">撤销超级管理员</button>
+            <button type="submit" name="action" value="revoke_su" class="c-btn c-btn-danger c-btn-sm" data-confirm="高风险操作：确认取消 {{ target.username }} 的超级管理员权限？系统不会允许取消最后一名活跃超管。">取消超级管理员</button>
           {% endif %}
         </div>
       </form>
     </section>
 
     <section class="c-card">
-      <div class="c-card-head"><h2>站级与节点版主角色授权</h2></div>
+      <div class="c-card-head"><h2>版主与管理角色分配</h2></div>
       <form method="post" action="{% url 'console:user-detail' target.pk %}" class="c-form">
         {% csrf_token %}
         <div class="c-form-grid">
           <div class="c-field">
-            <label for="id_site_role">站级角色</label>
+            <label for="id_site_role">全站管理角色</label>
             <select id="id_site_role" name="role">
-              <option value="MODERATOR">SITE MODERATOR（全站内容审核）</option>
-              <option value="ADMIN">SITE ADMIN（全站管理审核）</option>
+              <option value="MODERATOR">全站版主（可处理全站内容审核与举报）</option>
+              <option value="ADMIN">全站管理员（全站内容审核与日常治理）</option>
             </select>
           </div>
           <div class="c-field">
-            <label for="id_node_id">或节点版主目标版块</label>
+            <label for="id_node_id">或指定讨论版块（用于版块版主）</label>
             <select id="id_node_id" name="node_id">
-              {% for n in nodes %}<option value="{{ n.pk }}">{{ n.name }} ({{ n.slug }})</option>{% endfor %}
+              {% for n in nodes %}<option value="{{ n.pk }}">{{ n.name }}</option>{% endfor %}
             </select>
           </div>
         </div>
-        <div class="c-field"><label for="id_role_reason">授权原因</label><input id="id_role_reason" type="text" name="reason" maxlength="500" required placeholder="说明角色授予或撤销原因"></div>
+        <div class="c-field"><label for="id_role_reason">授权或撤销原因（必填）</label><input id="id_role_reason" type="text" name="reason" maxlength="500" required placeholder="例如：任命为测评版块版主"></div>
         {% if not console_reauth_valid %}
           <div class="c-field"><label for="id_role_pwd">管理员密码</label><input id="id_role_pwd" type="password" name="current_password" required></div>
         {% endif %}
         <div class="c-actions">
-          <button type="submit" name="action" value="grant_site_role" class="c-btn c-btn-sm">授予站级角色</button>
-          <button type="submit" name="action" value="revoke_site_role" class="c-btn c-btn-sec c-btn-sm">撤销站级角色</button>
-          <button type="submit" name="action" value="grant_node_mod" class="c-btn c-btn-sm">设为节点版主</button>
-          <button type="submit" name="action" value="revoke_node_mod" class="c-btn c-btn-sec c-btn-sm">撤销节点版主</button>
+          <button type="submit" name="action" value="grant_site_role" class="c-btn c-btn-sm">授予全站角色</button>
+          <button type="submit" name="action" value="revoke_site_role" class="c-btn c-btn-sec c-btn-sm">收回全站角色</button>
+          <button type="submit" name="action" value="grant_node_mod" class="c-btn c-btn-sm">设为版块版主</button>
+          <button type="submit" name="action" value="revoke_node_mod" class="c-btn c-btn-sec c-btn-sm">取消版块版主</button>
         </div>
       </form>
       {% if grants %}
-        <p class="c-page-sub">当前有效授权：{% for g in grants %}<span class="c-badge">{{ g.scope_type }}{% if g.node %}:{{ g.node.name }}{% endif %} · {{ g.role }}</span> {% endfor %}</p>
+        <p class="c-page-sub">当前已获授权：{% for g in grants %}<span class="c-badge">{% if g.node %}{{ g.node.name }} 版块版主{% elif g.role == 'ADMIN' %}全站管理员{% else %}全站版主{% endif %}</span> {% endfor %}</p>
       {% endif %}
     </section>
   </div>
 
   <section class="c-card">
     <div class="c-card-head">
-      <h2>钱包与等级经账本调整（当前 Lv.{{ wallet.level|default:0 }} · 鸡腿 {{ wallet.drumsticks|default:0 }} · EXP {{ wallet.experience|default:0 }}）</h2>
+      <h2>调整鸡腿与成长经验（当前 Lv.{{ wallet.level|default:0 }} · 鸡腿 {{ wallet.drumsticks|default:0 }} · 经验 {{ wallet.experience|default:0 }}）</h2>
     </div>
     <form method="post" action="{% url 'console:user-detail' target.pk %}" class="c-form">
       {% csrf_token %}
       <input type="hidden" name="action" value="adjust_wallet">
       <input type="hidden" name="idempotency_key" value="{{ idem_token }}">
       <div class="c-form-grid-3">
-        <div class="c-field"><label for="id_d_drum">鸡腿增减（可负，不可扣至负余额）</label><input id="id_d_drum" type="number" name="delta_drumsticks" value="0" min="-100000" max="100000"></div>
-        <div class="c-field"><label for="id_d_exp">经验增减（重算 Lv.0–Lv.6）</label><input id="id_d_exp" type="number" name="delta_experience" value="0" min="-100000" max="100000"></div>
-        <div class="c-field"><label for="id_eco_reason">账本审计备注（必填）</label><input id="id_eco_reason" type="text" name="reason" maxlength="500" required placeholder="例如：活动奖励发放"></div>
+        <div class="c-field"><label for="id_d_drum">鸡腿增减数量（可填负数扣减，不能扣成负余额）</label><input id="id_d_drum" type="number" name="delta_drumsticks" value="0" min="-100000" max="100000"></div>
+        <div class="c-field"><label for="id_d_exp">经验增减数值（提交后自动重算等级）</label><input id="id_d_exp" type="number" name="delta_experience" value="0" min="-100000" max="100000"></div>
+        <div class="c-field"><label for="id_eco_reason">调整说明（必填）</label><input id="id_eco_reason" type="text" name="reason" maxlength="500" required placeholder="例如：优质测评文章官方奖励"></div>
       </div>
       {% if not console_reauth_valid %}
         <div class="c-field"><label for="id_eco_pwd">管理员密码</label><input id="id_eco_pwd" type="password" name="current_password" required></div>
       {% endif %}
-      <div class="c-actions"><button type="submit" class="c-btn c-btn-sm" data-confirm="确认执行不可变账本调整？将通过 ADMIN_ADJUST 写入流水并审计。">提交账本调整</button></div>
+      <div class="c-actions"><button type="submit" class="c-btn c-btn-sm" data-confirm="确认执行鸡腿与经验调整？提交后将立即生效并记录一条不可删改的收支明细。">确认调整余额</button></div>
     </form>
   </section>
 
   <div class="c-grid-2">
     <section class="c-card">
-      <div class="c-card-head"><h2>近期安全事件</h2></div>
+      <div class="c-card-head"><h2>近期账号安全记录</h2></div>
       <div class="c-table-wrap">
         <table class="c-table">
-          <thead><tr><th>时间</th><th>事件</th><th>掩码网段</th></tr></thead>
+          <thead><tr><th>时间</th><th>安全事件</th><th>来源网段（已脱敏）</th></tr></thead>
           <tbody>
             {% for ev in sec_events %}
-              <tr><td class="mono">{{ ev.created_at|date:"Y-m-d H:i" }}</td><td class="mono">{{ ev.kind }}</td><td class="mono">{{ ev.ip_net_masked|default:"-" }}</td></tr>
+              <tr><td class="mono">{{ ev.created_at|date:"Y-m-d H:i" }}</td><td>{{ ev.kind|security_event_label }}</td><td class="mono">{{ ev.ip_net_masked|default:"-" }}</td></tr>
             {% empty %}
-              <tr><td colspan="3" class="c-empty">暂无安全事件。</td></tr>
+              <tr><td colspan="3" class="c-empty">暂无账号安全记录。</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -113,15 +117,15 @@
     </section>
 
     <section class="c-card">
-      <div class="c-card-head"><h2>近期鸡腿流水</h2></div>
+      <div class="c-card-head"><h2>近期鸡腿收支明细</h2></div>
       <div class="c-table-wrap">
         <table class="c-table">
-          <thead><tr><th>时间</th><th>类型</th><th>鸡腿</th><th>EXP</th><th>余额</th></tr></thead>
+          <thead><tr><th>时间</th><th>明细类型</th><th>鸡腿</th><th>经验</th><th>结余</th></tr></thead>
           <tbody>
             {% for row in ledger %}
               <tr><td class="mono">{{ row.created_at|date:"m-d H:i" }}</td><td>{{ row.get_kind_display }}</td><td class="mono">{{ row.delta_drumsticks }}</td><td class="mono">{{ row.delta_experience }}</td><td class="mono">{{ row.balance_after }}</td></tr>
             {% empty %}
-              <tr><td colspan="5" class="c-empty">暂无流水。</td></tr>
+              <tr><td colspan="5" class="c-empty">暂无鸡腿收支明细。</td></tr>
             {% endfor %}
           </tbody>
         </table>

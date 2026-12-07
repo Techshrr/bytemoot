@@ -1,12 +1,12 @@
 {% extends "console/base.html" %}
 {% load console_tags %}
-{% block console_title %}全站与 SEO 设置{% endblock %}
-{% block breadcrumb %}全站与 SEO 设置{% endblock %}
+{% block console_title %}全站与搜索设置{% endblock %}
+{% block breadcrumb %}全站与搜索设置{% endblock %}
 {% block console_content %}
   <div class="c-page-head">
     <div>
-      <h1>全站品牌、SEO 与运行设置</h1>
-      <p class="c-page-sub">PostgreSQL 持久化非敏感配置（当前版本 <span class="mono">v{{ site_obj.version }}</span>），提交后全节点多 Worker 即时失效缓存生效。</p>
+      <h1>全站品牌与搜索引擎设置</h1>
+      <p class="c-page-sub">修改社区名称、搜索描述、站点维护模式及搜索引擎收录开关（当前第 {{ site_obj.version }} 版），保存后立即对全部节点生效。</p>
     </div>
   </div>
 
@@ -17,91 +17,107 @@
       <input type="hidden" name="version" value="{{ site_obj.version }}">
       <div class="c-form-grid">
         <div class="c-field">
-          <label for="id_site_name">站点名称</label>
-          <input id="id_site_name" type="text" name="site_name" maxlength="80" required value="{{ site_obj.site_name }}">
+          <label for="id_site_name">社区名称</label>
+          <input id="id_site_name" type="text" name="site_name" maxlength="80" required value="{{ site_obj.site_name }}" placeholder="例如：ByteMoot">
+          <span class="c-field-help">显示在网页顶部导航、浏览器标签页与邮件抬头中。</span>
         </div>
         <div class="c-field">
-          <label for="id_legal_version">法律文档版本标识</label>
-          <input id="id_legal_version" type="text" name="legal_version" maxlength="32" required value="{{ site_obj.legal_version }}">
+          <label for="id_legal_version">条款与协议版本号</label>
+          <input id="id_legal_version" type="text" name="legal_version" maxlength="32" required value="{{ site_obj.legal_version }}" placeholder="例如：v1.0-draft">
+          <span class="c-field-help">标注服务条款与隐私准则当前审阅版本，正式签发前请保留草案标识。</span>
         </div>
       </div>
 
       <div class="c-field">
-        <label for="id_site_description">站点摘要与 SEO 描述</label>
-        <input id="id_site_description" type="text" name="site_description" maxlength="200" required value="{{ site_obj.site_description }}">
+        <label for="id_site_description">社区简介与搜索摘要</label>
+        <input id="id_site_description" type="text" name="site_description" maxlength="200" required value="{{ site_obj.site_description }}" placeholder="一句话介绍社区定位与核心内容">
+        <span class="c-field-help">用于社区欢迎卡片展示及搜索引擎结果页摘要。</span>
       </div>
 
       <div class="c-form-grid">
         <div class="c-field">
-          <label for="id_site_keywords">全站 SEO 关键词（逗号分隔）</label>
+          <label for="id_site_keywords">全站搜索关键词（英文逗号分隔）</label>
           <input id="id_site_keywords" type="text" name="site_keywords" maxlength="240" value="{{ site_obj.site_keywords }}" placeholder="例如：VPS测评,基础设施,极客社区,担保交易">
         </div>
         <div class="c-field">
-          <label for="id_default_locale">默认区域语言</label>
+          <label for="id_default_locale">默认界面语言</label>
           <input id="id_default_locale" type="text" name="default_locale" maxlength="16" required value="{{ site_obj.default_locale }}">
         </div>
       </div>
 
       <div class="c-field">
-        <label for="id_footer_notice">页脚底部声明 / 版权扩展文案</label>
-        <input id="id_footer_notice" type="text" name="footer_notice" maxlength="200" value="{{ site_obj.footer_notice }}" placeholder="留空时显示默认 All Rights Reserved 文案">
+        <label for="id_footer_notice">页脚底部版权说明</label>
+        <input id="id_footer_notice" type="text" name="footer_notice" maxlength="200" value="{{ site_obj.footer_notice }}" placeholder="留空时显示默认版权年份与社区名称">
       </div>
 
       <div class="c-form-grid">
         <label class="c-check-row">
           <input type="checkbox" name="maintenance_mode"{% if site_obj.maintenance_mode %} checked{% endif %}>
-          <span>开启全站维护模式（普通访客返回 HTTP 503；超管控制台不受锁定）</span>
+          <span>开启全站维护模式（普通访客与成员暂不可访问，超级管理员仍可登录后台恢复）</span>
         </label>
         <label class="c-check-row">
           <input type="checkbox" name="robots_indexing_enabled"{% if site_obj.robots_indexing_enabled %} checked{% endif %}>
-          <span>允许搜索引擎与 llms.txt 索引（部署层允许：{{ deploy_robots_allowed|yesno:"是,否(需设置 DJANGO_ALLOW_ROBOTS_INDEXING=1)" }}）</span>
+          <span>允许搜索引擎与 AI 助手收录公开内容（服务器开关：{{ deploy_robots_allowed|yesno:"已放行,未开启（需在服务器配置中开启）" }}）</span>
         </label>
       </div>
 
       <div class="c-form-grid">
         <div class="c-field">
-          <label for="id_reason">变更原因（必填审计记录）</label>
-          <input id="id_reason" type="text" name="reason" maxlength="500" required placeholder="请说明修改站点配置的原因">
+          <label for="id_reason">修改原因（必填，记入操作日志）</label>
+          <input id="id_reason" type="text" name="reason" maxlength="500" required placeholder="例如：更新首页社区描述或开启临时维护">
         </div>
         {% if not console_reauth_valid %}
           <div class="c-field">
-            <label for="id_cur_pwd">当前管理员密码（首次敏感操作验证）</label>
+            <label for="id_cur_pwd">管理员密码（安全核验）</label>
             <input id="id_cur_pwd" type="password" name="current_password" maxlength="256" required autocomplete="current-password">
           </div>
         {% endif %}
       </div>
 
       <div class="c-actions">
-        <button type="submit" class="c-btn" data-confirm="确认保存站点品牌、SEO 与运行设置？开启维护模式将使普通访客返回 503。">保存站点设置</button>
+        <button type="submit" class="c-btn" data-confirm="确认保存全站设置？如果勾选了维护模式，普通用户将立即收到维护提示。">保存全站设置</button>
       </div>
     </form>
+
+    <details class="c-tech-details">
+      <summary>技术详情</summary>
+      <ul>
+        <li>索引放行需同时满足后台开关与服务端 <code>DJANGO_ALLOW_ROBOTS_INDEXING=1</code>（当前服务端状态：<code>{{ deploy_robots_allowed }}</code>）。</li>
+        <li>配置持久化存储于主数据库单行设置表（乐观锁版本 <code>v{{ site_obj.version }}</code>）。</li>
+      </ul>
+    </details>
   </section>
 
   <section class="c-card">
-    <div class="c-card-head"><h2>站点配置历史快照与安全回滚</h2></div>
+    <div class="c-card-head"><h2>历史修改记录与恢复</h2></div>
     {% if history %}
       <div class="c-table-wrap">
         <table class="c-table">
-          <thead><tr><th>日志 ID</th><th>时间</th><th>操作人</th><th>变更原因</th><th>旧值快照</th><th>安全回滚</th></tr></thead>
+          <thead><tr><th>记录编号</th><th>修改时间</th><th>操作人</th><th>修改原因</th><th>内容摘要</th><th>恢复设置</th></tr></thead>
           <tbody>
             {% for h in history %}
               <tr>
                 <td class="mono">#{{ h.pk }}</td>
                 <td class="mono">{{ h.created_at|date:"Y-m-d H:i" }}</td>
-                <td>{{ h.actor.username|default:"system" }}</td>
+                <td>{{ h.actor.username|default:"系统自动" }}</td>
                 <td>{{ h.reason }}</td>
-                <td class="mono">{{ h.old_values|truncatechars:70 }}</td>
+                <td>
+                  <details class="c-tech-details">
+                    <summary>查看修改前内容</summary>
+                    <pre class="c-pre">{{ h.old_values }}</pre>
+                  </details>
+                </td>
                 <td>
                   <form method="post" action="{% url 'console:settings' %}" class="c-actions">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="rollback">
                     <input type="hidden" name="version" value="{{ site_obj.version }}">
                     <input type="hidden" name="changelog_id" value="{{ h.pk }}">
-                    <input type="hidden" name="reason" value="控制台回滚至快照 #{{ h.pk }}">
+                    <input type="hidden" name="reason" value="管理员恢复历史设置记录 #{{ h.pk }}">
                     {% if not console_reauth_valid %}
-                      <input type="password" name="current_password" maxlength="256" required placeholder="密码">
+                      <input type="password" name="current_password" maxlength="256" required placeholder="输入密码确认">
                     {% endif %}
-                    <button type="submit" class="c-btn c-btn-sec c-btn-sm" data-confirm="确认回滚至日志 #{{ h.pk }} 修改前的旧配置？回滚将重新校验权限并生成新审计版本。">恢复此快照</button>
+                    <button type="submit" class="c-btn c-btn-sec c-btn-sm" data-confirm="确认恢复到第 #{{ h.pk }} 条记录修改前的配置？操作后将生成一条新日志。">恢复此版本</button>
                   </form>
                 </td>
               </tr>
@@ -110,7 +126,7 @@
         </table>
       </div>
     {% else %}
-      <div class="c-empty">暂无历史配置变更记录。</div>
+      <div class="c-empty">暂无历史配置修改记录。</div>
     {% endif %}
   </section>
 {% endblock %}

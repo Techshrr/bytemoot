@@ -217,7 +217,7 @@ def effective_turnstile_config() -> TurnstileRuntimeConfig:
             gate_auth=True,
             gate_low_level_trade=True,
             source="DEPLOY_OVERRIDE",
-            reason="部署层显式关闭 Turnstile",
+            reason="已由服务器安全配置统一关闭",
         )
 
     snap = _fetch_db_snapshot()
@@ -232,7 +232,7 @@ def effective_turnstile_config() -> TurnstileRuntimeConfig:
                 gate_auth=True,
                 gate_low_level_trade=True,
                 source="FAIL_CLOSED_DEPLOY",
-                reason="配置库暂不可用，保持部署层已启用的 Turnstile 防护",
+                reason="配置服务暂不可用，继续沿用服务器已开启的人机验证保护",
             )
         return TurnstileRuntimeConfig(
             status=STATE_UNAVAILABLE,
@@ -243,7 +243,7 @@ def effective_turnstile_config() -> TurnstileRuntimeConfig:
             gate_auth=True,
             gate_low_level_trade=True,
             source="UNAVAILABLE",
-            reason="配置库不可用",
+            reason="配置服务暂不可用",
         )
 
     integ = snap["integration"]
@@ -259,7 +259,7 @@ def effective_turnstile_config() -> TurnstileRuntimeConfig:
             gate_auth=True,
             gate_low_level_trade=True,
             source="DEPLOY",
-            reason="部署层配置已启用",
+            reason="已使用服务器安全配置开启",
         )
 
     site_key = (integ["turnstile_site_key"] or deploy_site).strip()
@@ -289,7 +289,7 @@ def effective_turnstile_config() -> TurnstileRuntimeConfig:
             gate_auth=bool(integ["turnstile_gate_auth"]),
             gate_low_level_trade=bool(integ["turnstile_gate_low_level_trade"]),
             source="SECRET_MISSING",
-            reason="缺少部署级 TURNSTILE_SECRET_KEY",
+            reason="缺少服务器端人机验证密钥",
         )
     if not site_key:
         return TurnstileRuntimeConfig(
@@ -301,7 +301,7 @@ def effective_turnstile_config() -> TurnstileRuntimeConfig:
             gate_auth=bool(integ["turnstile_gate_auth"]),
             gate_low_level_trade=bool(integ["turnstile_gate_low_level_trade"]),
             source="DB",
-            reason="已开启 Turnstile 但缺少 Site Key",
+            reason="已开启人机验证，但尚未填写站点公钥",
         )
 
     if not settings.DEBUG and any(h in ("localhost", "127.0.0.1") for h in hosts):
@@ -314,7 +314,7 @@ def effective_turnstile_config() -> TurnstileRuntimeConfig:
             gate_auth=bool(integ["turnstile_gate_auth"]),
             gate_low_level_trade=bool(integ["turnstile_gate_low_level_trade"]),
             source="DB",
-            reason="生产模式禁止在 Turnstile 允许域名中包含 localhost / 127.0.0.1",
+            reason="线上模式不允许在人机验证域名白名单中包含本地测试地址",
         )
 
     return TurnstileRuntimeConfig(
@@ -486,22 +486,22 @@ def effective_smtp_config() -> SmtpRuntimeConfig:
             reason = "TLS 与 SSL 不可同时启用"
         elif not host:
             status = STATE_MISCONFIGURED
-            reason = "缺少 SMTP Host"
+            reason = "尚未填写邮件服务器地址"
         elif port not in ALLOWED_SMTP_PORTS:
             status = STATE_MISCONFIGURED
-            reason = f"SMTP 端口 {port} 不在允许白名单 {sorted(ALLOWED_SMTP_PORTS)} 内"
+            reason = f"端口 {port} 不在系统允许的安全端口范围 {sorted(ALLOWED_SMTP_PORTS)} 内"
         elif secret_st.present and not cred_auth:
             status = STATE_MISCONFIGURED
             reason = (
-                "目标 SMTP 主机未在部署层 SMTP_ALLOWED_HOSTS 授权列表中，"
-                "安全策略已阻断发送部署级 SMTP_PASSWORD"
+                "当前邮件服务器地址未在服务器安全允许列表内，"
+                "系统已阻止向未授权地址发送邮件密码"
             )
         elif not secret_st.present and user:
             status = STATE_UNCONFIGURED
-            reason = "已填写 SMTP 用户名但缺少部署级 SMTP_PASSWORD"
+            reason = "已填写邮件账号，但服务器尚未配置邮件密码"
         else:
             status = STATE_READY
-            reason = "已使用后台非敏感配置 + SecretProvider 授权口令"
+            reason = "已采用管理后台参数与服务器托管密码"
         return SmtpRuntimeConfig(
             status=status,
             enabled=status == STATE_READY,
@@ -532,7 +532,7 @@ def effective_smtp_config() -> SmtpRuntimeConfig:
         password_ready=secret_st.present,
         source="DEPLOY",
         db_override=False,
-        reason="使用部署默认 SMTP 配置" if is_deploy_ready else "尚未在后台启用自定义 SMTP",
+        reason="使用服务器默认邮件服务配置" if is_deploy_ready else "尚未配置外发邮件服务器",
         credential_authorized=True,
         allowed_hosts=allowed_hosts,
     )

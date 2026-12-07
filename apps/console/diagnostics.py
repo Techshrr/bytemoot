@@ -155,10 +155,12 @@ def run_smtp_diagnostic(*, actor: User) -> dict:
         },
         reason="管理员执行 SMTP 测试邮件发往自身邮箱",
     )
-    return {
-        "ok": sent == 1,
-        "summary": f"已向当前管理员邮箱 {recipient} 发送测试邮件。" if sent == 1 else "SMTP 未确认接收。",
-    }
+    msg = (
+        f"已向当前管理员邮箱 {recipient} 发送测试邮件。"
+        if sent == 1
+        else "SMTP 未确认接收。"
+    )
+    return {"ok": sent == 1, "summary": msg}
 
 
 def run_turnstile_diagnostic(*, actor: User) -> dict:
@@ -243,7 +245,10 @@ def run_oauth_diagnostic(*, actor: User, provider: str, request) -> dict:
         }
     return {
         "ok": True,
-        "summary": f"{provider.title()} 已就绪且已锁定禁止同邮箱自动合号/自动注册；回调地址：{callback_url}",
+        "summary": (
+            f"{provider.title()} 已就绪且锁定禁止同邮箱自动合号/注册；"
+            f"回调地址：{callback_url}"
+        ),
     }
 
 
@@ -281,9 +286,13 @@ def run_storage_diagnostic(*, actor: User, min_age_hours: int = 24) -> dict:
         reason="管理员执行媒体存储与孤立对象只读检查",
     )
     suffix = "（已达 2000 条安全扫描上限）" if truncated else ""
+    summary = (
+        f"存储后端连通正常：登记资产 {total_assets} 个，本次巡检对象 {scanned} 个，"
+        f"未关联对象 {orphaned} 个{suffix}。"
+    )
     return {
         "ok": True,
-        "summary": f"存储后端连通正常：登记资产 {total_assets} 个，本次巡检对象 {scanned} 个，未关联对象 {orphaned} 个{suffix}。",
+        "summary": summary,
         "total_assets": total_assets,
         "scanned": scanned,
         "orphaned": orphaned,

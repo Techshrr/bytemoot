@@ -11,7 +11,6 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
-from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
@@ -597,7 +596,9 @@ def escrow_view(request):
                 )
                 feedback = {
                     "ok": True,
-                    "message": f"已发布新版担保费率策略 v{created.version}（已成立订单保持原规则不变）。",
+                    "message": (
+                        f"已发布新版担保费率策略 v{created.version}（已成立订单保持原规则不变）。"
+                    ),
                 }
             except (ValidationError, PermissionDenied, ValueError) as exc:
                 status = 400
@@ -747,7 +748,10 @@ def announcements_view(request):
                             },
                             reason="控制台切换公告启用状态并递增版本",
                         )
-                        feedback = {"ok": True, "message": f"公告 #{ann.pk} 状态已更新（v{ann.version}）。"}
+                        feedback = {
+                            "ok": True,
+                            "message": f"公告 #{ann.pk} 状态已更新（v{ann.version}）。",
+                        }
                     else:
                         title = (request.POST.get("title") or "").strip()
                         body_md = (request.POST.get("body_md") or "").strip()

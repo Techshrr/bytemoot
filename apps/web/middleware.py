@@ -69,17 +69,17 @@ class SecurityHeadersMiddleware:
                 "default-src 'self'; object-src 'none'; base-uri 'self'; "
                 f"frame-ancestors 'none'; form-action {form_action}"
             )
-        if match is not None and (
-            match.view_name == "search"
-            or (match.app_name == "console")
+        if match is not None and match.view_name == "search":
+            response["Referrer-Policy"] = "no-referrer"
+        elif match is not None and (
+            match.app_name == "console"
             or match.view_name in {
                 "manage-registration", "manage-invitations",
                 "manage-directory", "manage-announcements",
             }
         ):
-            response["Referrer-Policy"] = "no-referrer"
-            if match.app_name == "console" or match.view_name.startswith("manage-"):
-                add_never_cache_headers(response)
+            response["Referrer-Policy"] = "same-origin"
+            add_never_cache_headers(response)
         if (
             response.status_code != 200 or request.method not in {"GET", "HEAD"}
             or match is None or match.view_name not in PUBLIC_INDEXABLE_VIEWS

@@ -7,7 +7,6 @@ from django.utils.functional import SimpleLazyObject
 
 from apps.accounts.turnstile import turnstile_enabled, turnstile_site_key
 from apps.siteconfig.models import RegistrationPolicy, SiteAnnouncement, SiteSettings
-from apps.siteconfig.runtime import effective_oauth_providers
 from apps.web.client_address import client_address
 
 

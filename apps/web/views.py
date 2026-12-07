@@ -39,7 +39,6 @@ from apps.accounts.security_events import record_security_event
 from apps.accounts.services import RegistrationError, RegistrationService
 from apps.accounts.social_links import revoke_other_sessions
 from apps.accounts.turnstile import needs_trade_turnstile, verify_turnstile_token
-from apps.siteconfig.runtime import effective_oauth_providers
 from apps.accounts.verification import (
     EmailVerificationError,
     confirm_email_verification,
@@ -120,6 +119,7 @@ from apps.search.services import (
 )
 from apps.siteconfig.indexing import indexing_enabled
 from apps.siteconfig.models import RegistrationPolicy
+from apps.siteconfig.runtime import effective_oauth_providers
 from apps.siteconfig.services import PolicyConflict, update_registration_policy
 from apps.web.client_address import client_address, client_network_key
 from apps.web.context_processors import load_site_and_announcement

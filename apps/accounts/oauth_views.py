@@ -22,11 +22,10 @@ from django.views.decorators.http import require_http_methods, require_safe
 from redis.exceptions import RedisError
 from requests import RequestException
 
-from common.client_address import client_address
-from common.rate_limit import auth_budget as _auth_budget
-
 from apps.siteconfig.runtime import effective_oauth_providers
 from apps.siteconfig.secrets import get_secret_raw_for_integration
+from common.client_address import client_address
+from common.rate_limit import auth_budget as _auth_budget
 
 from .models import SecurityEvent
 from .security_events import record_security_event

@@ -13,6 +13,7 @@ from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.paginator import Paginator
 from django.db import connection
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -73,7 +74,11 @@ EMAIL_TEMPLATE_SPECS = (
         "第三方登录绑定/解绑提醒",
         {"heading": "已绑定 GitHub 登录方式", "action_mode": "linked", "provider_label": "GitHub"},
     ),
-    ("moderation_hidden", "内容审核隐藏通知", {"heading": "社区内容状态变更通知", "kind_label": "主题"}),
+    (
+        "moderation_hidden",
+        "内容审核隐藏通知",
+        {"heading": "社区内容状态变更通知", "kind_label": "主题"},
+    ),
     (
         "escrow_status",
         "担保交易状态变迁通知",
@@ -177,7 +182,7 @@ def reauth(request):
                 reason="管理员完成 Console 近期身份重认证",
             )
             return redirect(next_url)
-        status = 400
+        status = 403
         feedback = {"ok": False, "message": "当前管理员密码校验失败。"}
         record_security_event(
             request.user.pk,
@@ -232,7 +237,10 @@ def settings_view(request):
                         reason=reason or "管理员执行配置回滚",
                         expected_version=expected_ver,
                     )
-                    feedback = {"ok": True, "message": f"已安全回滚站点设置（当前 v{site_obj.version}）。"}
+                    feedback = {
+                        "ok": True,
+                        "message": f"已安全回滚站点设置（当前 v{site_obj.version}）。",
+                    }
                 else:
                     site_obj = update_site_settings(
                         actor=request.user,
@@ -249,7 +257,10 @@ def settings_view(request):
                             request.POST.get("robots_indexing_enabled") == "on"
                         ),
                     )
-                    feedback = {"ok": True, "message": f"站点与 SEO 配置已更新（v{site_obj.version}）。"}
+                    feedback = {
+                        "ok": True,
+                        "message": f"站点与 SEO 配置已更新（v{site_obj.version}）。",
+                    }
             except PolicyConflict:
                 status = 409
                 feedback = {"ok": False, "message": "配置已被其他操作更新，请刷新后重试。"}

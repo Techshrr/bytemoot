@@ -279,7 +279,7 @@ def test_no_secret_leak_in_console_html_or_audit_and_headers():
         ):
             resp = c.get(reverse(route_name))
             assert resp.status_code == 200
-            assert resp["Referrer-Policy"] == "no-referrer"
+            assert resp["Referrer-Policy"] == "same-origin"
             assert "no-store" in resp["Cache-Control"]
             body = resp.content.decode("utf-8")
             assert "super-secret-turnstile-999" not in body
@@ -309,7 +309,7 @@ def test_legacy_manage_endpoints_and_admin_adjust_wallet_guards():
     sc.force_login(su)
     reg_resp = sc.get(reverse("manage-registration"))
     assert reg_resp.status_code == 200
-    assert reg_resp["Referrer-Policy"] == "no-referrer"
+    assert reg_resp["Referrer-Policy"] == "same-origin"
     assert "no-store" in reg_resp["Cache-Control"]
 
     # Service-layer non-superuser check & bounds on admin_adjust_wallet.

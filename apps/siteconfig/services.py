@@ -252,7 +252,9 @@ def update_integration_config(
                 .get("client_id", "")
             )
             if not sec.present or not cid:
-                raise ValidationError(f"启用 {prov.title()} 登录前必须配置 Client ID 与部署 Secret。")
+                raise ValidationError(
+                    f"启用 {prov.title()} 登录前必须配置 Client ID 与部署 Secret。"
+                )
 
     if cfg.smtp_enabled:
         if cfg.smtp_use_tls and cfg.smtp_use_ssl:

@@ -493,7 +493,7 @@ def effective_smtp_config() -> SmtpRuntimeConfig:
         elif secret_st.present and not cred_auth:
             status = STATE_MISCONFIGURED
             reason = (
-                "当前邮件服务器地址未在服务器安全允许列表内，"
+                "当前邮件服务器地址未在服务器安全允许列表（SMTP_ALLOWED_HOSTS）内，"
                 "系统已阻止向未授权地址发送邮件密码"
             )
         elif not secret_st.present and user:

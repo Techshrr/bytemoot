@@ -9,11 +9,12 @@ import pytest
 from django.db import connection
 
 from apps.accounts.models import User
+from apps.accounts.services import RegistrationService
 from apps.discussions.models import Topic
 from apps.economy.models import LedgerEntry
 from apps.escrow.models import EscrowEvent, EscrowOrder
 from apps.nodes.models import Group, Node
-from apps.siteconfig.models import ChangeLog
+from apps.siteconfig.models import ChangeLog, RegistrationPolicy
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -50,11 +51,26 @@ def _open_role_conn(user: str, password: str) -> psycopg.Connection:
     )
 
 
+def _create_member(username: str, email: str, password: str) -> User:
+    pol, _ = RegistrationPolicy.objects.get_or_create(pk=1)
+    prev_mode, prev_flag = pol.mode, pol.email_signup_enabled
+    RegistrationPolicy.objects.filter(pk=1).update(mode="OPEN", email_signup_enabled=True)
+    try:
+        u = RegistrationService.register_email(username=username, email=email, password=password)
+    finally:
+        RegistrationPolicy.objects.filter(pk=1).update(
+            mode=prev_mode, email_signup_enabled=prev_flag
+        )
+    User.objects.filter(pk=u.pk).update(status=User.Status.ACTIVE, is_active=True)
+    u.refresh_from_db()
+    return u
+
+
 def test_postgres_role_separation_and_negative_tamper_boundaries():
     su = User.objects.create_superuser(
         username="dbsecsu", email="dbsecsu@example.test", password="DbSec-Password-99!"
     )
-    member = User.objects.create_user(
+    member = _create_member(
         username="dbsecmem", email="dbsecmem@example.test", password="DbSec-Password-99!"
     )
     grp, _ = Group.objects.get_or_create(slug="dbsec-g", defaults={"name": "DbSecG"})

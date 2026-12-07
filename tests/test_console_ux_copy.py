@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.accounts.services import RegistrationService
 from apps.discussions.models import Reply, Topic
 from apps.economy.models import LedgerEntry
 from apps.escrow.models import EscrowOrder
@@ -92,6 +93,21 @@ def _extract_visible_text(raw_html: str) -> str:
     return html.unescape(re.sub(r"\s+", " ", cleaned)).strip()
 
 
+def _create_member(username: str, email: str) -> User:
+    pol, _ = RegistrationPolicy.objects.get_or_create(pk=1)
+    prev_mode, prev_flag = pol.mode, pol.email_signup_enabled
+    RegistrationPolicy.objects.filter(pk=1).update(mode="OPEN", email_signup_enabled=True)
+    try:
+        u = RegistrationService.register_email(username=username, email=email, password=PASSWORD)
+    finally:
+        RegistrationPolicy.objects.filter(pk=1).update(
+            mode=prev_mode, email_signup_enabled=prev_flag
+        )
+    User.objects.filter(pk=u.pk).update(status=User.Status.ACTIVE, is_active=True)
+    u.refresh_from_db()
+    return u
+
+
 def test_all_console_pages_use_unified_chinese_copy_and_hide_engineering_jargon():
     SiteSettings.objects.get_or_create(pk=1)
     RegistrationPolicy.objects.get_or_create(pk=1)
@@ -101,10 +117,7 @@ def test_all_console_pages_use_unified_chinese_copy_and_hide_engineering_jargon(
         username="uxauditadmin", email="uxauditadmin@example.test", password=PASSWORD
     )
     User.objects.filter(pk=su.pk).update(status=User.Status.ACTIVE, is_active=True)
-    member = User.objects.create_user(
-        username="uxauditmem", email="uxauditmem@example.test", password=PASSWORD
-    )
-    User.objects.filter(pk=member.pk).update(status=User.Status.ACTIVE, is_active=True)
+    member = _create_member(username="uxauditmem", email="uxauditmem@example.test")
 
     grp, _ = Group.objects.get_or_create(slug="ux-g", defaults={"name": "测评交流"})
     node, _ = Node.objects.get_or_create(slug="ux-n", defaults={"group": grp, "name": "VPS 测评"})

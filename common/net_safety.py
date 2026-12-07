@@ -57,17 +57,19 @@ def validate_outbound_target(
     port: int,
     *,
     allowed_ports: frozenset[int],
+    allow_deploy_local: bool = False,
 ) -> tuple[bool, str, str | None]:
-    """Validate target host/port and ensure ALL resolved DNS records are globally routable."""
+    """Validate target host/port and ensure resolved DNS records satisfy safety policy."""
     if not is_clean_hostname(host):
         return False, "目标主机为空、过长或包含非法控制字符。", None
     clean_host = host.strip().lower().rstrip(".")
     if not clean_host:
         return False, "目标主机不能为空。", None
-    if port not in allowed_ports:
+    if not allow_deploy_local and port not in allowed_ports:
         return False, f"目标端口 {port} 不在安全白名单 {sorted(allowed_ports)} 内。", None
+    allow_local = allow_deploy_local or allow_local_diagnostics()
     if clean_host in _FORBIDDEN_HOSTNAMES or clean_host.endswith(".localhost"):
-        if not allow_local_diagnostics():
+        if not allow_local:
             return False, "安全策略拒绝访问本机或内部保留域名。", None
 
     try:
@@ -76,7 +78,7 @@ def validate_outbound_target(
         literal = None
 
     if literal is not None:
-        if is_forbidden_ip(literal) and not allow_local_diagnostics():
+        if is_forbidden_ip(literal) and not allow_local:
             return False, "安全策略拦截了对内网、回环或云元数据地址的访问。", None
         return True, "", str(literal)
 
@@ -94,7 +96,7 @@ def validate_outbound_target(
             parsed = ipaddress.ip_address(raw_ip)
         except ValueError:
             return False, "目标域名返回了非法 IP 地址。", None
-        if is_forbidden_ip(parsed) and not allow_local_diagnostics():
+        if is_forbidden_ip(parsed) and not allow_local:
             return False, "DNS 解析结果包含受禁内网或保留地址（已阻断 SSRF 风险）。", None
         if first_ip is None:
             first_ip = str(parsed)

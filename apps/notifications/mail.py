@@ -67,7 +67,10 @@ class MailService:
             )
 
         ok, err, resolved_ip = validate_outbound_target(
-            smtp_cfg.host, int(smtp_cfg.port), allowed_ports=ALLOWED_SMTP_PORTS
+            smtp_cfg.host,
+            int(smtp_cfg.port),
+            allowed_ports=ALLOWED_SMTP_PORTS,
+            allow_deploy_local=not smtp_cfg.db_override,
         )
         if not ok or not resolved_ip:
             raise RuntimeError(err or "SMTP outbound target rejected by security policy.")

@@ -607,7 +607,7 @@ def email_view(request):
     outbox_page = Paginator(outbox_qs, 25).get_page(request.GET.get("page"))
     notif_stats = {
         "total": Notification.objects.count(),
-        "unread": Notification.objects.filter(is_read=False).count(),
+        "unread": Notification.objects.filter(read_at__isnull=True).count(),
     }
 
     preview_spec = next(

@@ -1,0 +1,46 @@
+{% extends "console/base.html" %}
+{% block console_title %}近期重认证{% endblock %}
+{% block breadcrumb %}敏感操作重认证{% endblock %}
+{% block console_content %}
+  <div class="c-card c-reauth-card">
+    <div class="c-card-head">
+      <h2>验证超级管理员当前密码</h2>
+    </div>
+    <p class="c-page-sub">修改全站配置、管理账户权限、调整经济账本或发送诊断测试前，需要确认你的 15 分钟安全操作窗口。</p>
+    <form method="post" action="{% url 'console:reauth' %}" class="c-form">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <div class="c-field">
+        <label for="id_reauth_password">当前管理员密码</label>
+        <input id="id_reauth_password" name="password" type="password" required maxlength="256" autocomplete="current-password" placeholder="输入密码以开启 15 分钟重认证窗口">
+      </div>
+      <div class="c-actions">
+        <button type="submit" class="c-btn">确认并解锁控制台写操作</button>
+        <a class="c-btn c-btn-sec" href="{% url 'console:dashboard' %}">取消</a>
+      </div>
+    </form>
+  </div>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>当前账号近期安全事件</h2></div>
+    {% if events %}
+      <div class="c-table-wrap">
+        <table class="c-table">
+          <thead><tr><th>时间</th><th>事件类型</th><th>掩码网段</th><th>元数据</th></tr></thead>
+          <tbody>
+            {% for ev in events %}
+              <tr>
+                <td class="mono">{{ ev.created_at|date:"Y-m-d H:i" }}</td>
+                <td class="mono">{{ ev.kind }}</td>
+                <td class="mono">{{ ev.ip_net_masked|default:"-" }}</td>
+                <td class="mono">{{ ev.metadata }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="c-empty">暂无最近安全事件。</div>
+    {% endif %}
+  </section>
+{% endblock %}

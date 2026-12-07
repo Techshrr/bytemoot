@@ -3,9 +3,12 @@
 import re
 
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
+from allauth.socialaccount.models import SocialApp
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import validate_email
 from django.views.decorators.debug import sensitive_variables
+
+from apps.siteconfig.runtime import effective_oauth_providers
 
 from .models import User
 from .services import RegistrationError, VerifiedSocialIdentity
@@ -49,6 +52,31 @@ def identity_from_callback(sociallogin):
 
 class ClosedSocialAccountAdapter(DefaultSocialAccountAdapter):
     """Keep upstream automatic writes disabled until routed callbacks are enabled."""
+
+    def list_apps(self, request, provider=None, client_id=None):
+        providers = effective_oauth_providers()
+        apps = []
+        for prov_id, cfg in providers.items():
+            if provider and prov_id != provider:
+                continue
+            app_cfg = cfg.get("APP") or {}
+            cid = app_cfg.get("client_id", "")
+            if client_id and cid != client_id:
+                continue
+            apps.append(
+                SocialApp(
+                    provider=prov_id,
+                    provider_id=prov_id,
+                    name=prov_id,
+                    client_id=cid,
+                    secret=app_cfg.get("secret", ""),
+                    key=app_cfg.get("key", ""),
+                    settings=cfg,
+                )
+            )
+        if apps:
+            return apps
+        return super().list_apps(request, provider=provider, client_id=client_id)
 
     def is_open_for_signup(self, request, sociallogin):
         return False

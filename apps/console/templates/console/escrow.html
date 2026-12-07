@@ -1,0 +1,99 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}担保交易与费率版本{% endblock %}
+{% block breadcrumb %}担保交易与费率版本{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>全站担保订单监管与版本化费率策略</h1>
+      <p class="c-page-sub">新发布规则生成不可变版本 <code>escrow_policy_version</code>，已成立订单永久保持创建时适用费率与验机期，绝不追溯改写。</p>
+    </div>
+  </div>
+
+  <section class="c-card">
+    <div class="c-card-head">
+      <h2>全站担保订单台账（经订单工作台执行付款核验与仲裁裁决）</h2>
+    </div>
+    <form method="get" class="c-filter-bar">
+      <input type="search" name="q" value="{{ q }}" placeholder="搜索单号 BM-ESC-... 或买卖方用户名">
+      <select name="status" aria-label="按订单状态筛选">
+        <option value="">全部状态</option>
+        {% for val, label in statuses %}<option value="{{ val }}"{% if st_filter == val %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="c-btn">筛选订单</button>
+    </form>
+
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>单号</th><th>规则版本</th><th>买方 / 卖方</th><th>金额 / 手续费</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+          {% for o in page %}
+            <tr>
+              <td class="mono"><a href="{% url 'escrow-detail' o.pk %}"><strong>{{ o.order_no }}</strong></a></td>
+              <td class="mono">{% if o.policy_version %}v{{ o.policy_version.version }}{% else %}v1(基线){% endif %}</td>
+              <td>{{ o.buyer.username }} → {{ o.seller.username }}</td>
+              <td class="mono">{{ o.amount_display }} / {{ o.fee_display }}</td>
+              <td><span class="c-badge is-{{ o.status|status_tone }}">{{ o.get_status_display }}</span></td>
+              <td><a class="c-btn c-btn-sec c-btn-sm" href="{% url 'escrow-detail' o.pk %}">进入专员工作台</a></td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="c-empty">暂无匹配的担保订单。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="c-card">
+    <div class="c-card-head">
+      <h2>发布新版担保费率与门槛规则（当前生效：{% if active_policy %}v{{ active_policy.version }}{% else %}默认 v1 基线{% endif %}）</h2>
+    </div>
+    <form method="post" action="{% url 'console:escrow' %}" class="c-form">
+      {% csrf_token %}
+      <div class="c-form-grid-3">
+        <div class="c-field"><label for="id_micro_fee">小额档固定费（分）</label><input id="id_micro_fee" type="number" name="micro_fee_cents" value="{{ active_policy.micro_fee_cents|default:500 }}"></div>
+        <div class="c-field"><label for="id_std_bps">常规档费率（基点 250=2.5%）</label><input id="id_std_bps" type="number" name="standard_rate_bps" value="{{ active_policy.standard_rate_bps|default:250 }}"></div>
+        <div class="c-field"><label for="id_std_min">常规档下限 / 上限（分）</label><div class="c-actions"><input type="number" name="standard_min_cents" value="{{ active_policy.standard_min_cents|default:600 }}" aria-label="常规下限"><input type="number" name="standard_max_cents" value="{{ active_policy.standard_max_cents|default:5000 }}" aria-label="常规上限"></div></div>
+      </div>
+      <div class="c-form-grid-3">
+        <div class="c-field"><label for="id_lrg_bps">大额档费率（基点 200=2.0%）</label><input id="id_lrg_bps" type="number" name="large_rate_bps" value="{{ active_policy.large_rate_bps|default:200 }}"></div>
+        <div class="c-field"><label for="id_lrg_min">大额档下限 / 上限（分）</label><div class="c-actions"><input type="number" name="large_min_cents" value="{{ active_policy.large_min_cents|default:5000 }}" aria-label="大额下限"><input type="number" name="large_max_cents" value="{{ active_policy.large_max_cents|default:18000 }}" aria-label="大额上限"></div></div>
+        <div class="c-field"><label for="id_ent_bps">超大额档费率（基点 150=1.5%）</label><input id="id_ent_bps" type="number" name="enterprise_rate_bps" value="{{ active_policy.enterprise_rate_bps|default:150 }}"></div>
+      </div>
+      <div class="c-form-grid-3">
+        <div class="c-field"><label for="id_ent_min">超大额下限 / 封顶（分）</label><div class="c-actions"><input type="number" name="enterprise_min_cents" value="{{ active_policy.enterprise_min_cents|default:18000 }}" aria-label="超大额下限"><input type="number" name="enterprise_max_cents" value="{{ active_policy.enterprise_max_cents|default:30000 }}" aria-label="超大额封顶"></div></div>
+        <div class="c-field"><label for="id_lv3_disc">Lv.3-4 / Lv.5-6 减免百分比</label><div class="c-actions"><input id="id_lv3_disc" type="number" name="lv3_discount_pct" value="{{ active_policy.lv3_discount_pct|default:10 }}" aria-label="Lv3折扣"><input type="number" name="lv5_discount_pct" value="{{ active_policy.lv5_discount_pct|default:20 }}" aria-label="Lv5折扣"></div></div>
+        <div class="c-field"><label for="id_adv">直出提醒线(元) / 默认验机(h)</label><div class="c-actions"><input id="id_adv" type="number" name="advisory_yuan" value="{{ active_policy.advisory_yuan|default:500 }}" aria-label="提醒阈值"><input type="number" name="default_inspection_hours" value="{{ active_policy.default_inspection_hours|default:48 }}" aria-label="默认验机"></div></div>
+      </div>
+      <div class="c-form-grid-3">
+        <div class="c-field"><label for="id_low_lim">Lv.1-2 / Lv.3-4 进行中单数上限</label><div class="c-actions"><input id="id_low_lim" type="number" name="low_level_active_limit" value="{{ active_policy.low_level_active_limit|default:2 }}" aria-label="低级上限"><input type="number" name="mid_level_active_limit" value="{{ active_policy.mid_level_active_limit|default:5 }}" aria-label="中级上限"></div></div>
+        <div class="c-field"><label for="id_viol_days">违约强制担保惩罚窗口（天）</label><input id="id_viol_days" type="number" name="violation_window_days" value="{{ active_policy.violation_window_days|default:90 }}"></div>
+        <div class="c-field"><label for="id_esc_reason">规则版本变更说明（必填）</label><input id="id_esc_reason" type="text" name="reason" maxlength="500" required placeholder="说明调整费率或验机阈值理由"></div>
+      </div>
+      {% if not console_reauth_valid %}
+        <div class="c-field"><label for="id_esc_pwd">管理员密码</label><input id="id_esc_pwd" type="password" name="current_password" required></div>
+      {% endif %}
+      <div class="c-actions"><button type="submit" class="c-btn" data-confirm="确认发布新版担保规则？仅对新发起担保订单生效，历史订单不受影响。">发布新版本担保规则</button></div>
+    </form>
+
+    {% if policy_versions %}
+      <div class="c-table-wrap">
+        <table class="c-table">
+          <thead><tr><th>版本</th><th>状态</th><th>小额 / 常规 / 大额 / 超大额</th><th>Lv3/Lv5 折扣</th><th>发布人</th><th>说明</th></tr></thead>
+          <tbody>
+            {% for pv in policy_versions %}
+              <tr>
+                <td class="mono">v{{ pv.version }}</td>
+                <td><span class="c-badge is-{% if pv.is_active %}success{% else %}neutral{% endif %}">{{ pv.is_active|yesno:"生效中,历史快照" }}</span></td>
+                <td class="mono">{{ pv.micro_fee_cents }}分 / {{ pv.standard_rate_bps }}bps / {{ pv.large_rate_bps }}bps / {{ pv.enterprise_rate_bps }}bps</td>
+                <td class="mono">{{ pv.lv3_discount_pct }}% / {{ pv.lv5_discount_pct }}%</td>
+                <td>{{ pv.created_by.username|default:"system" }}</td>
+                <td>{{ pv.reason }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

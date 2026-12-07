@@ -1,0 +1,57 @@
+{% extends "console/base.html" %}
+{% block console_title %}全局审计日志{% endblock %}
+{% block breadcrumb %}全局审计日志{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>全站管理与安全审计账本（ChangeLog）</h1>
+      <p class="c-page-sub">应用层仅允许追加写入（无删除或编辑接口），所有敏感配置均经脱敏处理且严禁包含任何密钥明文。</p>
+    </div>
+  </div>
+
+  <div class="c-banner is-warn">
+    <span>审计留存与隔离策略：<code>siteconfig_change_log</code> 仅超级管理员可检视、长期追加留存；<code>accounts_security_event</code> 遵循 90 天过期机制且仅记录掩码后网段（IPv4 /24、IPv6 /48）。</span>
+  </div>
+
+  <section class="c-card">
+    <form method="get" class="c-filter-bar">
+      <input type="search" name="q" value="{{ q }}" placeholder="搜索操作人、主题或原因关键词">
+      <select name="subject" aria-label="按审计域筛选">
+        <option value="">全部审计域</option>
+        {% for s in subjects %}
+          <option value="{{ s }}"{% if subject_filter == s %} selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="c-btn">筛选日志</button>
+    </form>
+
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>ID</th><th>时间</th><th>操作人</th><th>审计域</th><th>变更原因</th><th>新值摘要</th></tr></thead>
+        <tbody>
+          {% for log in page %}
+            <tr>
+              <td class="mono">#{{ log.pk }}</td>
+              <td class="mono">{{ log.created_at|date:"Y-m-d H:i:s" }}</td>
+              <td>{{ log.actor.username|default:"system" }}</td>
+              <td class="mono">{{ log.subject }}</td>
+              <td>{{ log.reason }}</td>
+              <td class="mono">{{ log.new_values|truncatechars:90 }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="c-empty">未找到匹配的审计日志记录。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if page.paginator.num_pages > 1 %}
+      <div class="c-pagination">
+        <span>第 {{ page.number }} / {{ page.paginator.num_pages }} 页（共 {{ page.paginator.count }} 条）</span>
+        <div class="c-actions">
+          {% if page.has_previous %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.previous_page_number }}&amp;subject={{ subject_filter|urlencode }}&amp;q={{ q|urlencode }}">上一页</a>{% endif %}
+          {% if page.has_next %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.next_page_number }}&amp;subject={{ subject_filter|urlencode }}&amp;q={{ q|urlencode }}">下一页</a>{% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

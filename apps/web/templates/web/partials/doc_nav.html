@@ -1,0 +1,61 @@
+{% load discussion_text %}
+<aside class="doc-rail" aria-label="文档与条款导航">
+  <div class="doc-rail-card">
+    <p class="doc-rail-heading">站点规范与合规文档</p>
+    <ul class="doc-nav-list">
+      <li><a href="{% url 'terms' %}"{% if active_doc == 'terms' %} class="is-active" aria-current="page"{% endif %}>{% icon "file-text" 14 %}<span>服务条款</span></a></li>
+      <li><a href="{% url 'privacy' %}"{% if active_doc == 'privacy' %} class="is-active" aria-current="page"{% endif %}>{% icon "shield" 14 %}<span>隐私与安全准则</span></a></li>
+      <li><a href="{% url 'about' %}"{% if active_doc == 'about' %} class="is-active" aria-current="page"{% endif %}>{% icon "compass" 14 %}<span>关于本站</span></a></li>
+      <li><a href="{% url 'partners-directory' %}"{% if active_doc == 'partners' %} class="is-active" aria-current="page"{% endif %}>{% icon "briefcase" 14 %}<span>合作商家与推广规范</span></a></li>
+    </ul>
+  </div>
+
+  <div class="doc-rail-card">
+    <p class="doc-rail-heading">本页章节目录</p>
+    <ul class="doc-toc-list">
+      {% if active_doc == 'terms' %}
+        <li><a href="#terms-1">一、总则与生效状态</a></li>
+        <li><a href="#terms-2">二、账户注册与资格管理</a></li>
+        <li><a href="#terms-3">三、内容规范与禁止行为</a></li>
+        <li><a href="#terms-4">四、知识产权与内容授权</a></li>
+        <li><a href="#terms-5">五、侵权投诉与处置流程</a></li>
+        <li><a href="#terms-6">六、等级、鸡腿与幸运抽奖</a></li>
+        <li><a href="#terms-7">七、资源交易与站内担保</a></li>
+        <li><a href="#terms-8">八、违规处理与申诉机制</a></li>
+        <li><a href="#terms-9">九、免责声明与责任边界</a></li>
+        <li><a href="#terms-10">十、条款修订与争议解决</a></li>
+      {% elif active_doc == 'privacy' %}
+        <li><a href="#privacy-1">一、适用范围与基本原则</a></li>
+        <li><a href="#privacy-2">二、信息收集与保留期限表</a></li>
+        <li><a href="#privacy-3">三、Cookie 与本地存储清单</a></li>
+        <li><a href="#privacy-4">四、第三方登录与 OAuth 隔离</a></li>
+        <li><a href="#privacy-5">五、人机校验与安全日志</a></li>
+        <li><a href="#privacy-6">六、权限分级与内容隔离</a></li>
+        <li><a href="#privacy-7">七、数据存储、加密与备份</a></li>
+        <li><a href="#privacy-8">八、你的数据控制与注销权</a></li>
+        <li><a href="#privacy-9">九、未成年人保护与安全联络</a></li>
+      {% elif active_doc == 'about' %}
+        <li><a href="#about-1">一、社区定位与技术基线</a></li>
+        <li><a href="#about-2">二、实时运行体量统计</a></li>
+        <li><a href="#about-3">三、核心机制与治理原则</a></li>
+        <li><a href="#about-4">四、站内规范与透明入口</a></li>
+        <li><a href="#about-5">五、运营主体与联络占位</a></li>
+      {% else %}
+        <li><a href="#partners-1">一、合作展示列表与推广动态</a></li>
+        <li><a href="#partners-2">二、定位声明与中立边界</a></li>
+        <li><a href="#partners-3">三、商家准入与核验流程</a></li>
+        <li><a href="#partners-4">四、信息强制披露规范表</a></li>
+        <li><a href="#partners-5">五、违规清退与公示联动</a></li>
+      {% endif %}
+    </ul>
+  </div>
+
+  <div class="doc-rail-card">
+    <p class="doc-rail-heading">文档治理信息</p>
+    <dl class="doc-meta-kv">
+      <div><span>当前版本</span><strong class="mono-meta">{{ site.legal_version|default:"v1.0-draft" }}</strong></div>
+      <div><span>发布状态</span><strong>草案（待所有者终审）</strong></div>
+      <div><span>注册策略</span><strong class="mono-meta">{{ site.reg_mode }}</strong></div>
+    </dl>
+  </div>
+</aside>

@@ -1,0 +1,104 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}SMTP 发信与邮件队列{% endblock %}
+{% block breadcrumb %}SMTP 与邮件队列{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>SMTP 配置、事务邮件模板与 Outbox 投递队列</h1>
+      <p class="c-page-sub">当前邮件后端状态：<span class="c-badge is-{{ smtp_cfg.status|status_tone }}">{{ smtp_cfg.status }}</span> · {{ smtp_cfg.reason }} · Password 就绪：<span class="mono">{{ smtp_cfg.password_ready|yesno:"已配置,未配置" }}</span></p>
+    </div>
+  </div>
+
+  <div class="c-grid-2">
+    <section class="c-card">
+      <div class="c-card-head"><h2>SMTP 参数配置（v{{ integ.version }}）</h2></div>
+      <form method="post" action="{% url 'console:email' %}" class="c-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="save">
+        <input type="hidden" name="version" value="{{ integ.version }}">
+        <label class="c-check-row"><input type="checkbox" name="smtp_enabled"{% if integ.smtp_enabled %} checked{% endif %}><span>启用后台自定义 SMTP 非敏感参数</span></label>
+        <div class="c-form-grid">
+          <div class="c-field"><label for="id_smtp_host">SMTP Host</label><input id="id_smtp_host" type="text" name="smtp_host" maxlength="255" value="{{ integ.smtp_host }}" placeholder="smtp.example.com"></div>
+          <div class="c-field"><label for="id_smtp_port">端口（25/465/587/2525）</label><input id="id_smtp_port" type="number" name="smtp_port" min="1" max="65535" value="{{ integ.smtp_port }}"></div>
+        </div>
+        <div class="c-form-grid">
+          <div class="c-field"><label for="id_smtp_user">SMTP 用户名</label><input id="id_smtp_user" type="text" name="smtp_user" maxlength="255" value="{{ integ.smtp_user }}"></div>
+          <div class="c-field"><label for="id_smtp_from">发件人地址</label><input id="id_smtp_from" type="text" name="smtp_from_email" maxlength="254" value="{{ integ.smtp_from_email }}" placeholder="ByteMoot <noreply@example.com>"></div>
+        </div>
+        <div class="c-form-grid">
+          <label class="c-check-row"><input type="checkbox" name="smtp_use_tls"{% if integ.smtp_use_tls %} checked{% endif %}><span>STARTTLS</span></label>
+          <label class="c-check-row"><input type="checkbox" name="smtp_use_ssl"{% if integ.smtp_use_ssl %} checked{% endif %}><span>隐式 SSL</span></label>
+        </div>
+        <div class="c-field"><label for="id_smtp_reason">变更原因</label><input id="id_smtp_reason" type="text" name="reason" maxlength="500" required placeholder="说明调整 SMTP 原因"></div>
+        {% if not console_reauth_valid %}
+          <div class="c-field"><label for="id_smtp_pwd">管理员密码</label><input id="id_smtp_pwd" type="password" name="current_password" required></div>
+        {% endif %}
+        <div class="c-actions">
+          <button type="submit" class="c-btn">保存 SMTP 配置</button>
+        </div>
+      </form>
+      <form method="post" action="{% url 'console:email' %}" class="c-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="test_smtp">
+        {% if not console_reauth_valid %}
+          <div class="c-field"><label for="id_test_pwd">管理员密码</label><input id="id_test_pwd" type="password" name="current_password" required></div>
+        {% endif %}
+        <button type="submit" class="c-btn c-btn-sec c-btn-sm">发送测试邮件到我的管理员邮箱（含 SSRF 校验）</button>
+      </form>
+    </section>
+
+    <section class="c-card">
+      <div class="c-card-head"><h2>统一邮件模板目录与安全预览</h2></div>
+      <div class="c-actions">
+        {% for key, label, _ in templates %}
+          <a class="c-btn c-btn-sec c-btn-sm" href="?preview={{ key }}">{{ label }}</a>
+        {% endfor %}
+      </div>
+      <p class="c-page-sub">当前预览：<strong>{{ preview_label }}</strong>（双格式 multipart HTML + TXT）</p>
+      <pre class="c-pre">{{ preview_txt }}</pre>
+    </section>
+  </div>
+
+  <section class="c-card">
+    <div class="c-card-head">
+      <h2>Outbox 投递队列（PENDING {{ outbox_stats.pending }} · DONE {{ outbox_stats.done }} · FAILED {{ outbox_stats.failed }}）</h2>
+      {% if outbox_stats.failed %}
+        <form method="post" action="{% url 'console:email' %}">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="retry_outbox">
+          {% if not console_reauth_valid %}<input type="hidden" name="current_password" value="">{% endif %}
+          <button type="submit" class="c-btn c-btn-sm" data-confirm="确认重排全部 FAILED 状态的 Outbox 邮件任务？">重试全部失败任务</button>
+        </form>
+      {% endif %}
+    </div>
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>ID</th><th>事件类型</th><th>状态</th><th>尝试次数</th><th>创建时间</th><th>操作</th></tr></thead>
+        <tbody>
+          {% for ev in outbox_events %}
+            <tr>
+              <td class="mono">#{{ ev.pk }}</td>
+              <td class="mono">{{ ev.event_type }}</td>
+              <td><span class="c-badge is-{{ ev.status|status_tone }}">{{ ev.status }}</span></td>
+              <td class="mono">{{ ev.attempts }}</td>
+              <td class="mono">{{ ev.created_at|date:"Y-m-d H:i" }}</td>
+              <td>
+                {% if ev.status == 'FAILED' %}
+                  <form method="post" action="{% url 'console:email' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="retry_outbox">
+                    <input type="hidden" name="event_id" value="{{ ev.pk }}">
+                    <button type="submit" class="c-btn c-btn-sec c-btn-sm">重试</button>
+                  </form>
+                {% else %}-{% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="c-empty">Outbox 队列为空。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

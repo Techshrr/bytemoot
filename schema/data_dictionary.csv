@@ -56,9 +56,13 @@ siteconfig_registration_policy,siteconfig,唯一注册模式与新注册渠道�
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,id,SMALLINT,否,1,唯一单例主键 CHECK(id=1),PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,site_name,VARCHAR(80),否,ByteMoot,页面邮件品牌名,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,site_description,VARCHAR(200),否,产品描述,用于 metadata，输出安全转义,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
+siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,site_keywords,VARCHAR(240),否,'',全站 SEO 关键词元数据,PK(id); CHECK(id=1),singleton row,不含敏感信息。
+siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,footer_notice,VARCHAR(200),否,'',页脚底部运营与合规声明,PK(id); CHECK(id=1),singleton row,公共展示文案。
+siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,legal_version,VARCHAR(32),否,v1.0-draft,法律合规文档版本号,PK(id); CHECK(id=1),singleton row,用于术语与条款溯源。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,default_locale,VARCHAR(16),否,zh-hans,展示语言,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,maintenance_mode,BOOLEAN,否,false,维护页开关，与注册关闭不同,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,robots_indexing_enabled,BOOLEAN,否,false,仅生产审查后可开放,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
+siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,version,BIGINT,否,1,并发乐观锁版本号,PK(id); CHECK(id=1),singleton row,防止多管理员覆盖修改。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,updated_by_id,BIGINT FK accounts_user.id,是,,修改人,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,updated_at,TIMESTAMPTZ,否,now(),修改时间,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
 siteconfig_change_log,siteconfig,敏感设置变更审计,id,BIGINT IDENTITY,否,自动生成,PK,PK(id); FK(actor_id),"idx_change_actor_time(actor_id,created_at DESC); idx_change_subject_time(subject,created_at DESC)",数据库写权限与管理员 UI 约束，追加式存储；按保留政策管理。
@@ -301,6 +305,7 @@ escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,c
 escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,updated_at,TIMESTAMPTZ,否,now(),更新时间,PK(topic_id),,更新时间。
 escrow_order,escrow,ADR-033 站内担保托管订单与状态机,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_escrow_topic_status,担保订单主键。
 escrow_order,escrow,ADR-033 站内担保托管订单与状态机,order_no,VARCHAR(32),否,无,唯一人类可读订单号,UQ(order_no),,格式 BM-ESC-YYYYMMDD-XXXXXX。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,policy_version_id,BIGINT FK escrow_policy_version.id,是,,订单成立时绑定的担保费率规则版本；ON DELETE RESTRICT,FK(policy_version_id),,确保历史订单不受后续规则调整追溯影响。
 escrow_order,escrow,ADR-033 站内担保托管订单与状态机,topic_id,BIGINT FK discussions_topic.id,否,无,关联交易主题；ON DELETE RESTRICT,FK(topic_id),idx_escrow_topic_status,归属交易主题。
 escrow_order,escrow,ADR-033 站内担保托管订单与状态机,seller_id,BIGINT FK accounts_user.id,否,无,卖家；ON DELETE RESTRICT,FK(seller_id); CHECK(seller_id<>buyer_id),idx_escrow_seller,交易卖方。
 escrow_order,escrow,ADR-033 站内担保托管订单与状态机,buyer_id,BIGINT FK accounts_user.id,否,无,买家；ON DELETE RESTRICT,FK(buyer_id); CHECK(seller_id<>buyer_id),idx_escrow_buyer,交易买方。
@@ -331,3 +336,47 @@ escrow_event,escrow,ADR-033 担保订单不可变审计事件流,from_status,VAR
 escrow_event,escrow,ADR-033 担保订单不可变审计事件流,to_status,VARCHAR(24),否,无,变更后状态,PK(id),,目标状态。
 escrow_event,escrow,ADR-033 担保订单不可变审计事件流,note,VARCHAR(500),否,'',流转说明或仲裁备注,PK(id),,展示于订单时间线。
 escrow_event,escrow,ADR-033 担保订单不可变审计事件流,created_at,TIMESTAMPTZ,否,now(),事件时间戳,PK(id),idx_escrow_event_order,不可变记录时间。
+
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,id,SMALLINT,否,1,唯一单例主键 CHECK(id=1),PK(id); CHECK(id=1),singleton row,绝不存储 Secret/Password/Token。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,turnstile_enabled,BOOLEAN,否,false,是否启用 Turnstile 人机校验,PK(id),,需搭配部署级 TURNSTILE_SECRET_KEY。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,turnstile_site_key,VARCHAR(128),否,'',Turnstile 公钥 Site Key,PK(id),,公开配置字段。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,turnstile_hostnames,VARCHAR(500),否,'',允许校验域名白名单（逗号分隔）,PK(id),,生产禁止包含 localhost。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,turnstile_gate_auth,BOOLEAN,否,true,认证入口（登录/注册/验证码/找回）人机防护开关,PK(id),,Turnstile 启用后生效。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,turnstile_gate_low_level_trade,BOOLEAN,否,true,Lv.0-1 低等级发布交易帖人机防护开关,PK(id),,Turnstile 启用后生效。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,google_oauth_enabled,BOOLEAN,否,false,Google OIDC 登录运行开关,PK(id),,需部署 GOOGLE_OAUTH_CLIENT_SECRET。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,google_client_id,VARCHAR(200),否,'',Google OAuth Client ID（非敏感公钥）,PK(id),,仅存 Client ID。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,github_oauth_enabled,BOOLEAN,否,false,GitHub OAuth 登录运行开关,PK(id),,需部署 GITHUB_OAUTH_CLIENT_SECRET。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,github_client_id,VARCHAR(200),否,'',GitHub OAuth Client ID（非敏感公钥）,PK(id),,仅存 Client ID。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_enabled,BOOLEAN,否,false,是否启用后台自定义非敏感 SMTP 参数,PK(id),,密码仅走 SecretProvider。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_host,VARCHAR(255),否,'',SMTP 服务器主机名,PK(id),,诊断受 SSRF 校验限制。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_port,INTEGER,否,587,SMTP 端口（1..65535）,CHECK(smtp_port BETWEEN 1 AND 65535),,常用 25/465/587/2525。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_user,VARCHAR(255),否,'',SMTP 发信认证账号名,PK(id),,非密码字段。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_use_tls,BOOLEAN,否,true,是否启用 STARTTLS,CHECK(not (smtp_use_tls and smtp_use_ssl)),,与 SSL 互斥。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_use_ssl,BOOLEAN,否,false,是否启用隐式 SSL,CHECK(not (smtp_use_tls and smtp_use_ssl)),,与 TLS 互斥。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_from_email,VARCHAR(254),否,'',事务邮件显示发件人地址,PK(id),,格式如 ByteMoot <noreply@...>.
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,version,BIGINT,否,1,并发乐观锁版本号,PK(id),,每次提交递增。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,updated_by_id,BIGINT FK accounts_user.id,是,,操作超管,FK(updated_by_id),,审计归属。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,updated_at,TIMESTAMPTZ,否,now(),更新时间,PK(id),,最后修订时间。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_escrow_policy_active,规则版本主键。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,version,INTEGER,否,无,递增规则版本号,UQ(version); CHECK(version>=1),idx_escrow_policy_active,不可变版本号。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,is_active,BOOLEAN,否,true,当前生效规则标记,PK(id),idx_escrow_policy_active,同时仅有一个激活版本。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,micro_fee_cents,INTEGER,否,500,小额普惠档固定手续费分,PK(id),,默认 ¥5.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,standard_rate_bps,SMALLINT,否,250,常规档费率基点（250=2.5%）,PK(id),,百分比千分点×10。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,standard_min_cents,INTEGER,否,600,常规档最低手续费分,PK(id),,默认 ¥6.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,standard_max_cents,INTEGER,否,5000,常规档最高手续费分,PK(id),,默认 ¥50.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,large_rate_bps,SMALLINT,否,200,大额档费率基点（200=2.0%）,PK(id),,万分比基点。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,large_min_cents,INTEGER,否,5000,大额档最低手续费分,PK(id),,默认 ¥50.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,large_max_cents,INTEGER,否,18000,大额档最高手续费分,PK(id),,默认 ¥180.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,enterprise_rate_bps,SMALLINT,否,150,超大额档费率基点（150=1.5%）,PK(id),,万分比基点。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,enterprise_min_cents,INTEGER,否,18000,超大额档最低手续费分,PK(id),,默认 ¥180.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,enterprise_max_cents,INTEGER,否,30000,超大额档封顶手续费分,PK(id),,默认 ¥300.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,lv3_discount_pct,SMALLINT,否,10,Lv.3-4 手续费减免百分比,CHECK(lv3_discount_pct<=50),,默认减免 10%（9折）。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,lv5_discount_pct,SMALLINT,否,20,Lv.5-6 手续费减免百分比,CHECK(lv5_discount_pct<=50),,默认减免 20%（8折）。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,advisory_yuan,INTEGER,否,500,直接交易高额强制提醒门槛（元）,PK(id),,默认 ¥500。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,default_inspection_hours,SMALLINT,否,48,默认验机周期小时数（1..168）,CHECK(default_inspection_hours BETWEEN 1 AND 168),,新建担保默认时限。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,low_level_active_limit,SMALLINT,否,2,Lv.1-2及违约受限者进行中交易帖上限,PK(id),,默认最多 2 篇。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,mid_level_active_limit,SMALLINT,否,5,Lv.3-4进行中交易帖上限,PK(id),,默认最多 5 篇。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,violation_window_days,SMALLINT,否,90,违约降级强制担保追溯天数（1..365）,CHECK(violation_window_days BETWEEN 1 AND 365),,默认 90 天。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,reason,VARCHAR(500),否,初始默认担保费率规则,规则发布原因与变更摘要,PK(id),,审计依据。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,created_by_id,BIGINT FK accounts_user.id,是,,发布超管,FK(created_by_id),,归属操作人。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,created_at,TIMESTAMPTZ,否,now(),版本创建时间,PK(id),,历史不可变。

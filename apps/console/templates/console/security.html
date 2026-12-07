@@ -1,0 +1,184 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}注册、邀请与 Turnstile{% endblock %}
+{% block breadcrumb %}注册、邀请与 Turnstile{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>注册策略、邀请码与 Turnstile 人机防线</h1>
+      <p class="c-page-sub">严守 S0 单事务注册门槛及 ADR-012 无密钥入库原则。所有 Secret 仅由部署层 SecretProvider 托管。</p>
+    </div>
+  </div>
+
+  {% if issued_code %}
+    <div class="c-banner is-success" role="status">
+      <div>
+        <strong>新邀请码已签发（仅此页面展示一次明文，请立即复制保存）：</strong>
+        <code class="mono">{{ issued_code }}</code>
+      </div>
+    </div>
+  {% endif %}
+
+  <div class="c-grid-2">
+    <section class="c-card">
+      <div class="c-card-head">
+        <h2>S0 账号注册门禁（v{{ policy.version }}）</h2>
+        <span class="c-badge is-{{ policy.mode|status_tone }}">{{ policy.mode }}</span>
+      </div>
+      <form method="post" action="{% url 'console:security' %}" class="c-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="policy">
+        <input type="hidden" name="version" value="{{ policy.version }}">
+        <div class="c-field">
+          <label for="id_reg_mode">注册模式</label>
+          <select id="id_reg_mode" name="mode">
+            <option value="CLOSED"{% if policy.mode == 'CLOSED' %} selected{% endif %}>CLOSED（禁止新普通注册）</option>
+            <option value="INVITE_ONLY"{% if policy.mode == 'INVITE_ONLY' %} selected{% endif %}>INVITE_ONLY（须原子核销有效邀请码）</option>
+            <option value="OPEN"{% if policy.mode == 'OPEN' %} selected{% endif %}>OPEN（开放新账号注册）</option>
+          </select>
+        </div>
+        <label class="c-check-row"><input type="checkbox" name="email_signup_enabled"{% if policy.email_signup_enabled %} checked{% endif %}><span>允许邮箱密码注册</span></label>
+        <label class="c-check-row"><input type="checkbox" name="google_signup_enabled"{% if policy.google_signup_enabled %} checked{% endif %}><span>允许首次使用 Google 注册</span></label>
+        <label class="c-check-row"><input type="checkbox" name="github_signup_enabled"{% if policy.github_signup_enabled %} checked{% endif %}><span>允许首次使用 GitHub 注册</span></label>
+        <div class="c-field">
+          <label for="id_pol_reason">变更原因</label>
+          <input id="id_pol_reason" type="text" name="reason" maxlength="500" required placeholder="说明调整注册策略原因">
+        </div>
+        {% if not console_reauth_valid %}
+          <div class="c-field"><label for="id_pol_pwd">管理员密码</label><input id="id_pol_pwd" type="password" name="current_password" required></div>
+        {% endif %}
+        <button type="submit" class="c-btn" data-confirm="确认修改全站 S0 注册门禁策略？">更新注册策略</button>
+      </form>
+    </section>
+
+    <section class="c-card">
+      <div class="c-card-head">
+        <h2>Cloudflare Turnstile（v{{ integ.version }}）</h2>
+        <span class="c-badge is-{{ ts_runtime.status|status_tone }}">{{ ts_runtime.status }}</span>
+      </div>
+      <p class="c-page-sub">当前运行状态：{{ ts_runtime.reason }} · 部署 Secret：<span class="mono">{{ ts_runtime.secret_ready|yesno:"已配置,未配置" }}</span></p>
+      <form method="post" action="{% url 'console:security' %}" class="c-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="turnstile">
+        <input type="hidden" name="version" value="{{ integ.version }}">
+        <label class="c-check-row"><input type="checkbox" name="turnstile_enabled"{% if integ.turnstile_enabled %} checked{% endif %}><span>启用 Turnstile 人机校验</span></label>
+        <div class="c-field">
+          <label for="id_ts_site_key">Turnstile Site Key（公钥）</label>
+          <input id="id_ts_site_key" type="text" name="turnstile_site_key" maxlength="128" value="{{ integ.turnstile_site_key }}">
+        </div>
+        <div class="c-field">
+          <label for="id_ts_hosts">允许校验域名白名单（逗号分隔）</label>
+          <input id="id_ts_hosts" type="text" name="turnstile_hostnames" maxlength="500" value="{{ integ.turnstile_hostnames }}" placeholder="bytemoot.example.com">
+        </div>
+        <label class="c-check-row"><input type="checkbox" name="turnstile_gate_auth"{% if integ.turnstile_gate_auth %} checked{% endif %}><span>保护认证入口（登录/OTP/注册/找回密码）</span></label>
+        <label class="c-check-row"><input type="checkbox" name="turnstile_gate_low_level_trade"{% if integ.turnstile_gate_low_level_trade %} checked{% endif %}><span>保护 Lv.0–Lv.1 交易主题发布</span></label>
+        <div class="c-field">
+          <label for="id_ts_reason">变更原因</label>
+          <input id="id_ts_reason" type="text" name="reason" maxlength="500" required placeholder="调整 Turnstile 运行配置">
+        </div>
+        {% if not console_reauth_valid %}
+          <div class="c-field"><label for="id_ts_pwd">管理员密码</label><input id="id_ts_pwd" type="password" name="current_password" required></div>
+        {% endif %}
+        <div class="c-actions">
+          <button type="submit" class="c-btn">保存 Turnstile 配置</button>
+        </div>
+      </form>
+      <form method="post" action="{% url 'console:security' %}" class="c-actions">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="test_turnstile">
+        <button type="submit" class="c-btn c-btn-sec c-btn-sm">执行 Siteverify 连通性测试</button>
+      </form>
+    </section>
+  </div>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>部署层密钥托管状态（只读 SecretProvider）</h2></div>
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>凭证名</th><th>分类</th><th>就绪状态</th><th>托管来源</th><th>文件修改时间</th></tr></thead>
+        <tbody>
+          {% for sec in secrets_bundle.core %}
+            <tr>
+              <td class="mono">{{ sec.key_name }}</td>
+              <td>核心部署密钥（不可在 Web 更改）</td>
+              <td><span class="c-badge is-{% if sec.present %}success{% else %}danger{% endif %}">{{ sec.present|yesno:"已就绪,缺失" }}</span></td>
+              <td>{{ sec.source_label }}</td>
+              <td class="mono">{% if sec.updated_at %}{{ sec.updated_at|date:"Y-m-d H:i" }}{% else %}-{% endif %}</td>
+            </tr>
+          {% endfor %}
+          {% for sec in secrets_bundle.integrations %}
+            <tr>
+              <td class="mono">{{ sec.key_name }}</td>
+              <td>外部集成凭证（不入库不回显）</td>
+              <td><span class="c-badge is-{% if sec.present %}success{% else %}warn{% endif %}">{{ sec.present|yesno:"已就绪,未配置" }}</span></td>
+              <td>{{ sec.source_label }}</td>
+              <td class="mono">{% if sec.updated_at %}{{ sec.updated_at|date:"Y-m-d H:i" }}{% else %}-{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>邀请码签发与核销管理</h2></div>
+    <form method="post" action="{% url 'console:security' %}" class="c-form">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="issue_invite">
+      <div class="c-form-grid-3">
+        <div class="c-field"><label for="id_max_uses">可用次数</label><input id="id_max_uses" type="number" name="max_uses" min="1" max="100" value="1"></div>
+        <div class="c-field"><label for="id_exp_days">有效天数（0=不过期）</label><input id="id_exp_days" type="number" name="expire_days" min="0" max="365" value="14"></div>
+        <div class="c-field"><label for="id_bound_email">绑定邮箱（可选）</label><input id="id_bound_email" type="email" name="bound_email" maxlength="254" placeholder="留空不限邮箱"></div>
+      </div>
+      <div class="c-form-grid">
+        <div class="c-field"><label for="id_inv_note">内部备注</label><input id="id_inv_note" type="text" name="note" maxlength="160"></div>
+        {% if not console_reauth_valid %}
+          <div class="c-field"><label for="id_inv_pwd">管理员密码</label><input id="id_inv_pwd" type="password" name="current_password" required></div>
+        {% endif %}
+      </div>
+      <div class="c-actions"><button type="submit" class="c-btn">签发新邀请码</button></div>
+    </form>
+
+    <form method="get" class="c-filter-bar">
+      <select name="inv_state" aria-label="按状态筛选邀请码">
+        <option value="">全部状态</option>
+        <option value="ACTIVE"{% if state_filter == 'ACTIVE' %} selected{% endif %}>有效</option>
+        <option value="REVOKED"{% if state_filter == 'REVOKED' %} selected{% endif %}>已撤销</option>
+      </select>
+      <button type="submit" class="c-btn c-btn-sec">筛选</button>
+    </form>
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>ID</th><th>状态</th><th>使用 / 上限</th><th>签发人</th><th>备注</th><th>创建时间</th><th>操作</th></tr></thead>
+        <tbody>
+          {% for inv in invites_page %}
+            <tr>
+              <td class="mono">#{{ inv.pk }}</td>
+              <td><span class="c-badge is-{{ inv.state|status_tone }}">{{ inv.state }}</span></td>
+              <td class="mono">{{ inv.uses }} / {{ inv.max_uses }}</td>
+              <td>{{ inv.issuer.username }}</td>
+              <td>{{ inv.note|default:"-" }}</td>
+              <td class="mono">{{ inv.created_at|date:"Y-m-d H:i" }}</td>
+              <td>
+                {% if inv.state == 'ACTIVE' %}
+                  <form method="post" action="{% url 'console:security' %}" class="c-actions">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="revoke_invite">
+                    <input type="hidden" name="invitation_id" value="{{ inv.pk }}">
+                    <input type="hidden" name="reason" value="管理员撤销邀请码 #{{ inv.pk }}">
+                    {% if not console_reauth_valid %}
+                      <input type="password" name="current_password" required placeholder="密码">
+                    {% endif %}
+                    <button type="submit" class="c-btn c-btn-danger c-btn-sm" data-confirm="确认撤销邀请码 #{{ inv.pk }}？不影响已注册账户。">撤销</button>
+                  </form>
+                {% else %}-{% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="7" class="c-empty">暂无邀请码记录。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

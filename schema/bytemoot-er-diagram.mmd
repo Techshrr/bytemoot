@@ -42,3 +42,6 @@ erDiagram
   accounts_user ||--o{ escrow_order : arbitrates
   escrow_order ||--o{ escrow_event : audits
   accounts_user ||--o{ escrow_event : acts
+  accounts_user ||--o{ siteconfig_integration_config : configures
+  accounts_user ||--o{ escrow_policy_version : publishes
+  escrow_policy_version o|--o{ escrow_order : governs

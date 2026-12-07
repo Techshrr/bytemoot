@@ -1,0 +1,71 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}合作商家与友站{% endblock %}
+{% block breadcrumb %}合作商家、推广与友站{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>合作商家、推广合作与友站导航管理</h1>
+      <p class="c-page-sub">维护前台侧边栏与 <code>/partners/</code>、<code>/links/</code> 公开目录项。</p>
+    </div>
+  </div>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>新增展示条目</h2></div>
+    <form method="post" action="{% url 'console:directory' %}" class="c-form">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="create">
+      <div class="c-form-grid-3">
+        <div class="c-field">
+          <label for="id_dir_kind">分类</label>
+          <select id="id_dir_kind" name="kind">
+            {% for val, label in kinds %}<option value="{{ val }}">{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="c-field"><label for="id_dir_title">名称</label><input id="id_dir_title" type="text" name="title" maxlength="80" required></div>
+        <div class="c-field"><label for="id_dir_url">链接 (https://...)</label><input id="id_dir_url" type="url" name="url" maxlength="512" required></div>
+      </div>
+      <div class="c-form-grid-3">
+        <div class="c-field"><label for="id_dir_desc">一句话说明</label><input id="id_dir_desc" type="text" name="description" maxlength="240"></div>
+        <div class="c-field"><label for="id_dir_badge">角标标签</label><input id="id_dir_badge" type="text" name="badge_text" maxlength="32"></div>
+        <div class="c-field"><label for="id_dir_ord">排序权重</label><input id="id_dir_ord" type="number" name="sort_order" value="0"></div>
+      </div>
+      <label class="c-check-row"><input type="checkbox" name="is_active" checked><span>立即展示在前台目录</span></label>
+      {% if not console_reauth_valid %}
+        <div class="c-field"><label for="id_dir_pwd">管理员密码</label><input id="id_dir_pwd" type="password" name="current_password" required></div>
+      {% endif %}
+      <div class="c-actions"><button type="submit" class="c-btn">保存目录条目</button></div>
+    </form>
+  </section>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>现有展示列表</h2></div>
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>类型</th><th>名称</th><th>链接</th><th>角标</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+          {% for d in items %}
+            <tr>
+              <td>{{ d.get_kind_display }}</td>
+              <td><strong>{{ d.title }}</strong></td>
+              <td class="mono"><a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url|truncatechars:42 }}</a></td>
+              <td>{{ d.badge_text|default:"-" }}</td>
+              <td><span class="c-badge is-{% if d.is_active %}success{% else %}neutral{% endif %}">{{ d.is_active|yesno:"展示中,已下线" }}</span></td>
+              <td>
+                <form method="post" action="{% url 'console:directory' %}" class="c-actions">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="toggle">
+                  <input type="hidden" name="item_id" value="{{ d.pk }}">
+                  {% if not console_reauth_valid %}<input type="password" name="current_password" required placeholder="密码">{% endif %}
+                  <button type="submit" class="c-btn c-btn-sec c-btn-sm">{{ d.is_active|yesno:"下线,恢复展示" }}</button>
+                </form>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="c-empty">暂无目录条目。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

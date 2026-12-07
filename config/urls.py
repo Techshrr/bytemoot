@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 
 from apps.accounts import oauth_views
 from apps.escrow import views as escrow_views
@@ -6,6 +6,7 @@ from apps.web import community_views, seo, views
 
 urlpatterns = [
     path('', views.home, name='home'),
+    path('console/', include('apps.console.urls')),
     path('robots.txt', views.robots, name='robots'),
     path('sitemap.xml', seo.sitemap_index, name='sitemap-index'),
     path('sitemap-<slug:section>.xml', seo.sitemap_section, name='sitemap-section'),

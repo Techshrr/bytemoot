@@ -1,0 +1,78 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}系统健康与运维{% endblock %}
+{% block breadcrumb %}系统健康与运维{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>系统运行健康、备份与只读诊断</h1>
+      <p class="c-page-sub">底层备份恢复、系统镜像升级及主密钥轮换通过不可变 Docker 部署流执行；控制台仅提供实时状态观测与安全队列维护。</p>
+    </div>
+  </div>
+
+  <section class="c-kpi-grid">
+    <div class="c-kpi-card">
+      <span class="c-kpi-title">PostgreSQL 主数据库</span>
+      <strong class="c-kpi-value">{{ health.db_ok|yesno:"健康,异常" }}</strong>
+      <span class="c-kpi-foot">Django {{ health.django_version }}</span>
+    </div>
+    <div class="c-kpi-card">
+      <span class="c-kpi-title">Redis 缓存与限流</span>
+      <strong class="c-kpi-value">{{ health.redis_ok|yesno:"健康,不可用" }}</strong>
+      <span class="c-kpi-foot">仅缓存与版本失效通知</span>
+    </div>
+    <div class="c-kpi-card">
+      <span class="c-kpi-title">Outbox 队列</span>
+      <strong class="c-kpi-value mono">{{ health.outbox_pending }} / {{ health.outbox_failed }}</strong>
+      <span class="c-kpi-foot">待处理 / 失败任务</span>
+    </div>
+    <div class="c-kpi-card">
+      <span class="c-kpi-title">运行环境与调试态</span>
+      <strong class="c-kpi-value mono">Py {{ health.python_version }}</strong>
+      <span class="c-kpi-foot">DEBUG={{ health.debug_mode|yesno:"True,False" }}</span>
+    </div>
+  </section>
+
+  <div class="c-grid-2">
+    <section class="c-card">
+      <div class="c-card-head"><h2>核心驱动与容灾基线</h2></div>
+      <div class="c-table-wrap">
+        <table class="c-table">
+          <tbody>
+            <tr><th>对象存储后端</th><td class="mono">{{ health.storage_backend }}</td></tr>
+            <tr><th>全文检索提供器</th><td class="mono">{{ health.search_provider }}</td></tr>
+            <tr><th>WAL / 容灾方案</th><td>PostgreSQL 持续 WAL 归档 + BMENC1 AES-256-GCM 异地加密恢复基线（由部署层脚本运维）</td></tr>
+          </tbody>
+        </table>
+      </div>
+      {% if health.outbox_failed %}
+        <form method="post" action="{% url 'console:system' %}" class="c-actions">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="retry_failed_outbox">
+          {% if not console_reauth_valid %}
+            <input type="password" name="current_password" required placeholder="输入管理员密码">
+          {% endif %}
+          <button type="submit" class="c-btn c-btn-sm" data-confirm="确认将全部 FAILED Outbox 任务重新排程？">重试失败队列任务</button>
+        </form>
+      {% endif %}
+    </section>
+
+    <section class="c-card">
+      <div class="c-card-head"><h2>全站密钥托管自检（只读）</h2></div>
+      <div class="c-table-wrap">
+        <table class="c-table">
+          <thead><tr><th>Key</th><th>状态</th><th>来源</th></tr></thead>
+          <tbody>
+            {% for s in secrets_bundle.core %}
+              <tr>
+                <td class="mono">{{ s.key_name }}</td>
+                <td><span class="c-badge is-{% if s.present %}success{% else %}danger{% endif %}">{{ s.present|yesno:"就绪,缺失" }}</span></td>
+                <td>{{ s.source_label }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+{% endblock %}

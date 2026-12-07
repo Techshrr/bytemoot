@@ -62,39 +62,56 @@ class FeeBreakdown:
     final_fee_cents: int
 
 
-def _level_multiplier_pct(level: int) -> int:
+def _level_multiplier_pct(level: int, *, lv3_pct: int = 10, lv5_pct: int = 20) -> int:
     lvl = max(0, int(level or 0))
     if lvl >= 5:
-        return 80
+        return max(50, 100 - int(lv5_pct))
     if lvl >= 3:
-        return 90
+        return max(50, 100 - int(lv3_pct))
     return 100
 
 
 def calculate_escrow_fee(
-    *, amount_cents: int, payer_level: int = 0, use_drumsticks: bool = False
+    *,
+    amount_cents: int,
+    payer_level: int = 0,
+    use_drumsticks: bool = False,
+    policy=None,
 ) -> FeeBreakdown:
     cents = int(amount_cents)
     if cents < 100:
         raise ValueError("Escrow amount must be at least 100 cents (¥1.00).")
 
+    micro_fee = int(getattr(policy, "micro_fee_cents", 500) if policy else 500)
+    std_bps = int(getattr(policy, "standard_rate_bps", 250) if policy else 250)
+    std_min = int(getattr(policy, "standard_min_cents", 600) if policy else 600)
+    std_max = int(getattr(policy, "standard_max_cents", 5000) if policy else 5000)
+    lrg_bps = int(getattr(policy, "large_rate_bps", 200) if policy else 200)
+    lrg_min = int(getattr(policy, "large_min_cents", 5000) if policy else 5000)
+    lrg_max = int(getattr(policy, "large_max_cents", 18000) if policy else 18000)
+    ent_bps = int(getattr(policy, "enterprise_rate_bps", 150) if policy else 150)
+    ent_min = int(getattr(policy, "enterprise_min_cents", 18000) if policy else 18000)
+    ent_max = int(getattr(policy, "enterprise_max_cents", 30000) if policy else 30000)
+    lv3_disc = int(getattr(policy, "lv3_discount_pct", 10) if policy else 10)
+    lv5_disc = int(getattr(policy, "lv5_discount_pct", 20) if policy else 20)
+
     if cents < 20_000:
         tier_key, tier_label = "micro", "小额普惠档"
-        base_fee = 500
+        base_fee = micro_fee
     elif cents < 200_000:
         tier_key, tier_label = "standard", "常规标准档"
-        raw = (cents * 25 + 500) // 1000
-        base_fee = max(600, min(5_000, raw))
+        raw = (cents * std_bps + 5000) // 10000
+        base_fee = max(std_min, min(std_max, raw))
     elif cents < 1_000_000:
         tier_key, tier_label = "large", "大额优享档"
-        raw = (cents * 20 + 500) // 1000
-        base_fee = max(5_000, min(18_000, raw))
+        raw = (cents * lrg_bps + 5000) // 10000
+        base_fee = max(lrg_min, min(lrg_max, raw))
     else:
         tier_key, tier_label = "enterprise", "超大额封顶档"
-        raw = (cents * 15 + 500) // 1000
-        base_fee = max(18_000, min(30_000, raw))
+        raw = (cents * ent_bps + 5000) // 10000
+        base_fee = max(ent_min, min(ent_max, raw))
 
-    multiplier = _level_multiplier_pct(payer_level)
+    multiplier = _level_multiplier_pct(payer_level, lv3_pct=lv3_disc, lv5_pct=lv5_disc)
     after_level = (base_fee * multiplier + 50) // 100
     level_discount = base_fee - after_level
 

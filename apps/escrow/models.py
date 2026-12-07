@@ -86,6 +86,68 @@ class TradeListing(models.Model):
         return f"{symbol}{major:,.2f}"
 
 
+class EscrowPolicyVersion(models.Model):
+    """Versioned escrow fee schedule and trade thresholds (ADR-034)."""
+
+    version = models.PositiveIntegerField(unique=True)
+    is_active = models.BooleanField(default=True, db_default=True)
+    micro_fee_cents = models.PositiveIntegerField(default=500, db_default=500)
+    standard_rate_bps = models.PositiveSmallIntegerField(default=250, db_default=250)
+    standard_min_cents = models.PositiveIntegerField(default=600, db_default=600)
+    standard_max_cents = models.PositiveIntegerField(default=5000, db_default=5000)
+    large_rate_bps = models.PositiveSmallIntegerField(default=200, db_default=200)
+    large_min_cents = models.PositiveIntegerField(default=5000, db_default=5000)
+    large_max_cents = models.PositiveIntegerField(default=18000, db_default=18000)
+    enterprise_rate_bps = models.PositiveSmallIntegerField(default=150, db_default=150)
+    enterprise_min_cents = models.PositiveIntegerField(default=18000, db_default=18000)
+    enterprise_max_cents = models.PositiveIntegerField(default=30000, db_default=30000)
+    lv3_discount_pct = models.PositiveSmallIntegerField(default=10, db_default=10)
+    lv5_discount_pct = models.PositiveSmallIntegerField(default=20, db_default=20)
+    advisory_yuan = models.PositiveIntegerField(default=500, db_default=500)
+    default_inspection_hours = models.PositiveSmallIntegerField(default=48, db_default=48)
+    low_level_active_limit = models.PositiveSmallIntegerField(default=2, db_default=2)
+    mid_level_active_limit = models.PositiveSmallIntegerField(default=5, db_default=5)
+    violation_window_days = models.PositiveSmallIntegerField(default=90, db_default=90)
+    reason = models.CharField(
+        max_length=500,
+        default="初始默认担保费率规则",
+        db_default="初始默认担保费率规则",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "escrow_policy_version"
+        indexes = [
+            models.Index(fields=["is_active", "-version"], name="idx_escrow_policy_active"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(version__gte=1), name="escrow_policy_ver_pos"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(lv3_discount_pct__lte=50, lv5_discount_pct__lte=50),
+                name="escrow_policy_disc_range",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    default_inspection_hours__gte=1, default_inspection_hours__lte=168
+                ),
+                name="escrow_policy_insp_range",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(violation_window_days__gte=1, violation_window_days__lte=365),
+                name="escrow_policy_viol_range",
+            ),
+        ]
+
+
 class EscrowOrder(models.Model):
     class Status(models.TextChoices):
         PENDING_ACCEPT = "PENDING_ACCEPT", "待卖家确认"
@@ -111,6 +173,13 @@ class EscrowOrder(models.Model):
     )
 
     order_no = models.CharField(max_length=32, unique=True)
+    policy_version = models.ForeignKey(
+        EscrowPolicyVersion,
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="orders",
+    )
     topic = models.ForeignKey(
         "discussions.Topic",
         on_delete=models.RESTRICT,

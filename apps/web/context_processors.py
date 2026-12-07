@@ -7,6 +7,7 @@ from django.utils.functional import SimpleLazyObject
 
 from apps.accounts.turnstile import turnstile_enabled, turnstile_site_key
 from apps.siteconfig.models import RegistrationPolicy, SiteAnnouncement, SiteSettings
+from apps.siteconfig.runtime import effective_oauth_providers
 from apps.web.client_address import client_address
 
 
@@ -19,6 +20,15 @@ def load_site_and_announcement():
                 site_name=Subquery(SiteSettings.objects.filter(pk=1).values("site_name")[:1]),
                 site_desc=Subquery(
                     SiteSettings.objects.filter(pk=1).values("site_description")[:1]
+                ),
+                site_keywords=Subquery(
+                    SiteSettings.objects.filter(pk=1).values("site_keywords")[:1]
+                ),
+                site_footer_notice=Subquery(
+                    SiteSettings.objects.filter(pk=1).values("footer_notice")[:1]
+                ),
+                site_legal_version=Subquery(
+                    SiteSettings.objects.filter(pk=1).values("legal_version")[:1]
                 ),
                 site_allow_indexing=Subquery(
                     SiteSettings.objects.filter(pk=1).values("robots_indexing_enabled")[:1]
@@ -36,6 +46,9 @@ def load_site_and_announcement():
                 "mode",
                 "site_name",
                 "site_desc",
+                "site_keywords",
+                "site_footer_notice",
+                "site_legal_version",
                 "site_allow_indexing",
                 "ann_id",
                 "ann_title",
@@ -52,6 +65,9 @@ def load_site_and_announcement():
             site = SimpleNamespace(
                 site_name=row["site_name"] or "ByteMoot",
                 site_description=row["site_desc"] or "极客技术、基础设施测评与可信资源交易社区",
+                site_keywords=row["site_keywords"] or "",
+                footer_notice=row["site_footer_notice"] or "",
+                legal_version=row["site_legal_version"] or "v1.0-draft",
                 reg_mode=row["mode"] or RegistrationPolicy.Mode.CLOSED,
                 indexing_enabled=bool(
                     getattr(settings, "ALLOW_ROBOTS_INDEXING", False)
@@ -78,6 +94,9 @@ def load_site_and_announcement():
         SimpleNamespace(
             site_name="ByteMoot",
             site_description="极客技术、基础设施测评与可信资源交易社区",
+            site_keywords="",
+            footer_notice="",
+            legal_version="v1.0-draft",
             reg_mode=RegistrationPolicy.Mode.CLOSED,
             indexing_enabled=False,
         ),

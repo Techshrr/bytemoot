@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if site.site_keywords %}<meta name="keywords" content="{{ site.site_keywords }}">{% endif %}
   <meta property="og:site_name" content="{{ site.site_name|default:'ByteMoot' }}">
   <meta property="og:locale" content="zh_CN">
   <meta name="twitter:card" content="summary">
@@ -50,7 +51,7 @@
                 </a>
                 <a class="icon-btn" href="{% url 'edit-profile' %}" title="账户设置" aria-label="账户设置">{% icon "settings" 15 %}</a>
                 {% if can_review_reports %}<a href="{% url 'report-queue' %}">审核</a>{% endif %}
-                {% if request.user.is_superuser %}<a href="{% url 'manage-registration' %}">管理</a>{% endif %}
+                {% if request.user.is_superuser %}<a href="{% url 'console:dashboard' %}">控制台</a>{% endif %}
                 {% block logout_control %}
                   <form method="post" action="{% url 'logout' %}">
                     {% csrf_token %}
@@ -130,7 +131,7 @@
       <div class="site-footer-bottom">
         <span class="footer-brand mono-meta">{{ site.site_name|default:"ByteMoot" }} · Geek Community</span>
         <span class="footer-ip mono-meta">{% icon "globe" 13 %}<span>IP: {{ client_ip|default:"unknown" }}</span></span>
-        <span class="footer-security mono-meta">© {% now "Y" %} {{ site.site_name|default:"ByteMoot" }} · All Rights Reserved</span>
+        <span class="footer-security mono-meta">{% if site.footer_notice %}{{ site.footer_notice }}{% else %}© {% now "Y" %} {{ site.site_name|default:"ByteMoot" }} · All Rights Reserved{% endif %}</span>
       </div>
     </footer>
   {% endblock %}

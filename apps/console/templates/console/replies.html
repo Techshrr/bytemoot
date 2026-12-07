@@ -1,0 +1,56 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}回复管理与修订{% endblock %}
+{% block breadcrumb %}回复管理与修订{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>回复审核、隐藏恢复与修订追溯</h1>
+      <p class="c-page-sub">隐藏或恢复回复会自动联动重算所属主题最后回复摘要与计数。</p>
+    </div>
+  </div>
+
+  <section class="c-card">
+    <form method="get" class="c-filter-bar">
+      <input type="search" name="q" value="{{ q }}" placeholder="搜索回复内容或作者">
+      <select name="status" aria-label="按状态筛选">
+        <option value="">全部状态</option>
+        {% for val, label in statuses %}<option value="{{ val }}"{% if status_f == val %} selected{% endif %}>{{ val }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="c-btn">筛选</button>
+    </form>
+
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>ID</th><th>所属主题</th><th>作者</th><th>摘要</th><th>状态</th><th>修订</th><th>管理</th></tr></thead>
+        <tbody>
+          {% for r in page %}
+            <tr>
+              <td class="mono">#{{ r.pk }}</td>
+              <td><a href="{% url 'topic-detail' r.topic_id %}#reply-{{ r.pk }}">{{ r.topic.title|truncatechars:28 }}</a></td>
+              <td>{{ r.author.username }}</td>
+              <td>{{ r.body_md|truncatechars:60 }}</td>
+              <td><span class="c-badge is-{{ r.status|status_tone }}">{{ r.status }}</span></td>
+              <td><a href="{% url 'reply-revisions' r.topic_id r.pk %}">查看修订</a></td>
+              <td>
+                <form method="post" action="{% url 'console:replies' %}" class="c-actions">
+                  {% csrf_token %}
+                  <input type="hidden" name="reply_id" value="{{ r.pk }}">
+                  <input type="hidden" name="reason" value="控制台治理回复 #{{ r.pk }}">
+                  {% if not console_reauth_valid %}<input type="password" name="current_password" required placeholder="密码">{% endif %}
+                  {% if r.status == 'PUBLISHED' %}
+                    <button type="submit" name="action" value="hide" class="c-btn c-btn-danger c-btn-sm" data-confirm="确认隐藏回复 #{{ r.pk }}？">隐藏</button>
+                  {% else %}
+                    <button type="submit" name="action" value="restore" class="c-btn c-btn-sec c-btn-sm">恢复</button>
+                  {% endif %}
+                </form>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="7" class="c-empty">暂无符合条件的回复。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

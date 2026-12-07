@@ -1,0 +1,81 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}主题管理与修订{% endblock %}
+{% block breadcrumb %}主题管理与修订{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>全站主题治理、批量操作与修订历史</h1>
+      <p class="c-page-sub">全部隐藏/恢复/置顶/锁定/移版均经 <code>moderation.services</code> 执行并写入 Action 与 ChangeLog。</p>
+    </div>
+  </div>
+
+  <section class="c-card">
+    <form method="get" class="c-filter-bar">
+      <input type="search" name="q" value="{{ q }}" placeholder="搜索主题标题或作者用户名">
+      <select name="kind" aria-label="按类型筛选">
+        <option value="">全部类型</option>
+        {% for val, label in kinds %}<option value="{{ val }}"{% if kind_f == val %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <select name="status" aria-label="按状态筛选">
+        <option value="">全部状态</option>
+        {% for val, label in statuses %}<option value="{{ val }}"{% if status_f == val %} selected{% endif %}>{{ val }}</option>{% endfor %}
+      </select>
+      <select name="node" aria-label="按节点筛选">
+        <option value="">全部节点</option>
+        {% for n in nodes %}<option value="{{ n.pk }}"{% if node_f == n.pk|stringformat:"s" %} selected{% endif %}>{{ n.name }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="c-btn">筛选</button>
+    </form>
+
+    <form method="post" action="{% url 'console:topics' %}" class="c-form">
+      {% csrf_token %}
+      <div class="c-filter-bar">
+        <select name="action" aria-label="批量操作">
+          <option value="PIN_TOPIC">批量置顶</option>
+          <option value="UNPIN_TOPIC">批量取消置顶</option>
+          <option value="LOCK_TOPIC">批量锁定</option>
+          <option value="UNLOCK_TOPIC">批量解锁</option>
+          <option value="hide">批量隐藏（发站内/邮件通知）</option>
+          <option value="restore">批量恢复显示</option>
+          <option value="move_node">批量迁移到指定节点</option>
+        </select>
+        <select name="target_node_id" aria-label="目标节点">
+          {% for n in nodes %}<option value="{{ n.pk }}">目标节点：{{ n.name }}</option>{% endfor %}
+        </select>
+        <input type="text" name="reason" maxlength="500" required placeholder="必填：操作原因">
+        {% if not console_reauth_valid %}
+          <input type="password" name="current_password" required placeholder="管理员密码">
+        {% endif %}
+        <button type="submit" class="c-btn c-btn-sm" data-confirm="确认对勾选主题执行所选治理动作？">执行批量操作</button>
+      </div>
+
+      <div class="c-table-wrap">
+        <table class="c-table">
+          <thead>
+            <tr>
+              <th><input type="checkbox" data-select-all aria-label="全选"></th>
+              <th>ID</th><th>标题</th><th>节点 / 类型</th><th>作者</th><th>状态</th><th>权限 / 标记</th><th>入口</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in page %}
+              <tr>
+                <td><input type="checkbox" name="topic_ids" value="{{ t.pk }}" data-row-check aria-label="选择主题 {{ t.pk }}"></td>
+                <td class="mono">#{{ t.pk }}</td>
+                <td><a href="{% url 'topic-detail' t.pk %}"><strong>{{ t.title|truncatechars:45 }}</strong></a></td>
+                <td>{{ t.node.name }} · <span class="mono">{{ t.kind }}</span></td>
+                <td>{{ t.author.username }}</td>
+                <td><span class="c-badge is-{{ t.status|status_tone }}">{{ t.status }}</span></td>
+                <td class="mono">{{ t.read_permission }}{% if t.is_pinned %} · 置顶{% endif %}{% if t.is_locked %} · 锁定{% endif %}</td>
+                <td><a class="c-btn c-btn-sec c-btn-sm" href="{% url 'topic-revisions' t.pk %}">修订历史</a></td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="8" class="c-empty">暂无符合条件的主题。</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </form>
+  </section>
+{% endblock %}

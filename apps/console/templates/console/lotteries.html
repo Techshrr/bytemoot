@@ -1,0 +1,43 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}抽奖活动监管{% endblock %}
+{% block breadcrumb %}抽奖活动监管{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>全站幸运抽奖规则与开奖记录监管</h1>
+      <p class="c-page-sub">查看全站抽奖活动、参与条件、256-bit 随机种子与中奖管理页。</p>
+    </div>
+  </div>
+
+  <section class="c-card">
+    <form method="get" class="c-filter-bar">
+      <select name="status" aria-label="按抽奖状态筛选">
+        <option value="">全部状态</option>
+        {% for val, label in statuses %}<option value="{{ val }}"{% if st_filter == val %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="c-btn">筛选</button>
+    </form>
+
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>ID</th><th>奖品与关联主题</th><th>发起人</th><th>参与门槛</th><th>开奖时间</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+          {% for lot in page %}
+            <tr>
+              <td class="mono">#{{ lot.pk }}</td>
+              <td><a href="{% url 'topic-detail' lot.topic_id %}"><strong>{{ lot.prize_title }}</strong></a></td>
+              <td>{{ lot.host.username }}</td>
+              <td class="mono">{{ lot.get_entry_mode_display }} · Lv.{{ lot.min_level }}+ · {{ lot.winner_count }} 名</td>
+              <td class="mono">{{ lot.draw_at|date:"Y-m-d H:i" }}</td>
+              <td><span class="c-badge is-{{ lot.status|status_tone }}">{{ lot.get_status_display }}</span></td>
+              <td><a class="c-btn c-btn-sec c-btn-sm" href="{% url 'lottery-manage-detail' lot.pk %}">开奖/兑奖后台</a></td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="7" class="c-empty">暂无抽奖活动。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

@@ -10,6 +10,8 @@ import urllib.request
 from django.conf import settings
 
 from apps.economy.services import get_or_create_wallet
+from apps.siteconfig.runtime import effective_turnstile_config
+from apps.siteconfig.secrets import get_secret_raw_for_integration
 from apps.web.client_address import client_address
 
 TURNSTILE_FAIL_MESSAGE = "安全验证未通过或已过期，请刷新页面重新完成验证。"
@@ -17,29 +19,23 @@ DEFAULT_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 
 
 def turnstile_site_key() -> str:
-    return (getattr(settings, "TURNSTILE_SITE_KEY", "") or "").strip()
+    return effective_turnstile_config().site_key
 
 
 def turnstile_secret_key() -> str:
-    return (getattr(settings, "TURNSTILE_SECRET_KEY", "") or "").strip()
+    return get_secret_raw_for_integration(
+        "TURNSTILE_SECRET_KEY", setting_name="TURNSTILE_SECRET_KEY"
+    )
 
 
 def turnstile_enabled() -> bool:
-    explicit = getattr(settings, "TURNSTILE_ENABLED", None)
-    if explicit is False:
-        return False
-    return bool(turnstile_site_key() and turnstile_secret_key())
+    return effective_turnstile_config().enabled
 
 
 def _allowed_hostnames() -> set[str]:
-    configured = {
-        str(h).strip().lower()
-        for h in getattr(settings, "TURNSTILE_HOSTNAMES", ()) or ()
-        if str(h).strip()
-    }
-    if configured:
-        return configured
-    # Fallback to ALLOWED_HOSTS when TURNSTILE_HOSTNAMES is not set explicitly.
+    cfg = effective_turnstile_config()
+    if cfg.hostnames:
+        return set(cfg.hostnames)
     return {
         str(h).strip().lower()
         for h in getattr(settings, "ALLOWED_HOSTS", ()) or ()
@@ -49,7 +45,8 @@ def _allowed_hostnames() -> set[str]:
 
 def needs_trade_turnstile(user) -> bool:
     """Require Turnstile when enabled for Lv.0–Lv.1 non-superuser members posting trades."""
-    if not turnstile_enabled():
+    cfg = effective_turnstile_config()
+    if not cfg.enabled or not cfg.gate_low_level_trade:
         return False
     if user is None or not getattr(user, "is_authenticated", False):
         return True
@@ -63,7 +60,10 @@ def needs_trade_turnstile(user) -> bool:
 
 def verify_turnstile_token(request, *, expected_action: str) -> tuple[bool, str]:
     """Fail-closed canonical Turnstile siteverify before any DB transaction/lock."""
-    if not turnstile_enabled():
+    cfg = effective_turnstile_config()
+    if not cfg.enabled:
+        return True, ""
+    if expected_action != "topic_trade" and not cfg.gate_auth:
         return True, ""
 
     token = (request.POST.get("cf-turnstile-response") or "").strip()
@@ -71,14 +71,17 @@ def verify_turnstile_token(request, *, expected_action: str) -> tuple[bool, str]
         return False, TURNSTILE_FAIL_MESSAGE
 
     allowed_hosts = _allowed_hostnames()
-    if not allowed_hosts:
+    secret = turnstile_secret_key()
+    if not allowed_hosts or not secret:
         return False, TURNSTILE_FAIL_MESSAGE
 
-    verify_url = getattr(settings, "TURNSTILE_VERIFY_URL", DEFAULT_VERIFY_URL) or DEFAULT_VERIFY_URL
+    verify_url = (
+        getattr(settings, "TURNSTILE_VERIFY_URL", DEFAULT_VERIFY_URL) or DEFAULT_VERIFY_URL
+    )
     timeout = int(getattr(settings, "TURNSTILE_TIMEOUT_SECONDS", 8) or 8)
     payload = urllib.parse.urlencode(
         {
-            "secret": turnstile_secret_key(),
+            "secret": secret,
             "response": token,
             "remoteip": client_address(request),
         }

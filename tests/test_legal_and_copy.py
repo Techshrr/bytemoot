@@ -120,3 +120,30 @@ def test_v51_polish_csp_seo_a11y_and_copy():
         assert '<link rel="canonical"' in html
         assert '<meta name="description"' in html
         assert 'property="og:title"' in html
+
+
+def test_standardized_two_column_legal_docs_and_console_topbar_link():
+    c = Client()
+    for route_name in ("terms", "privacy", "about", "partners-directory"):
+        html = c.get(reverse(route_name)).content.decode("utf-8")
+        assert 'class="doc-shell"' in html
+        assert 'class="doc-rail"' in html
+        assert 'class="doc-article"' in html
+
+    terms_html = c.get(reverse("terms")).content.decode("utf-8")
+    assert "十、条文修订、可分割性与联系" in terms_html
+    assert "【待运营主体确认】" in terms_html
+
+    privacy_html = c.get(reverse("privacy")).content.decode("utf-8")
+    assert "sessionid" in privacy_html
+    assert "bytemoot-theme" in privacy_html
+    assert "90 天" in privacy_html
+
+    su = User.objects.create_superuser(
+        username="navsu", email="navsu@example.test", password=PASSWORD
+    )
+    User.objects.filter(pk=su.pk).update(status=User.Status.ACTIVE, is_active=True)
+    sc = Client()
+    sc.force_login(su)
+    home_su = sc.get(reverse("home")).content.decode("utf-8")
+    assert reverse("console:dashboard") in home_su

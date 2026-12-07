@@ -85,6 +85,29 @@ def main() -> None:
         email="e2euser@example.test",
         defaults={"verified": True, "primary": True},
     )
+    admin_user = User.objects.filter(username="e2eadmin").first()
+    if admin_user is None:
+        admin_user = RegistrationService.register_email(
+            username="e2eadmin",
+            email="e2eadmin@example.test",
+            password="E2e-Admin-Horse-2026!",
+        )
+    else:
+        admin_user.set_password("E2e-Admin-Horse-2026!")
+        admin_user.save(update_fields=["password"])
+    User.objects.filter(pk=admin_user.pk).update(
+        status=User.Status.ACTIVE, is_active=True, is_superuser=True, is_staff=True
+    )
+    EmailAddress.objects.update_or_create(
+        user=admin_user,
+        email="e2eadmin@example.test",
+        defaults={"verified": True, "primary": True},
+    )
+    from apps.escrow.services import get_active_escrow_policy
+    from apps.siteconfig.models import IntegrationConfig
+
+    IntegrationConfig.objects.get_or_create(pk=1)
+    get_active_escrow_policy(create_if_missing=True)
     feed_giver = User.objects.filter(username="e2efeed").first()
     if feed_giver is None:
         feed_giver = RegistrationService.register_email(

@@ -69,8 +69,17 @@ class SecurityHeadersMiddleware:
                 "default-src 'self'; object-src 'none'; base-uri 'self'; "
                 f"frame-ancestors 'none'; form-action {form_action}"
             )
-        if match is not None and match.view_name == "search":
+        if match is not None and (
+            match.view_name == "search"
+            or (match.app_name == "console")
+            or match.view_name in {
+                "manage-registration", "manage-invitations",
+                "manage-directory", "manage-announcements",
+            }
+        ):
             response["Referrer-Policy"] = "no-referrer"
+            if match.app_name == "console" or match.view_name.startswith("manage-"):
+                add_never_cache_headers(response)
         if (
             response.status_code != 200 or request.method not in {"GET", "HEAD"}
             or match is None or match.view_name not in PUBLIC_INDEXABLE_VIEWS
@@ -95,6 +104,22 @@ class MaintenanceMiddleware:
         except DatabaseError:
             maintenance = True
         if not maintenance:
+            return self.get_response(request)
+        # Keep controlled admin recovery accessible while keeping public/ordinary users at 503.
+        user = getattr(request, "user", None)
+        is_su = bool(
+            user is not None
+            and getattr(user, "is_authenticated", False)
+            and getattr(user, "is_active", False)
+            and getattr(user, "is_superuser", False)
+        )
+        if is_su and (
+            request.path.startswith("/console/")
+            or request.path.startswith("/manage/")
+            or request.path == reverse("logout")
+        ):
+            return self.get_response(request)
+        if request.path in {reverse("login"), reverse("login-code")}:
             return self.get_response(request)
         response = render(request, "web/maintenance.html", status=503)
         response["Retry-After"] = "300"

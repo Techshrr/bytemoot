@@ -1,6 +1,6 @@
 {% extends "web/base.html" %}
 {% load discussion_text %}
-{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="合作商家与推广 · ByteMoot" page_description="ByteMoot 甄选云服务商、网络基础设施伙伴展示目录，以及商家入驻核验与信息披露规范。" %}{% endblock %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="合作商家与推广 · ByteMoot" page_description="ByteMoot 甄选云服务商与基础设施伙伴展示目录，以及标准化商家准入核验流程与信息披露要求。" %}{% endblock %}
 {% block title %}合作商家与推广 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">
@@ -9,66 +9,114 @@
       <p class="meta-text">甄选合规云服务商、网络基础设施与开发者工具伙伴，坚持先披露后推广的透明准则。</p>
     </div>
     {% if request.user.is_superuser %}
-      <a class="btn-link btn-secondary btn-sm" href="{% url 'manage-directory' %}">管理目录</a>
+      <a class="btn-link btn-secondary btn-sm" href="{% url 'console:directory' %}">控制台目录管理</a>
     {% endif %}
   </div>
 
-  <div class="hub-card-grid">
-    {% for item in partners %}
-      <article class="hub-card">
-        <div class="hub-card-head">
-          <span class="badge badge-promo">{{ item.get_kind_display }}</span>
-          {% if item.badge_text %}<span class="badge badge-tech">{{ item.badge_text }}</span>{% endif %}
-        </div>
-        <h2 class="hub-card-title"><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer ugc">{{ item.title }}</a></h2>
-        {% if item.description %}<p class="meta-text">{{ item.description }}</p>{% endif %}
-        <div class="hub-card-foot">
-          <span class="meta-text mono-meta">{{ item.url|truncatechars:42 }}</span>
-          <a class="btn-link btn-secondary btn-sm icon-inline-btn" href="{{ item.url }}" target="_blank" rel="noopener noreferrer ugc">
-            <span>访问商家</span>{% icon "external-link" 13 %}
-          </a>
-        </div>
-      </article>
-    {% empty %}
-      <p class="meta-text">暂未收录合作商家，管理员可通过目录管理台维护。</p>
-    {% endfor %}
-  </div>
+  <div class="doc-shell">
+    {% include "web/partials/doc_nav.html" with active_doc="partners" %}
+    <div class="doc-main">
+      <div class="doc-article" aria-label="合作商家与规范详情">
+        <section id="partners-1" class="doc-section">
+          <h2>一、展示商家与推广动态</h2>
+          <div class="hub-card-grid">
+            {% for item in partners %}
+              <article class="hub-card">
+                <div class="hub-card-head">
+                  <h3><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h3>
+                  {% if item.badge_text %}<span class="badge badge-promo">{{ item.badge_text }}</span>{% endif %}
+                </div>
+                <p class="meta-text">{{ item.description|default:"基础设施与技术服务合作方" }}</p>
+              </article>
+            {% empty %}
+              <p class="meta-text">当前暂无正在展示的合作商家条目。</p>
+            {% endfor %}
+          </div>
+          {% if promo_topics %}
+            <h3>近期「推广」版块公开帖文</h3>
+            <ul class="topic-feed">
+              {% for topic in promo_topics %}
+                {% include "web/partials/topic_row.html" with show_node=True %}
+              {% endfor %}
+            </ul>
+          {% endif %}
+        </section>
 
-  {% if promo_topics %}
-    <section aria-labelledby="promo-topics-heading">
-      <h2 id="promo-topics-heading" class="sidebar-subhead">推广版块最新帖</h2>
-      <ul class="topic-feed">
-        {% for topic in promo_topics %}
-          {% include "web/partials/topic_row.html" with show_node=True %}
-        {% endfor %}
-      </ul>
-    </section>
-  {% endif %}
+        <section id="partners-2" class="doc-section">
+          <h2>二、定位声明与平台中立边界</h2>
+          <p>本页面收录的服务商及「推广」版块帖文均由对应厂商或授权代表按规范提交并经基础资质形式核验，旨在向极客用户清晰展示活动参数与网络特性。</p>
+          <p><strong>中立提醒</strong>：合作展示不构成对服务商长期经营状况、硬件零故障率、线路永不波动或退款承诺的担保背书。选购前请结合社区成员独立测评、实际路由测试结果及服务条款（SLA）审慎评估。</p>
+        </section>
 
-  <div class="legal-stack">
-    <section class="hub-card prose" aria-label="合作商家与基础设施推广说明">
-      <h2>一、合作商家与基础设施推广说明</h2>
-      <p>本页面收录的服务商及「推广」版块帖文均由对应厂商或授权代表提交并经基础资质核验，用于向社区成员展示优惠活动与基础设施产品。商业合作展示不构成对服务质量、线路稳定性或长期履约能力的无条件背书，选购前建议参考社区成员发布的独立测评记录，并留意对应退款政策与服务等级协议（SLA）。</p>
-    </section>
+        <section id="partners-3" class="doc-section">
+          <h2>三、商家入驻与核验流程表</h2>
+          <div class="escrow-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>审核阶段</th><th>核验内容与要求</th><th>处理说明</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>1. 基础主体核验</td>
+                  <td>申请合作展示者须具备可验证的一级官网域名、明确运维主体或企业注册信息及公开客服/工单渠道</td>
+                  <td>新成立或高风险记录站点须经历观察期，核验边界：<span class="doc-owner-mark">【待运营主体确认：资质审核细则】</span></td>
+                </tr>
+                <tr>
+                  <td>2. 信息披露审查</td>
+                  <td>按下方第 四 节清单如实写明规格、带宽/流量策略、续费价格与退款条例</td>
+                  <td>缺项或模糊表述将被退回补充</td>
+                </tr>
+                <tr>
+                  <td>3. 分类与频次规范</td>
+                  <td>商业优惠统一归入「推广」标签与目录，严禁在技术交流区或伪装用户身份发软广</td>
+                  <td>违规发帖由版主直接隐藏并记入管理审计</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
 
-    <section id="rules" class="hub-card prose" aria-label="商家入驻与合作规则">
-      <h2>二、商家入驻与合作规则</h2>
-      <ul>
-        <li><strong>准入核验</strong>：申请合作展示者须具备可验证的官网域名、清晰运维主体与有效客户支持渠道；高风险或无历史运营记录的新站需经过观察期审核。</li>
-        <li><strong>内容与频次边界</strong>：商家优惠必须统一发布在对应推广分类并带有清晰「推广」标签，严禁在技术讨论或测评区伪装普通用户发软广或刷屏。</li>
-        <li><strong>违规清退与公示</strong>：若出现大面积无故删号、恶意变更承诺配置、虚标带宽或长期失联不售后等经核实投诉，社区将撤销合作标识、下线推广展示并同步记入<a href="{% url 'moderation-log' %}">公开管理记录</a>。</li>
-      </ul>
-    </section>
+        <section id="partners-4" class="doc-section">
+          <h2>四、商家信息强制披露规范表</h2>
+          <div class="escrow-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>披露维度</th><th>必须明确要素</th><th>合规示例标准</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>硬件与虚拟化</td>
+                  <td>机房所在地、虚拟化架构（KVM / LXC / 独服）、CPU/内存/NVMe 规格、IPv4/IPv6 配额</td>
+                  <td>写明独享或共享端口，不可含糊使用“不限/无限”误导</td>
+                </tr>
+                <tr>
+                  <td>网络线路与限速</td>
+                  <td>上游网络特性（BGP / 直连 / CN2 GIA 等）、月流量及超额后限速规则、公开测试 IP / Looking Glass</td>
+                  <td>建议同步提供测试节点或延迟参考，方便成员实测复核</td>
+                </tr>
+                <tr>
+                  <td>计费、税费与续费</td>
+                  <td>首购优惠价与常规续费是否同价、付款货币、手续费及是否支持账户 Push 过户</td>
+                  <td>首年特价机必须用同等字号标明次年正常续费金额</td>
+                </tr>
+                <tr>
+                  <td>退款与服务条款</td>
+                  <td>无理由/故障退款时限（如 3 天/7 天条件）、流量门槛限制及禁止滥用条款（AUP/ToS）</td>
+                  <td>须附上可直达官网的原始 ToS 与退款页链接</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
 
-    <section id="apply" class="hub-card prose" aria-label="商家申请与信息披露规范">
-      <h2>三、商家申请与信息披露规范</h2>
-      <p>所有商家推广帖在提交前须如实披露以下关键要素，便于极客用户快速核对真实成本与适用场景：</p>
-      <ul>
-        <li><strong>基础规格与网络线路</strong>：准确写明机房位置、虚拟化架构（KVM/LXC 等）、CPU/内存/磁盘类型、月流量及限速规则、上游网络特性（如直连/BGP/CN2 GIA）。</li>
-        <li><strong>计费周期与续费规则</strong>：区分首购优惠价与常规续费价，明确付款方式、是否含税或手续费及支持货币。</li>
-        <li><strong>服务条款与退款约定</strong>：明示退款时限与条件、滥用禁止范围及是否支持账单到期前转移（Push）。</li>
-        <li><strong>验证方式与申请途径</strong>：建议随帖提供测试 IP 或 Looking Glass 链接；合规厂商如欲入驻首页或本页展示目录，可携带官网主体证明、节点信息与公开服务条款链接联系站点管理团队提交审核。</li>
-      </ul>
-    </section>
+        <section id="partners-5" class="doc-section">
+          <h2>五、违规清退、公示联动与入驻联络</h2>
+          <ul>
+            <li><strong>违规清退</strong>：如合作或推广方发生大面积无故删机/删号、未公告大幅缩水配置、虚假标称硬件带宽或长期失联拒绝售后经核实属实，社区将立即下线推广展示、撤销标识并将处置结果同步记入<a href="{% url 'moderation-log' %}">公开管理记录</a>。</li>
+            <li><strong>商家入驻与合作联络</strong>：<span class="doc-owner-mark">【待运营主体确认：商家申请对接渠道与邮箱】</span>。</li>
+          </ul>
+        </section>
+      </div>
+    </div>
   </div>
 {% endblock %}

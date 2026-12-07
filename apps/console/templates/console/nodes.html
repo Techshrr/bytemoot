@@ -1,0 +1,96 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}节点分组与版块{% endblock %}
+{% block breadcrumb %}节点分组与版块{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>节点分组（Group）与讨论节点（Node）管理</h1>
+      <p class="c-page-sub">变更受历史 Slug 别名互斥保护与事务锁约束，写入 ChangeLog。</p>
+    </div>
+  </div>
+
+  <div class="c-grid-2">
+    <section class="c-card">
+      <div class="c-card-head"><h2>新建 / 更新节点分组</h2></div>
+      <form method="post" action="{% url 'console:nodes' %}" class="c-form">
+        {% csrf_token %}
+        <input type="hidden" name="kind" value="group">
+        <div class="c-form-grid">
+          <div class="c-field"><label for="id_grp_slug">分组 Slug（小写字母/数字）</label><input id="id_grp_slug" type="text" name="slug" required placeholder="tech"></div>
+          <div class="c-field"><label for="id_grp_name">分组名称</label><input id="id_grp_name" type="text" name="name" required placeholder="技术交流"></div>
+        </div>
+        <div class="c-form-grid">
+          <div class="c-field">
+            <label for="id_grp_st">状态</label>
+            <select id="id_grp_st" name="status">
+              {% for v, l in group_statuses %}<option value="{{ v }}">{{ v }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="c-field"><label for="id_grp_ord">排序值</label><input id="id_grp_ord" type="number" name="sort_order" value="0"></div>
+        </div>
+        <div class="c-field"><label for="id_grp_reason">变更原因</label><input id="id_grp_reason" type="text" name="reason" required placeholder="新增或调整节点分组"></div>
+        {% if not console_reauth_valid %}
+          <div class="c-field"><label for="id_grp_pwd">管理员密码</label><input id="id_grp_pwd" type="password" name="current_password" required></div>
+        {% endif %}
+        <button type="submit" class="c-btn">保存分组</button>
+      </form>
+    </section>
+
+    <section class="c-card">
+      <div class="c-card-head"><h2>新建 / 更新讨论节点</h2></div>
+      <form method="post" action="{% url 'console:nodes' %}" class="c-form">
+        {% csrf_token %}
+        <input type="hidden" name="kind" value="node">
+        <div class="c-form-grid">
+          <div class="c-field"><label for="id_nd_slug">节点 Slug</label><input id="id_nd_slug" type="text" name="slug" required placeholder="vps-bench"></div>
+          <div class="c-field"><label for="id_nd_name">节点名称</label><input id="id_nd_name" type="text" name="name" required placeholder="VPS / 测评"></div>
+        </div>
+        <div class="c-form-grid-3">
+          <div class="c-field">
+            <label for="id_nd_grp">所属分组</label>
+            <select id="id_nd_grp" name="group_id">
+              {% for g in groups %}<option value="{{ g.pk }}">{{ g.name }} ({{ g.slug }})</option>{% endfor %}
+            </select>
+          </div>
+          <div class="c-field">
+            <label for="id_nd_st">状态</label>
+            <select id="id_nd_st" name="status">
+              {% for v, l in node_statuses %}<option value="{{ v }}">{{ v }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="c-field"><label for="id_nd_ord">排序值</label><input id="id_nd_ord" type="number" name="sort_order" value="0"></div>
+        </div>
+        <div class="c-field"><label for="id_nd_desc">节点说明</label><input id="id_nd_desc" type="text" name="description" placeholder="一句话说明节点定位"></div>
+        <div class="c-field"><label for="id_nd_reason">变更原因</label><input id="id_nd_reason" type="text" name="reason" required placeholder="新增或维护节点"></div>
+        {% if not console_reauth_valid %}
+          <div class="c-field"><label for="id_nd_pwd">管理员密码</label><input id="id_nd_pwd" type="password" name="current_password" required></div>
+        {% endif %}
+        <button type="submit" class="c-btn">保存节点</button>
+      </form>
+    </section>
+  </div>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>现存分组与节点清单</h2></div>
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>Slug</th><th>节点名</th><th>所属分组</th><th>状态</th><th>排序</th><th>说明</th></tr></thead>
+        <tbody>
+          {% for n in nodes %}
+            <tr>
+              <td class="mono"><a href="{% url 'node-detail' n.slug %}">{{ n.slug }}</a></td>
+              <td><strong>{{ n.name }}</strong></td>
+              <td>{{ n.group.name }}</td>
+              <td><span class="c-badge is-{{ n.status|status_tone }}">{{ n.status }}</span></td>
+              <td class="mono">{{ n.sort_order }}</td>
+              <td>{{ n.description|truncatechars:60 }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="c-empty">暂无讨论节点。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

@@ -28,6 +28,8 @@ const ENGINES_FILTER = (process.env.E2E_ENGINES || "chromium,firefox,webkit")
 
 const EMAIL = process.env.E2E_EMAIL || "e2euser@example.test";
 const PASSWORD = process.env.E2E_PASSWORD || "E2e-Correct-Horse-2026!";
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL || "e2eadmin@example.test";
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD || "E2e-Admin-Horse-2026!";
 
 const ENGINE_MAP = { chromium, firefox, webkit };
 
@@ -84,10 +86,10 @@ async function checkLayout(page, label) {
   assert(metrics.hasMain, `Missing #main-content landmark on ${label}`);
 }
 
-async function loginWithForm(page) {
+async function loginWithForm(page, email = EMAIL, password = PASSWORD) {
   await page.goto(`${BASE_URL}/accounts/login/`, { waitUntil: "networkidle" });
-  await page.fill('input[name="email"]', EMAIL);
-  await page.fill('input[name="password"]', PASSWORD);
+  await page.fill('input[name="email"]', email);
+  await page.fill('input[name="password"]', password);
   await Promise.all([
     page.waitForEvent("load"),
     page.click('main button[type="submit"]'),
@@ -328,6 +330,12 @@ async function runEngine(engineName) {
         );
 
         await loginWithForm(page);
+        const nonSuConsoleResp = await ctx.request.get(`${BASE_URL}/console/`);
+        assert.equal(
+          nonSuConsoleResp.status(),
+          403,
+          `Expected non-superuser HTTP 403 on /console/, got ${nonSuConsoleResp.status()}`
+        );
         await page.goto(`${BASE_URL}/t/1`, { waitUntil: "networkidle" });
 
         // Global logout form present on non-home pages (F-26) and non-trade topic hides resolution bar.
@@ -485,6 +493,126 @@ async function runEngine(engineName) {
     await noJsPage.waitForLoadState("networkidle");
     assert.deepEqual(noJsErrors, [], `No-JS errors in ${engineName}: ${noJsErrors.join("; ")}`);
     await noJsCtx.close();
+
+    // 3. Superuser Console (/console/*) + Legal Docs Layout E2E across Light / Dark / Mobile
+    for (const vp of [
+      { name: "console-desktop-light", width: 1280, height: 800, colorScheme: "light" },
+      { name: "console-desktop-dark", width: 1280, height: 800, colorScheme: "dark" },
+      { name: "console-mobile-320", width: 320, height: 568, colorScheme: "light" },
+    ]) {
+      const cCtx = await browser.newContext({
+        viewport: { width: vp.width, height: vp.height },
+        colorScheme: vp.colorScheme,
+      });
+      const cPage = await cCtx.newPage();
+      const cErrors = attachTrackers(cPage);
+
+      await loginWithForm(cPage, ADMIN_EMAIL, ADMIN_PASSWORD);
+      for (const route of [
+        "/terms/",
+        "/privacy/",
+        "/console/",
+        "/console/settings/",
+        "/console/security/",
+        "/console/oauth/",
+        "/console/email/",
+        "/console/users/",
+        "/console/escrow/",
+        "/console/audit/",
+        "/console/system/",
+      ]) {
+        await cPage.goto(`${BASE_URL}${route}`, { waitUntil: "networkidle" });
+        const overflow = await cPage.evaluate(
+          () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+        );
+        assert(!overflow, `Horizontal overflow on ${engineName}/${vp.name}${route}`);
+      }
+
+      if (vp.name === "console-desktop-light") {
+        // Verify superuser reauth flow + two-column .doc-shell layout + theme toggle.
+        await cPage.goto(`${BASE_URL}/console/reauth/?next=/console/settings/`, {
+          waitUntil: "networkidle",
+        });
+        await cPage.fill('main input[name="password"]', ADMIN_PASSWORD);
+        await Promise.all([
+          cPage.waitForEvent("load"),
+          cPage.click('main button[type="submit"]'),
+        ]);
+        await cPage.waitForLoadState("networkidle");
+        assert(
+          new URL(cPage.url()).pathname === "/console/settings/",
+          `Console reauth redirect mismatch: ${cPage.url()}`
+        );
+
+        await cPage.goto(`${BASE_URL}/terms/`, { waitUntil: "networkidle" });
+        const docMetrics = await cPage.evaluate(() => ({
+          hasShell: Boolean(document.querySelector(".doc-shell")),
+          hasRail: Boolean(document.querySelector(".doc-rail")),
+          articleWidth: document.querySelector(".doc-article")?.getBoundingClientRect().width || 0,
+        }));
+        assert(docMetrics.hasShell && docMetrics.hasRail, "Missing two-column .doc-shell/.doc-rail");
+        assert(
+          docMetrics.articleWidth >= 600,
+          `Expected readable .doc-article width >= 600px, got ${docMetrics.articleWidth}`
+        );
+      }
+
+      assert.deepEqual(cErrors, [], `Console errors in ${engineName}/${vp.name}: ${cErrors.join("; ")}`);
+
+      if (SCREENSHOT_DIR) {
+        fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+        if (vp.name === "console-desktop-light") {
+          await cPage.goto(`${BASE_URL}/terms/`, { waitUntil: "networkidle" });
+          await cPage.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-terms.png`),
+            caret: "initial",
+          });
+          await cPage.goto(`${BASE_URL}/privacy/`, { waitUntil: "networkidle" });
+          await cPage.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-privacy.png`),
+            caret: "initial",
+          });
+          await cPage.goto(`${BASE_URL}/console/`, { waitUntil: "networkidle" });
+          await cPage.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-console-dashboard.png`),
+            caret: "initial",
+          });
+          await cPage.goto(`${BASE_URL}/console/settings/`, { waitUntil: "networkidle" });
+          await cPage.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-console-settings.png`),
+            caret: "initial",
+          });
+          await cPage.goto(`${BASE_URL}/console/security/`, { waitUntil: "networkidle" });
+          await cPage.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-console-security.png`),
+            caret: "initial",
+          });
+          await cPage.goto(`${BASE_URL}/console/escrow/`, { waitUntil: "networkidle" });
+          await cPage.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-console-escrow.png`),
+            caret: "initial",
+          });
+        } else if (vp.name === "console-desktop-dark") {
+          await cPage.goto(`${BASE_URL}/terms/`, { waitUntil: "networkidle" });
+          await cPage.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-dark-terms.png`),
+            caret: "initial",
+          });
+          await cPage.goto(`${BASE_URL}/console/`, { waitUntil: "networkidle" });
+          await cPage.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-console-dark-dashboard.png`),
+            caret: "initial",
+          });
+        } else if (vp.name === "console-mobile-320") {
+          await cPage.goto(`${BASE_URL}/console/`, { waitUntil: "networkidle" });
+          await cPage.screenshot({
+            path: path.join(SCREENSHOT_DIR, `${engineName}-console-mobile-dashboard.png`),
+            caret: "initial",
+          });
+        }
+      }
+      await cCtx.close();
+    }
 
     console.log(`E2E PASS: ${engineName}`);
   } finally {

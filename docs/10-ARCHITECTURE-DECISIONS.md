@@ -191,5 +191,27 @@
      - 按交易金额分级（¥1–199.99 固定 ¥5；¥200–1,999.99 按 2.5% 范围 ¥6–¥50；¥2,000–9,999.99 按 2.0% 范围 ¥50–¥180；≥ ¥10,000 按 1.5% 封顶 ¥300）。
      - 会员折扣：Lv.3–4 享 9 折、Lv.5–6 享 8 折；在 `economy_ledger.kind` 新增 `ESCROW_FEE_DISCOUNT`，允许消耗 50 鸡腿抵扣 ¥5 手续费（仅扣鸡腿不扣经验；`FUNDED` 前取消订单原路幂等退还）。
 
+---
+
+## ADR-034：分层运行配置、受控超级后台 (`apps.console`) 与版本化担保规则（2026-12-07）
+
+- **状态**：已批准。
+- **背景**：生产社区运营需要一个完备、统一且具有独立交互秩序的超级管理后台，覆盖全站品牌与 SEO、Turnstile、第三方 OAuth、SMTP 发信、用户与权限、节点与内容治理、社区经济、担保仲裁、媒体与审计等核心域，同时严守 `ADR-012`（数据库不存密钥）、`ADR-032`（Turnstile 与严格 CSP）与 S0 注册门禁。
+- **决策**：
+  1. **自研独立超级管理后台 `apps/console`（Django 原生架构）**：
+     - 挂载于 `/console/*`，采用独立设计体系（左侧分组导航、顶部状态与重认证计时、高密度筛选表格、统一反馈态与二次确认弹窗），零引入 React/Vue/django-unfold 等额外重型框架。
+     - 所有后台视图强制服务端超级管理员权限校验与严格安全头（无 `'unsafe-inline'` CSP、`private, no-store`、`noindex, nofollow`、`Referrer-Policy: no-referrer`）；高危配置变更与敏感动作须通过 `/console/reauth/` 近期密码重认证、密码校验、Redis 限流、CSRF 防护、二次确认及 `ChangeLog` 脱敏审计，且严禁停用或撤销最后一个有效超级管理员。
+     - 保留既有 `/manage/*` 路径并同步施加相同权限与安全基线，同时修复 `MaintenanceMiddleware` 以便超级管理员在维护模式下仍能登录并操作 `/console/*`。
+  2. **分层配置与优先级仲裁（严守 `ADR-012`）**：
+     - 严格遵循 `部署层显式强制配置及 SecretProvider > PostgreSQL 持久化非敏感配置 > 代码默认值` 三层模型。
+     - 核心安全密钥（`DJANGO_SECRET_KEY`、`DB_PASSWORD`、`REDIS_PASSWORD`、`INVITATION_*_KEY`）与敏感集成凭证（Turnstile Secret、OAuth Client Secret、SMTP Password、R2 Access/Secret Key）禁止入库、禁止回显、禁止写入审计或日志；后台仅通过只读 `SecretProvider` 展示就绪状态、来源（`ENV`/`FILE`/`UNSET`）、文件时间戳与受控诊断结果。
+     - 新增 `siteconfig_integration_config` 持久化非敏感运行配置，PostgreSQL 为事实来源、Redis 仅作短期快照缓存，事务提交即失效缓存以保证 Web 多 Worker 与独立邮件 Worker 一致；配置读取故障区分 `UNCONFIGURED` / `DISABLED` / `MISCONFIGURED` / `READY` / `UNAVAILABLE`，故障时不得静默降级关闭已启用的安全防线；配置回滚基于 `ChangeLog` 历史快照并强制重跑全量权限与合法性校验。
+  3. **SSRF  hardened 受控诊断与版本化担保规则**：
+     - SMTP 测试发信、OAuth 校验、Turnstile 连通性与 R2/存储检测均执行目标端口白名单、DNS 全解析 IP 检查（阻断回环/私网/链路本地 `169.254.169.254`/保留地址与 DNS Rebinding）、TLS 校验、`<= 5s` 超时与频率限制。
+     - 新增版本化担保策略表 `escrow_policy_version`，费率、折扣、活跃单上限与默认验机期变更生成新版本；已成立担保单绑定其创建时适用规则，不受后续调价或费率变动追溯篡改。
+  4. **审计留存与不可篡改边界**：
+     - `siteconfig_change_log` 与 `escrow_event` 在应用层仅允许追加写入（无删除与修改视图/服务）；所有写操作及失败/越权敏感操作分别落入 `ChangeLog`（脱敏）与 `SecurityEvent`（90 天定期清理）。
+
+
 
 

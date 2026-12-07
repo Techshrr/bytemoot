@@ -3160,11 +3160,191 @@ button.is-loading:disabled {
    V5 Additions: Legal Docs, Turnstile, Structured Composer, Trade & Escrow
    ========================================================================== */
 
-.legal-stack {
+.doc-shell {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  margin-top: 14px;
+}
+
+.doc-rail {
+  position: sticky;
+  top: 68px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.doc-rail-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+  padding: 12px;
+}
+
+.doc-rail-heading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-muted);
+  margin: 0 0 8px;
+}
+
+.doc-nav-list,
+.doc-toc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.doc-nav-list a,
+.doc-toc-list a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.doc-nav-list a:hover,
+.doc-toc-list a:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.doc-nav-list a.is-active {
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 600;
+  border: 1px solid var(--color-border);
+}
+
+.doc-meta-kv {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.doc-meta-kv div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-muted);
+}
+
+.doc-meta-kv strong {
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.doc-main {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  margin-top: 14px;
+}
+
+.doc-article {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  padding: 22px 26px;
+}
+
+.doc-header-band {
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.doc-meta-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.doc-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--badge-progress-bd);
+  border-radius: var(--radius-sm);
+  background: var(--badge-progress-bg);
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.doc-callout-icon {
+  color: var(--badge-progress-fg);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.doc-section {
+  scroll-margin-top: 72px;
+  padding-top: 6px;
+}
+
+.doc-section + .doc-section {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.doc-section h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 10px;
+  color: var(--color-text);
+}
+
+.doc-section h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 14px 0 6px;
+  color: var(--color-text);
+}
+
+.doc-section p,
+.doc-section li {
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--color-text-secondary);
+}
+
+.doc-section ul,
+.doc-section ol {
+  margin: 8px 0;
+  padding-inline-start: 20px;
+}
+
+.doc-owner-mark {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--badge-progress-bd);
+  background: var(--badge-progress-bg);
+  color: var(--badge-progress-fg);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .legal-stat-grid {
@@ -3189,15 +3369,17 @@ button.is-loading:disabled {
   color: var(--color-text);
 }
 
-.legal-doc h2 {
-  font-size: 16px;
-  margin: 18px 0 8px;
-}
-
-.legal-doc > p,
-.legal-doc > ul,
-.legal-doc > ol {
-  max-width: 72ch;
+@media (max-width: 60rem) {
+  .doc-shell {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .doc-rail {
+    position: static;
+  }
+  .doc-article {
+    padding: 16px 14px;
+  }
 }
 
 .auth-legal-note {

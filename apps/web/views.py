@@ -39,6 +39,7 @@ from apps.accounts.security_events import record_security_event
 from apps.accounts.services import RegistrationError, RegistrationService
 from apps.accounts.social_links import revoke_other_sessions
 from apps.accounts.turnstile import needs_trade_turnstile, verify_turnstile_token
+from apps.siteconfig.runtime import effective_oauth_providers
 from apps.accounts.verification import (
     EmailVerificationError,
     confirm_email_verification,
@@ -1874,7 +1875,7 @@ def sign_in(request):
         {
             "form": SignInForm(),
             "message": message,
-            "providers": settings.SOCIALACCOUNT_PROVIDERS,
+            "providers": effective_oauth_providers(),
             "next_url": next_url,
         },
         status=status,
@@ -2125,7 +2126,7 @@ def sign_in_code(request):
             "message": message,
             "is_success": is_success,
             "submitted_email": submitted_email,
-            "providers": settings.SOCIALACCOUNT_PROVIDERS,
+            "providers": effective_oauth_providers(),
             "next_url": next_url,
         },
         status=status,

@@ -470,3 +470,69 @@ def feed_counts_for_topic_page(topic_id: int, reply_ids: list[int]) -> tuple[int
         else:
             reply_counts[row["target_id"]] = row["total"]
     return topic_count, reply_counts
+
+
+@transaction.atomic
+def admin_adjust_wallet(
+    *,
+    actor: User,
+    target_user_id: int,
+    delta_drumsticks: int,
+    delta_experience: int,
+    reason: str,
+    idempotency_key: str,
+) -> LedgerEntry | None:
+    """Superuser-only audited adjustment of drumsticks and/or EXP via the immutable ledger."""
+    from apps.siteconfig.models import ChangeLog
+
+    locked_actor = (
+        User.objects.select_for_update()
+        .filter(
+            pk=getattr(actor, "pk", None),
+            is_active=True,
+            is_superuser=True,
+            status=User.Status.ACTIVE,
+        )
+        .first()
+    )
+    if locked_actor is None:
+        raise PermissionDenied("需要有效超级管理员。")
+    clean_reason = (reason or "").strip() if isinstance(reason, str) else ""
+    if not clean_reason or len(clean_reason) > 500:
+        raise ValidationError("请填写 1 至 500 字的账本调整原因。")
+    if delta_drumsticks == 0 and delta_experience == 0:
+        raise ValidationError("鸡腿或经验变更值不能同时为 0。")
+    if abs(delta_drumsticks) > 100000 or abs(delta_experience) > 100000:
+        raise ValidationError("单次账本变更额度超出安全上限（±100,000）。")
+
+    _require_active_user(target_user_id, lock=True)
+    wallet = get_or_create_wallet(target_user_id, lock=True)
+    before = {
+        "drumsticks": wallet.drumsticks,
+        "experience": wallet.experience,
+        "level": wallet.level,
+    }
+    entry = _apply_ledger(
+        wallet,
+        kind=LedgerEntry.Kind.ADMIN_ADJUST,
+        delta_drumsticks=int(delta_drumsticks),
+        delta_experience=int(delta_experience),
+        idempotency_key=idempotency_key,
+        ref_type="admin_adjust",
+        ref_id=locked_actor.pk,
+        note=f"[后台调整] {clean_reason[:130]}",
+    )
+    if entry is not None:
+        ChangeLog.objects.create(
+            actor=locked_actor,
+            subject="economy_adjust",
+            old_values={"user_id": target_user_id, **before},
+            new_values={
+                "user_id": target_user_id,
+                "drumsticks": wallet.drumsticks,
+                "experience": wallet.experience,
+                "level": wallet.level,
+            },
+            reason=clean_reason,
+        )
+    return entry

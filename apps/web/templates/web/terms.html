@@ -1,50 +1,117 @@
 {% extends "web/base.html" %}
-{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="服务条款 · ByteMoot" page_description="ByteMoot 极客社区账户注册、内容发布、资源交易担保、积分鸡腿及争议仲裁服务条款。" %}{% endblock %}
+{% load discussion_text %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="服务条款 · ByteMoot" page_description="ByteMoot 社区账户管理、内容规范、知识产权、等级鸡腿、担保交易与违规申诉标准化服务条款草案。" %}{% endblock %}
 {% block title %}服务条款 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">
     <div>
       <h1>服务条款</h1>
-      <p class="meta-text">使用 {{ site.site_name|default:"ByteMoot" }} 服务前，请仔细阅读以下条款与约定。</p>
+      <p class="meta-text">规范 {{ site.site_name|default:"ByteMoot" }} 账户使用、技术内容发布、资源交易协作与社区秩序的基础准则。</p>
     </div>
     <a class="btn-link btn-secondary btn-sm" href="{% url 'home' %}">返回讨论流</a>
   </div>
 
-  <article class="hub-card prose legal-doc">
-    <p class="meta-text">更新日期：2026 年 12 月 · 适用范围：{{ site.site_name|default:"ByteMoot" }} 全部网页端与交互服务</p>
+  <div class="doc-shell">
+    {% include "web/partials/doc_nav.html" with active_doc="terms" %}
+    <div class="doc-main">
+      <article class="doc-article" aria-label="服务条款正文">
+        <div class="doc-header-band">
+          <div class="doc-meta-badges">
+            <span class="badge badge-tech mono-meta">版本 {{ site.legal_version|default:"v1.0-draft" }}</span>
+            <span class="badge badge-progress">运营方审阅草案</span>
+          </div>
+          <span class="meta-text">关联准则：<a href="{% url 'privacy' %}">隐私与安全准则</a> · <a href="{% url 'escrow-hub' %}">担保交易中心</a></span>
+        </div>
 
-    <h2>一、服务接受与账户注册</h2>
-    <p>当你访问、注册、登录或继续使用 {{ site.site_name|default:"ByteMoot" }}（以下简称“本站”）提供的讨论、测评发布、抽奖或站内交易协作功能时，即视为你已充分理解并同意受本《服务条款》及《<a href="{% url 'privacy' %}">隐私与安全准则</a>》的约束。</p>
-    <ul>
-      <li>本站会根据社区承载与风控状态采用开放注册或受邀注册策略，禁止恶意批量注册、机器自动化撞库或转让/买卖社区账号。</li>
-      <li>你应妥善保管登录密码、绑定邮箱、第三方授权凭证及一次性验证码；因个人泄露或使用弱密码造成的账号损失由账号持有人自行承担。</li>
-    </ul>
+        <div class="doc-callout" role="note">
+          <span class="doc-callout-icon">{% icon "alert-triangle" 16 %}</span>
+          <div>
+            <strong>合规声明（非最终正式生效文本）</strong>：本文件当前处于运营方启用前草案校对阶段，文中涉及运营主体法定名称、联系地址、适用司法管辖地及责任上限等未决法律事实已明确标注为 <span class="doc-owner-mark">【待运营主体确认】</span>，未经站点所有者审定签发前仅作社区架构与系统规则说明。
+          </div>
+        </div>
 
-    <h2>二、内容发布与行为规范</h2>
-    <p>成员在本站发布的所有主题、回复、评测脚本输出、图片附件及交易信息均须遵守所在司法辖区适用法律法规及公序良俗。以下内容与行为将被禁止并依法依规处置：</p>
-    <ul>
-      <li>发布违法违规信息、恶意攻击脚本（DDoS 工具/木马后门）、侵权盗版资源或侵犯他人合法隐私的内容。</li>
-      <li>以欺诈、虚标硬件配置、隐瞒关键计费/退款限制、恶意跑路为目的发布商品交易或商家推广信息。</li>
-      <li>利用多账号互刷互动奖励、刷单抽奖、恶意占用站内担保工单或滥用举报通道干扰社区秩序。</li>
-    </ul>
+        <section id="terms-1" class="doc-section">
+          <h2>一、总则、定义与协议范围</h2>
+          <p>欢迎访问并使用 <strong>{{ site.site_name|default:"ByteMoot" }}</strong>（以下简称“本站”，运营主体为 <span class="doc-owner-mark">【待运营主体确认：法定主体名称】</span>，联系邮箱 <span class="doc-owner-mark">【待运营主体确认：官方联系邮箱】</span>）。本《服务条款》与《<a href="{% url 'privacy' %}">隐私与安全准则</a>》共同构成你访问、注册、登录或使用本站各项服务时遵循的规则。</p>
+          <ul>
+            <li><strong>适用服务</strong>：包括技术讨论主题与评论回复、评测脚本与基准分享、站内节点订阅、个人账户设置与 OAuth 绑定、每日签到与鸡腿经济、幸运抽奖活动及站内担保交易工作台。</li>
+            <li><strong>年龄与行为能力</strong>：你应当具备符合适用法律要求的完全民事行为能力；如未满法定年龄，请在监护人知情与同意下使用公开浏览功能，不得参与资源交易或担保托管。</li>
+          </ul>
+        </section>
 
-    <h2>三、社区等级、鸡腿与抽奖说明</h2>
-    <ul>
-      <li>社区「鸡腿」与成长经验（EXP）仅作为衡量成员活跃度、解锁部分发帖/阅读权限、参与免费投喂及抵扣担保服务费的<strong>站内虚拟计量符号</strong>，不具备法定货币属性，不可充值购买，亦不支持直接兑换为法币或现金。</li>
-      <li>站内评论区抽奖活动由发起人自行负责奖品兑现，本站仅提供随机抽选工具与公示见证；若发起人无故拒不发奖，社区有权核实并纳入违约处理及公开管理记录。</li>
-    </ul>
+        <section id="terms-2" class="doc-section">
+          <h2>二、账户注册、邀请制度与凭证安全</h2>
+          <p>本站依据服务端统一注册策略运行，当前支持关闭（<code>CLOSED</code>）、仅邀请（<code>INVITE_ONLY</code>）与开放（<code>OPEN</code>）三种状态，注册通道开启与否以站点管理策略及系统实况为准。</p>
+          <ul>
+            <li><strong>禁止批量滥用与转借</strong>：严禁使用自动化脚本批量注册、撞库或恶意消耗邀请码；邀请码核销与账户创建在同一数据库事务中原子完成，禁止出售、出租或转让社区账号。</li>
+            <li><strong>安全核验与登录隔离</strong>：本站支持密码登录、6 位一次性邮箱验证码（10 分钟有效）及主动授权的 Google/GitHub 身份登录。第三方身份仅依据其平台唯一不可变用户标识匹配，<strong>绝不以相同邮箱自动合并已有账号</strong>。</li>
+            <li><strong>密码与多会话保障</strong>：你应妥善保管登录凭据，如发现异常可在<a href="{% url 'security-activity' %}">安全中心</a>一键撤销其他全部在线会话并修改密码。</li>
+          </ul>
+        </section>
 
-    <h2>四、资源交易与担保机制约定</h2>
-    <ul>
-      <li>本站为用户提供信息撮合与分等级<a href="{% url 'escrow-hub' %}">站内担保交易流程管理</a>。依据成员等级与历史信用，低等级账号发帖受「强制担保」及并发笔数约束；若近 90 天内存在仲裁违约记录，交易权限将自动受限。</li>
-      <li>站内担保订单遵循公示的四档阶梯服务费率与仲裁裁决规则；针对未经过站内担保的私下交易，本站无法验证资金流向及承担赔付责任。</li>
-      <li>双方在交付过程中请务必核验原邮归属、Push 记录与机房 IP，切勿在公开回复或担保说明栏填写明文账户密码。</li>
-    </ul>
+        <section id="terms-3" class="doc-section">
+          <h2>三、内容发布规范与禁止行为红线</h2>
+          <p>成员发表的所有主题、回复、代码块、附件图片、签名档及交易描述须遵守真实、善意、合规原则，严禁下列行为：</p>
+          <ul>
+            <li>发布违反适用法律法规、恶意网络攻击工具（DDoS 发包程序、木马后门、未授权渗透凭证）或侵犯他人商业秘密、个人隐私的信息；</li>
+            <li>故意篡改 YABS / 网络探针测试结果、隐瞒严重硬件超售/限速/账单争议记录，或以虚假“原油/原邮”信息诱导交易；</li>
+            <li>利用多小号互刷免费投喂、恶意占位或通过脚本操纵评论区口令抽奖结果；</li>
+            <li>在非推广节点伪装真实评测发布商业软广，或高频刷屏、恶意触发举报消耗审核资源；</li>
+            <li>尝试越权访问「回复可见」「指定等级可见」或私有附件下载接口。</li>
+          </ul>
+        </section>
 
-    <h2>五、知识产权与处理机制</h2>
-    <p>成员对其原创发布的技术文章与测试报告保留著作权，同时授权本站在站内展示、索引及生成摘要。本站有权对违反本条款的内容采取隐藏、锁定只读、降级交易权限乃至永久封禁账号等处置措施，并保留必要合规管理记录。</p>
+        <section id="terms-4" class="doc-section">
+          <h2>四、知识产权与用户内容授权</h2>
+          <ul>
+            <li><strong>作者保留权利</strong>：你在本站原创发布的技术文章、脚本分析、测评数据及摄影/截图作品，其著作权归原作者或原权利人所有（受开源协议约束的代码片段遵循其对应许可证）。</li>
+            <li><strong>平台展示许可</strong>：为提供正常浏览、RSS 输出、全站搜索、合规存档及可选搜索引擎索引服务，你在发布公开内容时即授予本站在社区存续期内非排他、全球范围内免费存储、缓存及展示该内容的必要技术许可。</li>
+            <li><strong>内容修订追溯</strong>：本站对主题及回复编辑保留修订版本历史，以便交易上下文核查与社区纠错溯源。</li>
+          </ul>
+        </section>
 
-    <h2>六、条款修订与联系</h2>
-    <p>随着社区功能演进，本站可能适时更新本条款并在站内公示。继续使用即视为同意更新后条款。若有争议申诉或条款疑问，请通过主题/回复举报渠道或站内通知与管理团队联系。</p>
-  </article>
+        <section id="terms-5" class="doc-section">
+          <h2>五、侵权投诉与通知处置机制</h2>
+          <p>如权利人认为站内公开主题、回复或附件图片涉嫌侵犯其合法著作权、商标权或其他法定权益，可通过 <span class="doc-owner-mark">【待运营主体确认：侵权通知受理邮箱/表单入口】</span> 提交书面权利证明、精准定位 URL 及初步侵权说明。管理团队核查后将依法对相关内容执行隐藏（<code>HIDDEN</code>）处置并在必要时记录处理结果。</p>
+        </section>
+
+        <section id="terms-6" class="doc-section">
+          <h2>六、社区等级、鸡腿积分与幸运抽奖规则</h2>
+          <ul>
+            <li><strong>非货币计量属性</strong>：本站内的经验值（EXP）、Lv.0–Lv.6 社区等级与「鸡腿」仅为衡量成员技术贡献、解锁阅读/发布权限、每日免费投喂、兑换受限邀请码及抵扣部分担保服务费的站内虚拟计量指标。<strong>鸡腿不可法币充值购买，不可提现或兑换现金</strong>，不存在任何金融或类证券收益承诺。</li>
+            <li><strong>幸运抽奖性质</strong>：社区抽奖功能仅作技术/实物福利活动工具，开奖过程公开随机种子及中奖楼层。奖品履约由活动发起方承担；如发起方无故拒不兑现或虚设奖品，管理团队有权核实冻结相关账户并在<a href="{% url 'moderation-log' %}">公开管理记录</a>公示。</li>
+          </ul>
+        </section>
+
+        <section id="terms-7" class="doc-section">
+          <h2>七、资源转让与站内担保交易规则</h2>
+          <p>围绕闲置服务器转让、拼车合租与技术资源的交易协作须严格遵循 <a href="{% url 'escrow-hub' %}">担保交易中心</a> 公示的分级门禁与规则版本：</p>
+          <ul>
+            <li><strong>等级分层门禁</strong>：Lv.0 见习账号禁止发布出售（<code>TRADE_SELL</code>）或拼车（<code>TRADE_GROUP</code>）帖，仅可发布强制担保求购；Lv.1–Lv.2 成员及近 90 天内有仲裁违约记录的账户强制走站内担保，且活跃交易帖不超过 2 篇；Lv.3 及以上无近期违约成员可自主选择直出或站内担保（单笔金额 ≥ ¥500 强烈建议优先走担保）。</li>
+            <li><strong>四档阶梯费率与规则版本锁定</strong>：每笔担保单成立时永久绑定当下生效的规则版本（<code>policy_version</code>），默认涵盖四档标准（¥1–199.99 固定 ¥5；¥200–1,999.99 按 2.5% [¥6–¥50]；¥2,000–9,999.99 按 2.0% [¥50–¥180]；≥¥10,000 按 1.5% 封顶 ¥300），Lv.3–4 享 9 折、Lv.5–6 享 8 折，可选消耗 50 鸡腿抵扣 ¥5；在资金到账托管前取消订单，已扣除的鸡腿原路退还。</li>
+            <li><strong>交付与争议边界</strong>：严禁在站内留言或交付摘要中填入明文面板密码或完整私钥；发生争议后担保专员依据交付凭证、站内沟通记录与不可变状态流进行独立裁决，被认定单方违约者将在 90 天内受限于强制担保。本站不参与商家底层资产定价，资金凭证具体通道及合规托管责任详见 <span class="doc-owner-mark">【待运营主体确认：收付款渠道与托管主体说明】</span>。</li>
+          </ul>
+        </section>
+
+        <section id="terms-8" class="doc-section">
+          <h2>八、违规处置、账号冻结与申诉通道</h2>
+          <p>对违反本条款的成员，节点版主与站级管理员有权依据情节采取取消置顶/锁定主题、隐藏违规内容、限制发布交易、撤销所有设备会话或永久停用账号（<code>SUSPENDED</code>）等措施，并向作者发送站内与邮件通知、记入管理审计记录。如认为处置存在事实误判，可通过 <span class="doc-owner-mark">【待运营主体确认：申诉受理通道】</span> 补充实证申请复核。</p>
+        </section>
+
+        <section id="terms-9" class="doc-section">
+          <h2>九、服务变更、免责声明与责任边界</h2>
+          <ul>
+            <li>本站按当前技术与运维能力提供社区服务，维护窗口期将启用维护响应（HTTP 503）；对于不可抗力、上游网络中断或第三方云服务/身份提供商故障造成的短暂不可用，将尽力修复并依规执行数据备份恢复，但不作无中断绝对保证。</li>
+            <li>站内所有硬件测评数据、脚本命令、线路评价与商家优惠信息均为作者或提交方独立发布，运行任何第三方脚本前请自行在隔离环境核验代码安全性。</li>
+            <li>在适用法律允许的范围内，本站对成员间直接交易损失或间接损失的责任限制范围：<span class="doc-owner-mark">【待运营主体确认：责任上限与赔偿边界约定】</span>。</li>
+          </ul>
+        </section>
+
+        <section id="terms-10" class="doc-section">
+          <h2>十、条款修订、法律适用与争议解决</h2>
+          <p>本站有权根据功能演进或合规需要修订本条款并更新版本号（<code>legal_version</code>）与站内公告。条款生效、解释与争议适用法律及管辖法院：<span class="doc-owner-mark">【待运营主体确认：适用法律与管辖地】</span>。</p>
+        </section>
+      </article>
+    </div>
+  </div>
 {% endblock %}

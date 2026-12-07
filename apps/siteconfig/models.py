@@ -35,9 +35,15 @@ class SiteSettings(models.Model):
     id = models.SmallIntegerField(primary_key=True, default=1)
     site_name = models.CharField(max_length=80, default="ByteMoot")
     site_description = models.CharField(max_length=200, default="技术讨论社区")
+    site_keywords = models.CharField(max_length=240, blank=True, default="", db_default="")
+    footer_notice = models.CharField(max_length=200, blank=True, default="", db_default="")
+    legal_version = models.CharField(
+        max_length=32, default="v1.0-draft", db_default="v1.0-draft"
+    )
     default_locale = models.CharField(max_length=16, default="zh-hans")
     maintenance_mode = models.BooleanField(default=False)
     robots_indexing_enabled = models.BooleanField(default=False)
+    version = models.BigIntegerField(default=1, db_default=1)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -50,6 +56,51 @@ class SiteSettings(models.Model):
     class Meta:
         db_table = "siteconfig_site_settings"
         constraints = [models.CheckConstraint(condition=models.Q(id=1), name="site_singleton")]
+
+
+class IntegrationConfig(models.Model):
+    """Non-sensitive runtime configuration for external integrations (ADR-034)."""
+
+    id = models.SmallIntegerField(primary_key=True, default=1)
+    turnstile_enabled = models.BooleanField(default=False, db_default=False)
+    turnstile_site_key = models.CharField(max_length=128, blank=True, default="", db_default="")
+    turnstile_hostnames = models.CharField(max_length=500, blank=True, default="", db_default="")
+    turnstile_gate_auth = models.BooleanField(default=True, db_default=True)
+    turnstile_gate_low_level_trade = models.BooleanField(default=True, db_default=True)
+    google_oauth_enabled = models.BooleanField(default=False, db_default=False)
+    google_client_id = models.CharField(max_length=200, blank=True, default="", db_default="")
+    github_oauth_enabled = models.BooleanField(default=False, db_default=False)
+    github_client_id = models.CharField(max_length=200, blank=True, default="", db_default="")
+    smtp_enabled = models.BooleanField(default=False, db_default=False)
+    smtp_host = models.CharField(max_length=255, blank=True, default="", db_default="")
+    smtp_port = models.PositiveIntegerField(default=587, db_default=587)
+    smtp_user = models.CharField(max_length=255, blank=True, default="", db_default="")
+    smtp_use_tls = models.BooleanField(default=True, db_default=True)
+    smtp_use_ssl = models.BooleanField(default=False, db_default=False)
+    smtp_from_email = models.CharField(max_length=254, blank=True, default="", db_default="")
+    version = models.BigIntegerField(default=1, db_default=1)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "siteconfig_integration_config"
+        constraints = [
+            models.CheckConstraint(condition=models.Q(id=1), name="integration_singleton"),
+            models.CheckConstraint(
+                condition=models.Q(smtp_port__gte=1, smtp_port__lte=65535),
+                name="integration_smtp_port_valid",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(smtp_use_tls=True, smtp_use_ssl=True),
+                name="integration_smtp_tls_ssl_mutex",
+            ),
+        ]
 
 
 class ChangeLog(models.Model):

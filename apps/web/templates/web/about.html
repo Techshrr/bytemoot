@@ -1,6 +1,6 @@
 {% extends "web/base.html" %}
 {% load discussion_text %}
-{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="关于本站 · ByteMoot" page_description="了解 ByteMoot 中文极客技术、基础设施测评与可信资源交易社区的定位、规模指标与治理体系。" %}{% endblock %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="关于本站 · ByteMoot" page_description="了解 ByteMoot 极客技术、基础设施测评与可信资源交易社区的技术定位、治理准则与实时规模指标。" %}{% endblock %}
 {% block title %}关于本站 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">
@@ -11,45 +11,99 @@
     <a class="btn-link btn-secondary btn-sm" href="{% url 'home' %}">返回讨论流</a>
   </div>
 
-  <div class="legal-stack">
-    <section class="hub-card prose">
-      <h2>社区定位与核心理念</h2>
-      <p>{{ site.site_name|default:"ByteMoot" }} 致力于打造专注基础设施技术探讨、网络路线实测、服务器硬件基准评估及安全可控资源流通的中文极客社区。我们推崇实测数据说话、真实经验共享与可追踪的交易信用体系。</p>
-      <div class="legal-stat-grid">
-        <div class="legal-stat-item">
-          <span class="meta-text">公开主题</span>
-          <strong class="mono-meta">{{ topic_count }}</strong>
+  <div class="doc-shell">
+    {% include "web/partials/doc_nav.html" with active_doc="about" %}
+    <div class="doc-main">
+      <article class="doc-article" aria-label="关于本站详细信息">
+        <div class="doc-header-band">
+          <div class="doc-meta-badges">
+            <span class="badge badge-tech">{{ site.site_name|default:"ByteMoot" }}</span>
+            <span class="badge badge-solved">Modular Monolith · SSR</span>
+          </div>
+          <span class="meta-text">版本 <span class="mono-meta">{{ site.legal_version|default:"v1.0-draft" }}</span></span>
         </div>
-        <div class="legal-stat-item">
-          <span class="meta-text">讨论节点</span>
-          <strong class="mono-meta">{{ node_count }}</strong>
-        </div>
-        <div class="legal-stat-item">
-          <span class="meta-text">社区成员</span>
-          <strong class="mono-meta">{{ member_count }}</strong>
-        </div>
-      </div>
-    </section>
 
-    <section class="hub-card prose">
-      <h2>内容原则与社区治理</h2>
-      <ul>
-        <li><strong>真实客观</strong>：鼓励贴出完整基准测试脚本输出、网络路由追踪与客观使用评价，禁止恶意刷屏、引战与伪造测评数据。</li>
-        <li><strong>透明公正</strong>：版主及管理团队对内容隐藏、置顶、抽奖补抽与担保争议裁决的处理记录均接受社区公开查阅（详见<a href="{% url 'moderation-log' %}">公开管理记录</a>）。</li>
-        <li><strong>分级信任</strong>：社区通过日常签到、优质分享与历史交易记录沉淀成员等级与信用度，并针对交易内容设立分等级站内担保规则。</li>
-      </ul>
-    </section>
+        <section id="about-1" class="doc-section">
+          <h2>一、社区定位与核心工程理念</h2>
+          <p>{{ site.site_name|default:"ByteMoot" }} 专注网络基础设施实测、云主机性能基准、服务端系统工程与可信闲置资源交易协作。社区推崇“数据可复现、规则写进服务端、管理操作留痕可查”的技术主义治理方式。</p>
+          <ul>
+            <li><strong>极简高信噪比阅读体验</strong>：坚持服务端渲染、零臃肿前端框架与浅深双主题护眼排版，针对长代码块提供可展开/折叠与精确高亮支持。</li>
+            <li><strong>安全防线与数据主权</strong>：执行零密钥入库分层配置架构（<code>ADR-012 / ADR-034</code>）、路由级严苛 CSP 与全流程状态机审计。</li>
+          </ul>
+        </section>
 
-    <section class="hub-card prose">
-      <h2>合规文档与联系渠道</h2>
-      <p>在使用社区服务前，建议查阅以下公开协议与规范文档：</p>
-      <ul>
-        <li><a href="{% url 'terms' %}">服务条款与用户协议</a> — 明确账号使用、内容规范、等级激励定义及交易免责边界。</li>
-        <li><a href="{% url 'privacy' %}">隐私与安全准则</a> — 说明数据最小化收集原则、登录安全机制与个人数据控制权。</li>
-        <li><a href="{% url 'partners-directory' %}#apply">合作商家与信息披露规范</a> — 规范服务器厂商推广帖必填指标及违规清退流程。</li>
-        <li><a href="{% url 'escrow-hub' %}">站内担保交易中心与费率标准</a> — 了解各等级交易权限、四档阶梯费率与争议仲裁流程。</li>
-      </ul>
-      <p class="meta-text">如发现违规推广、虚假交易、安全漏洞或侵权内容，请使用帖子底部「举报」入口提交工单，社区管理团队将在核实后依法依规处理。</p>
-    </section>
+        <section id="about-2" class="doc-section">
+          <h2>二、实时运行体量统计</h2>
+          <p>以下数据实时聚合自站点公开数据库当前实际状态：</p>
+          <div class="legal-stat-grid">
+            <div class="legal-stat-item">
+              <span class="meta-text">公开主题</span>
+              <strong class="mono-meta">{{ topic_count }}</strong>
+            </div>
+            <div class="legal-stat-item">
+              <span class="meta-text">开放讨论节点</span>
+              <strong class="mono-meta">{{ node_count }}</strong>
+            </div>
+            <div class="legal-stat-item">
+              <span class="meta-text">有效激活成员</span>
+              <strong class="mono-meta">{{ member_count }}</strong>
+            </div>
+          </div>
+        </section>
+
+        <section id="about-3" class="doc-section">
+          <h2>三、核心功能体系与社区治理原则</h2>
+          <div class="escrow-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>核心域</th><th>运行规则摘要</th><th>公开入口</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>分类讨论与节点体系</td>
+                  <td>涵盖技术、测评、交易、拼车、推广、抽奖与求助，支持只看楼主及内容分级权限控制</td>
+                  <td><a href="{% url 'node-directory' %}">社区节点索引</a></td>
+                </tr>
+                <tr>
+                  <td>等级成长与鸡腿激励</td>
+                  <td>每日签到 3–10 鸡腿与经验，Lv.0–Lv.6 自动解锁免费投喂额度、阅读门槛、兑换邀请码及担保折扣</td>
+                  <td><a href="{% url 'checkin-hub' %}">每日签到中心</a></td>
+                </tr>
+                <tr>
+                  <td>分层担保交易机制</td>
+                  <td>Lv.0 禁售禁拼车、Lv.1–2 强制担保、四档阶梯费率（¥5 起至 ¥300 封顶）与版本化不可追溯规则</td>
+                  <td><a href="{% url 'escrow-hub' %}">站内担保交易中心</a></td>
+                </tr>
+                <tr>
+                  <td>透明版务与公开审计</td>
+                  <td>关键管理处置同步记入管理记录，重要站级变更写入不可篡改应用层审计账本</td>
+                  <td><a href="{% url 'moderation-log' %}">公开管理记录</a></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="about-4" class="doc-section">
+          <h2>四、站内规范与透明入口</h2>
+          <ul>
+            <li><a href="{% url 'terms' %}">服务条款</a> — 账户资格、内容规范、知识产权、非货币性质与担保交易责任约束。</li>
+            <li><a href="{% url 'privacy' %}">隐私与安全准则</a> — 信息收集清单、保留期限、Cookie 用途、OAuth 零合号隔离与自主注销。</li>
+            <li><a href="{% url 'partners-directory' %}">合作商家与推广规范</a> — 服务商准入标准、信息强制披露表及违规清退机制。</li>
+            <li><a href="{% url 'links-directory' %}">友站导航</a> — 收录优质主机测评站、开发者文档与监控工具。</li>
+          </ul>
+        </section>
+
+        <section id="about-5" class="doc-section">
+          <h2>五、运营主体与官方联络信息</h2>
+          <p>站点日常治理及商务/合规事务对接需经正式运营主体授权发布，以下信息于正式上线前由站点所有者补全：</p>
+          <ul>
+            <li><strong>运营主体</strong>：<span class="doc-owner-mark">【待运营主体确认：主体全称 / 个人或组织信息】</span></li>
+            <li><strong>合规与侵权反馈邮箱</strong>：<span class="doc-owner-mark">【待运营主体确认：官方联系邮箱】</span></li>
+            <li><strong>商务与商家合作联络</strong>：<span class="doc-owner-mark">【待运营主体确认：商务合作联系途径】</span></li>
+          </ul>
+        </section>
+      </article>
+    </div>
   </div>
 {% endblock %}

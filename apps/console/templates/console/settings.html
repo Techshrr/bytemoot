@@ -1,0 +1,116 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}全站与 SEO 设置{% endblock %}
+{% block breadcrumb %}全站与 SEO 设置{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>全站品牌、SEO 与运行设置</h1>
+      <p class="c-page-sub">PostgreSQL 持久化非敏感配置（当前版本 <span class="mono">v{{ site_obj.version }}</span>），提交后全节点多 Worker 即时失效缓存生效。</p>
+    </div>
+  </div>
+
+  <section class="c-card">
+    <form method="post" action="{% url 'console:settings' %}" class="c-form">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="save">
+      <input type="hidden" name="version" value="{{ site_obj.version }}">
+      <div class="c-form-grid">
+        <div class="c-field">
+          <label for="id_site_name">站点名称</label>
+          <input id="id_site_name" type="text" name="site_name" maxlength="80" required value="{{ site_obj.site_name }}">
+        </div>
+        <div class="c-field">
+          <label for="id_legal_version">法律文档版本标识</label>
+          <input id="id_legal_version" type="text" name="legal_version" maxlength="32" required value="{{ site_obj.legal_version }}">
+        </div>
+      </div>
+
+      <div class="c-field">
+        <label for="id_site_description">站点摘要与 SEO 描述</label>
+        <input id="id_site_description" type="text" name="site_description" maxlength="200" required value="{{ site_obj.site_description }}">
+      </div>
+
+      <div class="c-form-grid">
+        <div class="c-field">
+          <label for="id_site_keywords">全站 SEO 关键词（逗号分隔）</label>
+          <input id="id_site_keywords" type="text" name="site_keywords" maxlength="240" value="{{ site_obj.site_keywords }}" placeholder="例如：VPS测评,基础设施,极客社区,担保交易">
+        </div>
+        <div class="c-field">
+          <label for="id_default_locale">默认区域语言</label>
+          <input id="id_default_locale" type="text" name="default_locale" maxlength="16" required value="{{ site_obj.default_locale }}">
+        </div>
+      </div>
+
+      <div class="c-field">
+        <label for="id_footer_notice">页脚底部声明 / 版权扩展文案</label>
+        <input id="id_footer_notice" type="text" name="footer_notice" maxlength="200" value="{{ site_obj.footer_notice }}" placeholder="留空时显示默认 All Rights Reserved 文案">
+      </div>
+
+      <div class="c-form-grid">
+        <label class="c-check-row">
+          <input type="checkbox" name="maintenance_mode"{% if site_obj.maintenance_mode %} checked{% endif %}>
+          <span>开启全站维护模式（普通访客返回 HTTP 503；超管控制台不受锁定）</span>
+        </label>
+        <label class="c-check-row">
+          <input type="checkbox" name="robots_indexing_enabled"{% if site_obj.robots_indexing_enabled %} checked{% endif %}>
+          <span>允许搜索引擎与 llms.txt 索引（部署层允许：{{ deploy_robots_allowed|yesno:"是,否(需设置 DJANGO_ALLOW_ROBOTS_INDEXING=1)" }}）</span>
+        </label>
+      </div>
+
+      <div class="c-form-grid">
+        <div class="c-field">
+          <label for="id_reason">变更原因（必填审计记录）</label>
+          <input id="id_reason" type="text" name="reason" maxlength="500" required placeholder="请说明修改站点配置的原因">
+        </div>
+        {% if not console_reauth_valid %}
+          <div class="c-field">
+            <label for="id_cur_pwd">当前管理员密码（首次敏感操作验证）</label>
+            <input id="id_cur_pwd" type="password" name="current_password" maxlength="256" required autocomplete="current-password">
+          </div>
+        {% endif %}
+      </div>
+
+      <div class="c-actions">
+        <button type="submit" class="c-btn" data-confirm="确认保存站点品牌、SEO 与运行设置？开启维护模式将使普通访客返回 503。">保存站点设置</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>站点配置历史快照与安全回滚</h2></div>
+    {% if history %}
+      <div class="c-table-wrap">
+        <table class="c-table">
+          <thead><tr><th>日志 ID</th><th>时间</th><th>操作人</th><th>变更原因</th><th>旧值快照</th><th>安全回滚</th></tr></thead>
+          <tbody>
+            {% for h in history %}
+              <tr>
+                <td class="mono">#{{ h.pk }}</td>
+                <td class="mono">{{ h.created_at|date:"Y-m-d H:i" }}</td>
+                <td>{{ h.actor.username|default:"system" }}</td>
+                <td>{{ h.reason }}</td>
+                <td class="mono">{{ h.old_values|truncatechars:70 }}</td>
+                <td>
+                  <form method="post" action="{% url 'console:settings' %}" class="c-actions">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="rollback">
+                    <input type="hidden" name="version" value="{{ site_obj.version }}">
+                    <input type="hidden" name="changelog_id" value="{{ h.pk }}">
+                    <input type="hidden" name="reason" value="控制台回滚至快照 #{{ h.pk }}">
+                    {% if not console_reauth_valid %}
+                      <input type="password" name="current_password" maxlength="256" required placeholder="密码">
+                    {% endif %}
+                    <button type="submit" class="c-btn c-btn-sec c-btn-sm" data-confirm="确认回滚至日志 #{{ h.pk }} 修改前的旧配置？回滚将重新校验权限并生成新审计版本。">恢复此快照</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="c-empty">暂无历史配置变更记录。</div>
+    {% endif %}
+  </section>
+{% endblock %}

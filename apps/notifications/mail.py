@@ -1,9 +1,12 @@
 """Unified transactional HTML + plain-text email service reading dynamic site branding."""
 
-from django.core.mail import send_mail
+from django.conf import settings
+from django.core.mail import EmailMultiAlternatives, get_connection, send_mail
 from django.template.loader import render_to_string
 
 from apps.siteconfig.models import SiteSettings
+from apps.siteconfig.runtime import effective_smtp_config
+from apps.siteconfig.secrets import get_secret_raw_for_integration
 
 
 def current_site_name() -> str:
@@ -29,7 +32,42 @@ class MailService:
         }
         text_body = render_to_string(f"emails/{template_base}.txt", ctx).strip()
         html_body = render_to_string(f"emails/{template_base}.html", ctx)
-        if send_mail(subject, text_body, None, [recipient], html_message=html_body) != 1:
+        smtp_cfg = effective_smtp_config()
+        if not smtp_cfg.db_override:
+            if (
+                send_mail(
+                    subject,
+                    text_body,
+                    smtp_cfg.from_email or None,
+                    [recipient],
+                    html_message=html_body,
+                )
+                != 1
+            ):
+                raise RuntimeError(f"{label} email was not accepted")
+            return
+
+        password = get_secret_raw_for_integration(
+            "SMTP_PASSWORD", setting_name="EMAIL_HOST_PASSWORD"
+        )
+        conn = get_connection(
+            host=smtp_cfg.host,
+            port=smtp_cfg.port,
+            username=smtp_cfg.user,
+            password=password,
+            use_tls=smtp_cfg.use_tls,
+            use_ssl=smtp_cfg.use_ssl,
+            timeout=int(getattr(settings, "EMAIL_TIMEOUT", 15) or 15),
+        )
+        msg = EmailMultiAlternatives(
+            subject=subject,
+            body=text_body,
+            from_email=smtp_cfg.from_email,
+            to=[recipient],
+            connection=conn,
+        )
+        msg.attach_alternative(html_body, "text/html")
+        if msg.send() != 1:
             raise RuntimeError(f"{label} email was not accepted")
 
     @classmethod

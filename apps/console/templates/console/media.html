@@ -1,0 +1,61 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}媒体与 R2 存储{% endblock %}
+{% block breadcrumb %}媒体资源与 R2 存储{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>媒体资产管理、存储后端与孤立对象只读巡检</h1>
+      <p class="c-page-sub">支持检查本地私有存储 / Cloudflare R2 就绪状态、上传边界与未关联孤立对象统计（不开放高危物理批量删除）。</p>
+    </div>
+    <form method="post" action="{% url 'console:media' %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="scan_orphans">
+      <button type="submit" class="c-btn c-btn-sm">执行只读孤立资源检查</button>
+    </form>
+  </div>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>存储后端与上传限制规则</h2></div>
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <tbody>
+          <tr><th>当前存储驱动</th><td class="mono">{{ storage_info.backend }}</td></tr>
+          <tr><th>R2 Endpoint / Bucket</th><td class="mono">{{ storage_info.r2_endpoint|default:"未配置 R2" }} · {{ storage_info.r2_bucket|default:"-" }}</td></tr>
+          <tr><th>R2 SecretProvider 就绪</th><td>Access Key: {{ storage_info.r2_key_ready|yesno:"已就绪,未配置" }} · Secret Key: {{ storage_info.r2_secret_ready|yesno:"已就绪,未配置" }}</td></tr>
+          <tr><th>单图大小与格式约束</th><td>最大 <strong class="mono">{{ storage_info.max_mb }} MB</strong> · {{ storage_info.allowed_formats }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="c-card">
+    <form method="get" class="c-filter-bar">
+      <select name="purpose" aria-label="按用途筛选">
+        <option value="">全部用途</option>
+        {% for val, label in purposes %}<option value="{{ val }}"{% if purpose_f == val %} selected{% endif %}>{{ val }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="c-btn">筛选资产</button>
+    </form>
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>ID</th><th>用途</th><th>上传人</th><th>体积 / 分辨率</th><th>状态</th><th>SHA-256 前缀</th><th>创建时间</th></tr></thead>
+        <tbody>
+          {% for a in page %}
+            <tr>
+              <td class="mono">#{{ a.pk }}</td>
+              <td class="mono">{{ a.purpose }}</td>
+              <td>{{ a.owner.username }}</td>
+              <td class="mono">{{ a.size_bytes|fmt_bytes }} · {{ a.width|default:"?" }}×{{ a.height|default:"?" }}</td>
+              <td><span class="c-badge is-{{ a.status|status_tone }}">{{ a.status }}</span></td>
+              <td class="mono">{{ a.sha256|slice:":12" }}</td>
+              <td class="mono">{{ a.created_at|date:"Y-m-d H:i" }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="7" class="c-empty">暂无媒体资产记录。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

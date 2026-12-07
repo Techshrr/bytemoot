@@ -22,7 +22,7 @@ from apps.notifications.models import Notification, OutboxEvent
 from apps.siteconfig.models import ChangeLog
 
 from .fees import calculate_escrow_fee
-from .models import EscrowEvent, EscrowOrder, TradeListing
+from .models import EscrowEvent, EscrowOrder, EscrowPolicyVersion, TradeListing
 
 TRADE_KINDS = (
     Topic.Kind.TRADE_SELL,
@@ -45,8 +45,109 @@ def is_trade_kind(kind: str | None) -> bool:
     return (kind or "") in TRADE_KINDS
 
 
+def get_active_escrow_policy(*, create_if_missing: bool = False) -> EscrowPolicyVersion | None:
+    """Return active EscrowPolicyVersion, optionally creating baseline v1 inside transaction."""
+    policy = EscrowPolicyVersion.objects.filter(is_active=True).order_by("-version").first()
+    if policy is None and create_if_missing:
+        latest = EscrowPolicyVersion.objects.order_by("-version").first()
+        if latest is not None:
+            latest.is_active = True
+            latest.save(update_fields=["is_active"])
+            return latest
+        return EscrowPolicyVersion.objects.create(version=1, is_active=True)
+    return policy
+
+
+@transaction.atomic
+def publish_escrow_policy_version(
+    *,
+    actor: User,
+    reason: str,
+    micro_fee_cents: int,
+    standard_rate_bps: int,
+    standard_min_cents: int,
+    standard_max_cents: int,
+    large_rate_bps: int,
+    large_min_cents: int,
+    large_max_cents: int,
+    enterprise_rate_bps: int,
+    enterprise_min_cents: int,
+    enterprise_max_cents: int,
+    lv3_discount_pct: int,
+    lv5_discount_pct: int,
+    advisory_yuan: int,
+    default_inspection_hours: int,
+    low_level_active_limit: int,
+    mid_level_active_limit: int,
+    violation_window_days: int,
+) -> EscrowPolicyVersion:
+    """Publish an immutable escrow fee/threshold policy version without mutating past orders."""
+    locked_actor = User.objects.select_for_update().filter(
+        pk=getattr(actor, "pk", None), is_active=True, is_superuser=True, status=User.Status.ACTIVE
+    ).first()
+    if locked_actor is None:
+        raise PermissionDenied("需要有效超级管理员执行规则发布。")
+    clean_reason = (reason or "").strip() if isinstance(reason, str) else ""
+    if not clean_reason or len(clean_reason) > 500:
+        raise ValidationError("请填写 1 至 500 字的规则变更说明。")
+    if standard_min_cents > standard_max_cents:
+        raise ValidationError("常规档最低手续费不可大于封顶手续费。")
+    if large_min_cents > large_max_cents:
+        raise ValidationError("大额档最低手续费不可大于封顶手续费。")
+    if enterprise_min_cents > enterprise_max_cents:
+        raise ValidationError("超大额档最低手续费不可大于封顶手续费。")
+    if lv3_discount_pct > 50 or lv5_discount_pct > 50 or lv5_discount_pct < lv3_discount_pct:
+        raise ValidationError("等级折扣须在 0–50% 之间，且 Lv.5 折扣不可低于 Lv.3。")
+
+    latest = EscrowPolicyVersion.objects.select_for_update().order_by("-version").first()
+    old_ver = latest.version if latest else 0
+    EscrowPolicyVersion.objects.filter(is_active=True).update(is_active=False)
+    next_ver = old_ver + 1
+    created = EscrowPolicyVersion.objects.create(
+        version=next_ver,
+        is_active=True,
+        micro_fee_cents=micro_fee_cents,
+        standard_rate_bps=standard_rate_bps,
+        standard_min_cents=standard_min_cents,
+        standard_max_cents=standard_max_cents,
+        large_rate_bps=large_rate_bps,
+        large_min_cents=large_min_cents,
+        large_max_cents=large_max_cents,
+        enterprise_rate_bps=enterprise_rate_bps,
+        enterprise_min_cents=enterprise_min_cents,
+        enterprise_max_cents=enterprise_max_cents,
+        lv3_discount_pct=lv3_discount_pct,
+        lv5_discount_pct=lv5_discount_pct,
+        advisory_yuan=advisory_yuan,
+        default_inspection_hours=default_inspection_hours,
+        low_level_active_limit=low_level_active_limit,
+        mid_level_active_limit=mid_level_active_limit,
+        violation_window_days=violation_window_days,
+        reason=clean_reason,
+        created_by=locked_actor,
+    )
+    created.full_clean()
+    ChangeLog.objects.create(
+        actor=locked_actor,
+        subject="escrow_policy",
+        old_values={"active_version": old_ver},
+        new_values={
+            "active_version": created.version,
+            "micro_fee_cents": created.micro_fee_cents,
+            "standard_rate_bps": created.standard_rate_bps,
+            "large_rate_bps": created.large_rate_bps,
+            "enterprise_rate_bps": created.enterprise_rate_bps,
+            "default_inspection_hours": created.default_inspection_hours,
+        },
+        reason=clean_reason,
+    )
+    return created
+
+
 def has_recent_escrow_violation(user_id: int) -> bool:
-    cutoff = timezone.now() - timedelta(days=VIOLATION_WINDOW_DAYS)
+    policy = get_active_escrow_policy()
+    days = int(policy.violation_window_days) if policy else VIOLATION_WINDOW_DAYS
+    cutoff = timezone.now() - timedelta(days=days)
     return EscrowOrder.objects.filter(
         violator_id=user_id,
         updated_at__gte=cutoff,
@@ -92,6 +193,9 @@ def evaluate_trade_posting_policy(
 
     level = _user_level(user.pk)
     recent_violation = has_recent_escrow_violation(user.pk)
+    policy = get_active_escrow_policy()
+    low_limit = int(policy.low_level_active_limit) if policy else TRADE_ACTIVE_LIMIT_LOW
+    mid_limit = int(policy.mid_level_active_limit) if policy else TRADE_ACTIVE_LIMIT_MID
 
     if level < 1:
         if kind in (Topic.Kind.TRADE_SELL, Topic.Kind.TRADE_GROUP):
@@ -105,10 +209,10 @@ def evaluate_trade_posting_policy(
 
     if recent_violation:
         active_cnt = _active_trade_topic_count(user.pk, exclude_topic_id=exclude_topic_id)
-        if active_cnt >= TRADE_ACTIVE_LIMIT_LOW:
+        if active_cnt >= low_limit:
             raise ValidationError(
                 f"存在近 90 天交易违约记录，"
-                f"当前最多同时保留 {TRADE_ACTIVE_LIMIT_LOW} 篇进行中交易主题。"
+                f"当前最多同时保留 {low_limit} 篇进行中交易主题。"
             )
         return (
             TradeListing.TradeMode.MANDATORY_ESCROW,
@@ -117,9 +221,9 @@ def evaluate_trade_posting_policy(
 
     if level <= 2:
         active_cnt = _active_trade_topic_count(user.pk, exclude_topic_id=exclude_topic_id)
-        if active_cnt >= TRADE_ACTIVE_LIMIT_LOW:
+        if active_cnt >= low_limit:
             raise ValidationError(
-                f"Lv.1–Lv.2 成员最多同时发布 {TRADE_ACTIVE_LIMIT_LOW} 篇进行中交易主题。"
+                f"Lv.1–Lv.2 成员最多同时发布 {low_limit} 篇进行中交易主题。"
             )
         return (
             TradeListing.TradeMode.MANDATORY_ESCROW,
@@ -128,9 +232,9 @@ def evaluate_trade_posting_policy(
 
     if level <= 4:
         active_cnt = _active_trade_topic_count(user.pk, exclude_topic_id=exclude_topic_id)
-        if active_cnt >= TRADE_ACTIVE_LIMIT_MID:
+        if active_cnt >= mid_limit:
             raise ValidationError(
-                f"Lv.3–Lv.4 成员最多同时发布 {TRADE_ACTIVE_LIMIT_MID} 篇进行中交易主题。"
+                f"Lv.3–Lv.4 成员最多同时发布 {mid_limit} 篇进行中交易主题。"
             )
 
     resolved = req_mode or TradeListing.TradeMode.OPTIONAL_ESCROW
@@ -372,14 +476,17 @@ def create_escrow_order(
     else:
         discount_level = max(buyer_level, seller_level)
 
+    active_policy = get_active_escrow_policy(create_if_missing=True)
     breakdown = calculate_escrow_fee(
         amount_cents=safe_amount,
         payer_level=discount_level,
         use_drumsticks=bool(use_drumsticks),
+        policy=active_policy,
     )
 
     order = EscrowOrder.objects.create(
         order_no=_new_order_no(),
+        policy_version=active_policy,
         topic=topic,
         seller_id=seller_id,
         buyer_id=buyer_id,

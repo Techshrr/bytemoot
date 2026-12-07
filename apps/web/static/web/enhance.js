@@ -503,18 +503,25 @@
           dlg.id = "bm-confirm-dialog";
           dlg.className = "bm-dialog";
           dlg.innerHTML =
-            '<div class="announcement-dialog-head"><h2 style="margin:0;font-size:15px;">操作确认</h2></div>' +
-            '<div class="confirm-dialog-body"><p id="bm-confirm-msg" style="margin:0;"></p></div>' +
+            '<div class="announcement-dialog-head"><h2 class="confirm-dialog-title">操作确认</h2></div>' +
+            '<div class="confirm-dialog-body"><p id="bm-confirm-msg" class="confirm-dialog-msg"></p></div>' +
             '<div class="confirm-dialog-foot">' +
             '<button type="button" class="btn-secondary btn-sm" data-confirm-cancel>取消</button>' +
             '<button type="button" class="btn-sm" data-confirm-ok>确认执行</button>' +
             "</div>";
+          dlg.addEventListener("click", (e) => {
+            if (e.target === dlg && typeof dlg.close === "function" && dlg.open) dlg.close();
+          });
           document.body.appendChild(dlg);
         }
         const msgNode = dlg.querySelector("#bm-confirm-msg");
         if (msgNode) msgNode.textContent = msg;
         const okBtn = dlg.querySelector("[data-confirm-ok]");
         const cancelBtn = dlg.querySelector("[data-confirm-cancel]");
+        okBtn.classList.toggle(
+          "btn-danger",
+          trigger.classList.contains("btn-danger") || trigger.dataset.confirmDanger === "1",
+        );
         const cleanup = () => {
           if (typeof dlg.close === "function" && dlg.open) dlg.close();
         };

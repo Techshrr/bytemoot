@@ -1,5 +1,6 @@
 {% extends "web/base.html" %}
 {% load discussion_text %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="推荐阅读 · ByteMoot" page_description="聚合 ByteMoot 社区官方置顶主题、高赞技术测评、服务器硬件跑分与网络路由实践指南。" %}{% endblock %}
 {% block title %}推荐阅读 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">

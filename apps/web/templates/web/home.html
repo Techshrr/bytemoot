@@ -48,6 +48,7 @@
   </nav>
 {% endblock %}
 {% block content %}
+  <h1 class="sr-only">{{ site.site_name|default:"ByteMoot" }} · {{ site.site_description }}</h1>
   {% if active_announcement %}
     {% if active_announcement.show_banner %}
       <div class="announcement-bar is-{{ active_announcement.level|lower }}" role="region" aria-label="社区公告" data-announcement-bar data-announcement-key="{{ active_announcement.pk }}:{{ active_announcement.version }}">

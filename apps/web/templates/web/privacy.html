@@ -1,4 +1,5 @@
 {% extends "web/base.html" %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="隐私与安全准则 · ByteMoot" page_description="ByteMoot 最小必要信息收集、Cookie 与 OAuth 隔离原则、内容访问权限控制及账号安全注销指南。" %}{% endblock %}
 {% block title %}隐私与安全准则 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">
@@ -38,6 +39,6 @@
     </ul>
 
     <h2>五、安全漏洞与隐私联络</h2>
-    <p>本站采用全站 HTTPS 传输与严苛内容安全策略。如你发现潜在账号安全隐患或隐私问题，请第一时间通过站点管理员或社区合规举报途径反馈，我们将在核查后及时响应。</p>
+    <p>本站采用全站 HTTPS 传输与严苛内容安全策略。如你发现潜在账号安全隐患或隐私问题，可通过站点合规信息页（<a href="{% url 'about' %}">关于本站</a>）或查阅<a href="{% url 'moderation-log' %}">公开管理记录</a>与社区管理团队取得联系，我们将在核查后及时响应。</p>
   </article>
 {% endblock %}

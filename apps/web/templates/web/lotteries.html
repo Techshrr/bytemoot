@@ -1,5 +1,6 @@
 {% extends "web/base.html" %}
 {% load discussion_text %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="幸运抽奖 · ByteMoot" page_description="参与 ByteMoot 社区公开透明的极客福利抽奖活动，查看 256-bit 随机种子开奖公示。" %}{% endblock %}
 {% block title %}幸运抽奖 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">
@@ -11,7 +12,7 @@
       {% if request.user.is_authenticated %}
         <a class="btn-link btn-secondary btn-sm" href="{% url 'lottery-manage-list' %}">我管理的抽奖</a>
         {% if default_node %}
-          <a class="btn-link btn-sm" href="{% url 'new-topic' default_node.slug %}">+ 发起抽奖</a>
+          <a class="btn-link btn-sm icon-inline-btn" href="{% url 'new-topic' default_node.slug %}">{% icon "plus" 14 %}<span>发起抽奖</span></a>
         {% endif %}
       {% endif %}
     </div>

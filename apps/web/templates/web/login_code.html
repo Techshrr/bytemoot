@@ -41,8 +41,8 @@
     <p class="auth-legal-note meta-text">继续登录即表示你已阅读并同意<a href="{% url 'terms' %}" target="_blank" rel="noopener">《服务条款》</a>与<a href="{% url 'privacy' %}" target="_blank" rel="noopener">《隐私与安全准则》</a>。</p>
   </form>
   <div class="auth-footer-links">
-    <a href="{% url 'login' %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">密码登录</a>
     <a href="{% url 'recover-account' %}">忘记密码</a>
+    <a href="{% url 'resend-verification' %}">补发确认邮件</a>
     {% if site.reg_mode != "CLOSED" %}<a href="{% url 'signup' %}">注册账号</a>{% endif %}
     <a href="{% url 'home' %}">返回首页</a>
   </div>

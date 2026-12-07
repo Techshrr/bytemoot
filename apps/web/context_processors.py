@@ -95,4 +95,5 @@ def site_settings(request):
         "site": SimpleLazyObject(load_site_context),
         "client_ip": SimpleLazyObject(lambda: client_address(request)),
         "turnstile_site_key": turnstile_site_key() if turnstile_enabled() else "",
+        "page_canonical_url": SimpleLazyObject(lambda: request.build_absolute_uri(request.path)),
     }

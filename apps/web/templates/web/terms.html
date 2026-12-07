@@ -1,4 +1,5 @@
 {% extends "web/base.html" %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="服务条款 · ByteMoot" page_description="ByteMoot 极客社区账户注册、内容发布、资源交易担保、积分鸡腿及争议仲裁服务条款。" %}{% endblock %}
 {% block title %}服务条款 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">

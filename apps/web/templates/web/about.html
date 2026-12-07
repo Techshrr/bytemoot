@@ -1,5 +1,6 @@
 {% extends "web/base.html" %}
 {% load discussion_text %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="关于本站 · ByteMoot" page_description="了解 ByteMoot 中文极客技术、基础设施测评与可信资源交易社区的定位、规模指标与治理体系。" %}{% endblock %}
 {% block title %}关于本站 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">

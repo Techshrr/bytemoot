@@ -1,5 +1,6 @@
 {% extends "web/base.html" %}
 {% load discussion_text %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="友站链接 · ByteMoot" page_description="优质主机测评、网络监控与开源基础设施技术社区及官方文档导航。" %}{% endblock %}
 {% block title %}友站链接 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">

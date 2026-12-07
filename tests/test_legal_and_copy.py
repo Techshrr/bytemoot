@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+from django.conf import settings
 from allauth.account.models import EmailAddress
 from django.test import Client
 from django.urls import reverse
@@ -76,3 +79,44 @@ def test_login_safe_next_redirect_and_rejects_external_open_redirect():
     )
     assert evil_resp.status_code == 302
     assert evil_resp["Location"] == "/"
+
+
+def test_v51_polish_csp_seo_a11y_and_copy():
+    base = Path(settings.BASE_DIR)
+    enhance_js = (base / "apps/web/static/web/enhance.js").read_text(encoding="utf-8")
+    assert "style=" not in enhance_js
+
+    escrow_detail = (base / "apps/web/templates/web/escrow_detail.html").read_text(
+        encoding="utf-8"
+    )
+    assert "id_escrow_dispute_reason" in escrow_detail
+    assert 'data-confirm-dialog="' in escrow_detail
+    assert escrow_detail.count("data-confirm-dialog=") >= 5
+    assert 'value="arbitrate_refund"' in escrow_detail
+
+    c = Client()
+    home_html = c.get(reverse("home")).content.decode("utf-8")
+    assert '<h1 class="sr-only">' in home_html
+
+    partners_html = c.get(reverse("partners-directory")).content.decode("utf-8")
+    assert "申请合作展示了" not in partners_html
+    assert "申请合作展示者" in partners_html
+
+    seo_routes = (
+        "terms",
+        "privacy",
+        "about",
+        "partners-directory",
+        "escrow-hub",
+        "featured-topics",
+        "lottery-hub",
+        "checkin-hub",
+        "links-directory",
+    )
+    for route_name in seo_routes:
+        resp = c.get(reverse(route_name))
+        assert resp.status_code == 200
+        html = resp.content.decode("utf-8")
+        assert '<link rel="canonical"' in html
+        assert '<meta name="description"' in html
+        assert 'property="og:title"' in html

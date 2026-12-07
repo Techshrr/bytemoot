@@ -31,17 +31,18 @@
       </div>
       <h1>{{ topic.title }}</h1>
       <div class="topic-detail-meta">
-        {% include "web/partials/user_avatar.html" with author=topic.author size="sm" %}
-        <span>
-          {% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a> {% include "web/partials/role_badges.html" with user=topic.author is_admin=topic.author_is_admin is_mod=topic.author_is_mod is_node_mod=topic.author_is_node_mod is_op=True %}{% endif %}
+        <span class="topic-meta-author">
+          {% include "web/partials/user_avatar.html" with author=topic.author size="sm" %}
+          <span>
+            {% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a> {% include "web/partials/role_badges.html" with user=topic.author is_admin=topic.author_is_admin is_mod=topic.author_is_mod is_node_mod=topic.author_is_node_mod is_op=True %}{% endif %}
+          </span>
         </span>
-        <span aria-hidden="true">·</span>
-        <time class="mono-meta" datetime="{{ topic.created_at|date:'c' }}">{{ topic.created_at|date:"Y-m-d H:i" }}</time>
-        <span aria-hidden="true">·</span>
-        <span class="mono-meta">{{ topic.reply_count }} 条回复</span>
-        {% if topic_feed_count %}<span aria-hidden="true">·</span><span class="mono-meta icon-inline-badge">{% icon "thumbs-up" 12 %}<span>{{ topic_feed_count }}</span></span>{% endif %}
-        <span aria-hidden="true">·</span>
-        <a class="meta-text" href="{% if can_reply %}#reply-form-heading{% else %}#replies-heading{% endif %}">跳至回复</a>
+        <span class="topic-meta-stats">
+          <time class="mono-meta" datetime="{{ topic.created_at|date:'c' }}">{{ topic.created_at|date:"Y-m-d H:i" }}</time>
+          <span class="mono-meta">{{ topic.reply_count }} 条回复</span>
+          {% if topic_feed_count %}<span class="mono-meta icon-inline-badge">{% icon "thumbs-up" 12 %}<span>{{ topic_feed_count }}</span></span>{% endif %}
+          <a class="meta-text" href="{% if can_reply %}#reply-form-heading{% else %}#replies-heading{% endif %}">跳至回复</a>
+        </span>
       </div>
     </header>
     {% if lottery %}

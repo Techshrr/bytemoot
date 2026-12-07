@@ -1,0 +1,8 @@
+{% if page_canonical_url %}<link rel="canonical" href="{{ page_canonical_url }}">{% endif %}
+{% if page_description %}<meta name="description" content="{{ page_description }}">{% endif %}
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{ page_title|default:site.site_name }}">
+{% if page_description %}<meta property="og:description" content="{{ page_description }}">{% endif %}
+{% if page_canonical_url %}<meta property="og:url" content="{{ page_canonical_url }}">{% endif %}
+<meta name="twitter:title" content="{{ page_title|default:site.site_name }}">
+{% if page_description %}<meta name="twitter:description" content="{{ page_description }}">{% endif %}

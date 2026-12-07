@@ -1,5 +1,6 @@
 {% extends "web/base.html" %}
 {% load discussion_text %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="每日签到与成长中心 · ByteMoot" page_description="每日签到领取鸡腿与经验值，查看 Lv.0–Lv.6 极客等级权益、投喂额度及手续费折扣。" %}{% endblock %}
 {% block title %}每日签到与成长中心 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block shell_class %} layout-with-sidebar{% endblock %}
 {% block content %}
@@ -97,8 +98,8 @@
 
   <section aria-labelledby="level-table-heading">
     <h2 id="level-table-heading">等级成长与自动权益说明</h2>
-    <div class="prose">
-      <table>
+    <div class="escrow-table-wrap">
+      <table class="data-table">
         <thead>
           <tr><th>等级</th><th>称号</th><th>所需经验</th><th>每日免费投喂</th><th>解锁社区权益</th></tr>
         </thead>

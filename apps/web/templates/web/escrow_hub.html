@@ -1,5 +1,6 @@
 {% extends "web/base.html" %}
 {% load discussion_text %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="担保交易中心 · ByteMoot" page_description="ByteMoot 站内担保交易准入等级、四档阶梯费率试算、鸡腿抵扣与托管订单仲裁工作台。" %}{% endblock %}
 {% block title %}担保交易中心 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">

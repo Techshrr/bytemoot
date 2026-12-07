@@ -608,6 +608,18 @@ img {
   left: 12px;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ==========================================================================
    Lucide SVG Icons & Compact Icon Controls
    ========================================================================== */
@@ -1875,6 +1887,14 @@ dialog.bm-dialog::backdrop {
   gap: 4px 8px;
   font-size: 12.5px;
   color: var(--color-muted);
+}
+
+.topic-meta-author,
+.topic-meta-stats {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
 }
 
 .trade-safety-card {
@@ -3174,6 +3194,12 @@ button.is-loading:disabled {
   margin: 18px 0 8px;
 }
 
+.legal-doc > p,
+.legal-doc > ul,
+.legal-doc > ol {
+  max-width: 72ch;
+}
+
 .auth-legal-note {
   margin: 10px 0 0;
   font-size: 12px;
@@ -3366,6 +3392,10 @@ button.is-loading:disabled {
   margin: 0;
 }
 
+.escrow-calc-controls .checkbox-inline {
+  min-height: 36px;
+}
+
 .checkbox-inline input[type="checkbox"] {
   width: auto;
   margin: 0;
@@ -3477,8 +3507,17 @@ button.is-loading:disabled {
   gap: 6px;
 }
 
+.confirm-dialog-title {
+  margin: 0;
+  font-size: 15px;
+}
+
 .confirm-dialog-body {
   padding: 16px 18px;
+}
+
+.confirm-dialog-msg {
+  margin: 0;
 }
 
 .confirm-dialog-foot {
@@ -3613,9 +3652,21 @@ button.is-loading:disabled {
     padding: 12px 10px;
   }
   .announcement-bar {
-    padding: 6px 8px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
     margin-bottom: 6px;
     font-size: 12px;
+    gap: 6px 8px;
+  }
+  .announcement-bar-title {
+    flex: 1 1 calc(100% - 88px);
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.4;
+  }
+  .announcement-bar-close {
+    margin-inline-start: auto;
   }
   .feed-head-bar {
     margin-bottom: 4px;

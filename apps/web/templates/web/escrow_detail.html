@@ -25,7 +25,7 @@
     </div>
     <p class="meta-text escrow-current-status">
       当前状态：<span class="badge {% if order.status == 'DISPUTED' %}badge-danger{% elif order.status == 'COMPLETED' %}badge-solved{% else %}badge-trade{% endif %}">{{ order.get_status_display }}</span>
-      {% if order.expires_at %} · 阶段参考时限：<time class="mono-meta">{{ order.expires_at|date:"Y-m-d H:i" }} UTC</time>{% endif %}
+      {% if order.expires_at %} · 阶段参考时限：<time class="mono-meta" datetime="{{ order.expires_at|date:'c' }}">{{ order.expires_at|date:"Y-m-d H:i" }}</time>{% endif %}
     </p>
   </section>
 
@@ -76,7 +76,8 @@
           {% csrf_token %}
           <input type="hidden" name="action" value="confirm_deposit">
           <input type="hidden" name="version" value="{{ order.version }}">
-          <input type="text" name="note" maxlength="300" placeholder="核验凭证/流水备注（选填）">
+          <label class="sr-only" for="id_escrow_deposit_note">核验凭证/流水备注</label>
+          <input id="id_escrow_deposit_note" type="text" name="note" maxlength="300" placeholder="核验凭证/流水备注（选填）">
           <button type="submit">担保专员确认付款已到账</button>
         </form>
       {% endif %}
@@ -86,7 +87,8 @@
           {% csrf_token %}
           <input type="hidden" name="action" value="deliver">
           <input type="hidden" name="version" value="{{ order.version }}">
-          <input type="text" name="delivery_summary" maxlength="300" required placeholder="填写脱敏交付说明（如已完成 Push，严禁填入明文密码）">
+          <label class="sr-only" for="id_escrow_delivery_summary">脱敏交付说明</label>
+          <input id="id_escrow_delivery_summary" type="text" name="delivery_summary" maxlength="300" required placeholder="填写脱敏交付说明（如已完成 Push，严禁填入明文密码）">
           <button type="submit">标记已交付并开启验机期</button>
         </form>
       {% endif %}
@@ -96,7 +98,8 @@
           {% csrf_token %}
           <input type="hidden" name="action" value="complete">
           <input type="hidden" name="version" value="{{ order.version }}">
-          <input type="text" name="note" maxlength="300" placeholder="确认验机无误备注（选填）">
+          <label class="sr-only" for="id_escrow_complete_note">确认验机无误备注</label>
+          <input id="id_escrow_complete_note" type="text" name="note" maxlength="300" placeholder="确认验机无误备注（选填）">
           <button type="submit" data-confirm-dialog="确认已验机无误并通知放款给卖家？该操作不可撤销。">确认验机无误并放款</button>
         </form>
       {% endif %}
@@ -106,8 +109,9 @@
           {% csrf_token %}
           <input type="hidden" name="action" value="dispute">
           <input type="hidden" name="version" value="{{ order.version }}">
-          <input type="text" name="reason" maxlength="500" required placeholder="请详细说明争议原因，担保专员将介入冻结放款">
-          <button type="submit" class="btn-danger">发起争议仲裁</button>
+          <label class="sr-only" for="id_escrow_dispute_reason">争议原因说明</label>
+          <input id="id_escrow_dispute_reason" type="text" name="reason" maxlength="500" required placeholder="请详细说明争议原因，担保专员将介入冻结放款">
+          <button type="submit" class="btn-danger" data-confirm-dialog="确认发起争议仲裁？订单将立即冻结放款并通知担保专员介入审核。">发起争议仲裁</button>
         </form>
       {% endif %}
 
@@ -128,8 +132,8 @@
             </select>
           </p>
           <div class="form-actions">
-            <button type="submit" name="action" value="arbitrate_release">裁决放款给卖家</button>
-            <button type="submit" name="action" value="arbitrate_refund" class="btn-danger">裁决退款给买家</button>
+            <button type="submit" name="action" value="arbitrate_release" data-confirm-dialog="确认裁决放款给卖家？该仲裁结果将写入公开管理记录且不可撤销。">裁决放款给卖家</button>
+            <button type="submit" name="action" value="arbitrate_refund" class="btn-danger" data-confirm-dialog="确认裁决退款给买家？该仲裁结果将写入公开管理记录且不可撤销。">裁决退款给买家</button>
           </div>
         </form>
       {% endif %}

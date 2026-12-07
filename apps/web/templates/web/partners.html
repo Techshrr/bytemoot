@@ -1,5 +1,6 @@
 {% extends "web/base.html" %}
 {% load discussion_text %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="合作商家与推广 · ByteMoot" page_description="ByteMoot 甄选云服务商、网络基础设施伙伴展示目录，以及商家入驻核验与信息披露规范。" %}{% endblock %}
 {% block title %}合作商家与推广 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   <div class="panel-header">
@@ -53,7 +54,7 @@
     <section id="rules" class="hub-card prose" aria-label="商家入驻与合作规则">
       <h2>二、商家入驻与合作规则</h2>
       <ul>
-        <li><strong>准入核验</strong>：申请合作展示了须具备可验证的官网域名、清晰运维主体与有效客户支持渠道；高风险或无历史运营记录的新站需经过观察期审核。</li>
+        <li><strong>准入核验</strong>：申请合作展示者须具备可验证的官网域名、清晰运维主体与有效客户支持渠道；高风险或无历史运营记录的新站需经过观察期审核。</li>
         <li><strong>内容与频次边界</strong>：商家优惠必须统一发布在对应推广分类并带有清晰「推广」标签，严禁在技术讨论或测评区伪装普通用户发软广或刷屏。</li>
         <li><strong>违规清退与公示</strong>：若出现大面积无故删号、恶意变更承诺配置、虚标带宽或长期失联不售后等经核实投诉，社区将撤销合作标识、下线推广展示并同步记入<a href="{% url 'moderation-log' %}">公开管理记录</a>。</li>
       </ul>

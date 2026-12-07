@@ -10,6 +10,12 @@
     </div>
   </div>
 
+  {% if not escrow_custody_enabled %}
+    <div class="c-banner is-warn" role="status">
+      <span><strong>实际资金托管门禁（未开放）</strong>：在完成《服务条款》运营主体与资金托管支付合规确认并由部署层启用 <code>BYTEMOOT_ESCROW_CUSTODY_ENABLED=1</code> 前，系统禁止新发起担保资金订单及托管放款/退款操作，下方规则版本管理正常可用。</span>
+    </div>
+  {% endif %}
+
   <section class="c-card">
     <div class="c-card-head">
       <h2>全站担保订单台账（经订单工作台执行付款核验与仲裁裁决）</h2>
@@ -42,6 +48,15 @@
         </tbody>
       </table>
     </div>
+    {% if page.paginator.num_pages > 1 %}
+      <div class="c-pagination">
+        <span>第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
+        <div class="c-actions">
+          {% if page.has_previous %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.previous_page_number }}&amp;status={{ st_filter|urlencode }}&amp;q={{ q|urlencode }}">上一页</a>{% endif %}
+          {% if page.has_next %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.next_page_number }}&amp;status={{ st_filter|urlencode }}&amp;q={{ q|urlencode }}">下一页</a>{% endif %}
+        </div>
+      </div>
+    {% endif %}
   </section>
 
   <section class="c-card">

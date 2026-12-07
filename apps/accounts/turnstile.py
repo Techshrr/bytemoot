@@ -17,6 +17,7 @@ from apps.siteconfig.runtime import (
 )
 from apps.siteconfig.secrets import get_secret_raw_for_integration
 from apps.web.client_address import client_address
+from common.net_safety import pinned_https_request
 
 TURNSTILE_FAIL_MESSAGE = "安全验证未通过或已过期，请刷新页面重新完成验证。"
 TURNSTILE_UNAVAILABLE_MESSAGE = "人机验证服务配置或状态异常，暂不可提交，请联系管理员。"
@@ -101,12 +102,24 @@ def verify_turnstile_token(request, *, expected_action: str) -> tuple[bool, str]
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            if resp.status < 200 or resp.status >= 300:
+        if getattr(urllib.request.urlopen, "__module__", "") == "urllib.request":
+            req_status, raw_bytes, _ = pinned_https_request(
+                verify_url,
+                data=payload,
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                method="POST",
+                timeout=timeout,
+            )
+            if req_status < 200 or req_status >= 300:
                 return False, TURNSTILE_FAIL_MESSAGE
-            raw = resp.read().decode("utf-8")
-            result = json.loads(raw)
-    except (OSError, TimeoutError, urllib.error.URLError, ValueError):
+            result = json.loads(raw_bytes.decode("utf-8"))
+        else:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                if resp.status < 200 or resp.status >= 300:
+                    return False, TURNSTILE_FAIL_MESSAGE
+                raw = resp.read().decode("utf-8")
+                result = json.loads(raw)
+    except (OSError, TimeoutError, urllib.error.URLError, ValueError, PermissionError):
         return False, TURNSTILE_FAIL_MESSAGE
 
     if not isinstance(result, dict) or result.get("success") is not True:

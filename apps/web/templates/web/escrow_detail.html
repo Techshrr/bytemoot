@@ -10,6 +10,10 @@
     <a class="btn-link btn-secondary btn-sm" href="{% url 'escrow-hub' %}">返回担保中心</a>
   </div>
 
+  {% if not escrow_custody_enabled %}
+    <p class="status-banner is-error" role="status">实际资金托管功能当前未开启（需完成合规确认后由部署层激活），涉及到账与放款的操作已由服务端锁定。</p>
+  {% endif %}
+
   {% if feedback %}
     <p class="status-banner {% if feedback.ok %}is-success{% else %}is-error{% endif %}" role="status">{{ feedback.message }}</p>
   {% endif %}

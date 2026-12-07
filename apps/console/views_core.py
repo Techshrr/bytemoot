@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import uuid
 from datetime import timedelta
@@ -12,6 +13,7 @@ from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.paginator import Paginator
 from django.db import connection
+from django.db.migrations.recorder import MigrationRecorder
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
@@ -24,7 +26,6 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_safe
 
 from apps.accounts.models import SecurityEvent, User
-from apps.accounts.security_events import record_security_event
 from apps.discussions.models import Reply, Topic
 from apps.economy.models import Wallet
 from apps.escrow.models import EscrowOrder
@@ -33,7 +34,7 @@ from apps.invitations.models import Invitation
 from apps.invitations.services import issue as issue_invite
 from apps.invitations.services import revoke as revoke_invite
 from apps.moderation.models import Report
-from apps.notifications.models import OutboxEvent
+from apps.notifications.models import Notification, OutboxEvent
 from apps.siteconfig.models import (
     ChangeLog,
     IntegrationConfig,
@@ -184,21 +185,33 @@ def reauth(request):
             return redirect(next_url)
         status = 403
         feedback = {"ok": False, "message": "当前管理员密码校验失败。"}
-        record_security_event(
-            request.user.pk,
-            "LOGIN_SUCCEEDED",
-            address=client_address(request),
-            metadata={"console_reauth_failed": True},
+        ChangeLog.objects.create(
+            actor=request.user,
+            subject="console_reauth_failed",
+            old_values={},
+            new_values={"ok": False, "ip_hint": client_address(request)[:64]},
+            reason="管理员 Console 近期身份重认证密码校验失败",
         )
     events = list(
         SecurityEvent.objects.filter(user=request.user, expires_at__gt=timezone.now())
         .order_by("-created_at", "-pk")[:15]
     )
+    reauth_logs = list(
+        ChangeLog.objects.filter(
+            actor=request.user,
+            subject__in=["console_reauth", "console_reauth_failed"],
+        ).order_by("-created_at", "-pk")[:10]
+    )
     return render(
         request,
         "console/reauth.html",
         console_context(
-            request, nav="reauth", feedback=feedback, next_url=next_url, events=events
+            request,
+            nav="reauth",
+            feedback=feedback,
+            next_url=next_url,
+            events=events,
+            reauth_logs=reauth_logs,
         ),
         status=status,
     )
@@ -313,7 +326,13 @@ def security_view(request):
             feedback = {"ok": False, "message": err_auth}
         elif action == "test_turnstile":
             diag_result = run_turnstile_diagnostic(actor=request.user)
-            feedback = {"ok": diag_result["ok"], "message": diag_result["summary"]}
+            feedback = {
+                "ok": diag_result["ok"],
+                "message": diag_result["summary"],
+                "level": diag_result["level"],
+                "level_label": diag_result["level_label"],
+                "limitation": diag_result.get("limitation", ""),
+            }
         else:
             try:
                 if action == "policy":
@@ -434,7 +453,13 @@ def oauth_view(request):
         elif action in {"test_google", "test_github"}:
             prov = "google" if action == "test_google" else "github"
             res = run_oauth_diagnostic(actor=request.user, provider=prov, request=request)
-            feedback = {"ok": res["ok"], "message": res["summary"]}
+            feedback = {
+                "ok": res["ok"],
+                "message": res["summary"],
+                "level": res["level"],
+                "level_label": res["level_label"],
+                "limitation": res.get("limitation", ""),
+            }
         else:
             try:
                 integ = update_integration_config(
@@ -509,7 +534,13 @@ def email_view(request):
             feedback = {"ok": False, "message": err_auth}
         elif action == "test_smtp":
             res = run_smtp_diagnostic(actor=request.user)
-            feedback = {"ok": res["ok"], "message": res["summary"]}
+            feedback = {
+                "ok": res["ok"],
+                "message": res["summary"],
+                "level": res["level"],
+                "level_label": res["level_label"],
+                "limitation": res.get("limitation", ""),
+            }
         elif action == "retry_outbox":
             ev_id = request.POST.get("event_id")
             qs = OutboxEvent.objects.filter(status=OutboxEvent.Status.FAILED)
@@ -563,13 +594,21 @@ def email_view(request):
 
     integ.refresh_from_db()
     smtp_cfg = effective_smtp_config()
+    outbox_status = (request.GET.get("outbox_status") or "").strip()
     outbox_stats = {
         "pending": OutboxEvent.objects.filter(status=OutboxEvent.Status.PENDING).count(),
         "processing": OutboxEvent.objects.filter(status=OutboxEvent.Status.PROCESSING).count(),
         "done": OutboxEvent.objects.filter(status=OutboxEvent.Status.DONE).count(),
         "failed": OutboxEvent.objects.filter(status=OutboxEvent.Status.FAILED).count(),
     }
-    outbox_events = list(OutboxEvent.objects.order_by("-created_at", "-pk")[:25])
+    outbox_qs = OutboxEvent.objects.order_by("-created_at", "-pk")
+    if outbox_status in OutboxEvent.Status.values:
+        outbox_qs = outbox_qs.filter(status=outbox_status)
+    outbox_page = Paginator(outbox_qs, 25).get_page(request.GET.get("page"))
+    notif_stats = {
+        "total": Notification.objects.count(),
+        "unread": Notification.objects.filter(is_read=False).count(),
+    }
 
     preview_spec = next(
         (s for s in EMAIL_TEMPLATE_SPECS if s[0] == preview_key),
@@ -594,7 +633,11 @@ def email_view(request):
             integ=integ,
             smtp_cfg=smtp_cfg,
             outbox_stats=outbox_stats,
-            outbox_events=outbox_events,
+            outbox_events=outbox_page,
+            outbox_page=outbox_page,
+            outbox_status=outbox_status,
+            outbox_statuses=OutboxEvent.Status.choices,
+            notif_stats=notif_stats,
             templates=EMAIL_TEMPLATE_SPECS,
             preview_key=preview_spec[0],
             preview_label=preview_spec[1],
@@ -664,10 +707,15 @@ def system_view(request):
             feedback = {"ok": True, "message": f"已重新排程 {count} 条 FAILED 队列任务。"}
 
     db_ok = True
+    pg_version = "PostgreSQL"
+    migration_count = 0
     try:
         with connection.cursor() as cur:
-            cur.execute("SELECT 1")
-            cur.fetchone()
+            cur.execute("SELECT version()")
+            row = cur.fetchone()
+            if row and row[0]:
+                pg_version = " ".join(str(row[0]).split()[:2])
+        migration_count = MigrationRecorder.Migration.objects.count()
     except Exception:
         db_ok = False
 
@@ -683,6 +731,13 @@ def system_view(request):
     secrets_bundle = inspect_all_secrets()
     outbox_failed = OutboxEvent.objects.filter(status=OutboxEvent.Status.FAILED).count()
     outbox_pending = OutboxEvent.objects.filter(status=OutboxEvent.Status.PENDING).count()
+    app_version = (
+        os.environ.get("BYTEMOOT_APP_VERSION")
+        or os.environ.get("BYTEMOOT_IMAGE")
+        or "v1.0.1-rc4"
+    ).strip()
+    backup_endpoint_ready = bool((os.environ.get("BACKUP_S3_ENDPOINT_URL") or "").strip())
+    pitr_enabled = (os.environ.get("BYTEMOOT_PITR_ENABLED") or "").strip() == "1"
     return render(
         request,
         "console/system.html",
@@ -692,14 +747,22 @@ def system_view(request):
             feedback=feedback,
             health={
                 "db_ok": db_ok,
+                "pg_version": pg_version,
+                "migration_count": migration_count,
                 "redis_ok": redis_ok,
                 "python_version": sys.version.split()[0],
                 "django_version": django.get_version(),
+                "app_version": app_version,
                 "storage_backend": getattr(settings, "MEDIA_STORAGE_BACKEND", ""),
                 "search_provider": getattr(settings, "SEARCH_PROVIDER", ""),
                 "debug_mode": bool(getattr(settings, "DEBUG", False)),
                 "outbox_pending": outbox_pending,
                 "outbox_failed": outbox_failed,
+                "backup_endpoint_ready": backup_endpoint_ready,
+                "pitr_enabled": pitr_enabled,
+                "escrow_custody_enabled": bool(
+                    getattr(settings, "ESCROW_CUSTODY_ENABLED", False)
+                ),
             },
             secrets_bundle=secrets_bundle,
         ),

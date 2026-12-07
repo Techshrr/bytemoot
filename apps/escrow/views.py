@@ -34,6 +34,7 @@ from .services import (
     confirm_completion,
     confirm_deposit,
     create_escrow_order,
+    is_escrow_custody_enabled,
     mark_delivered,
     open_dispute,
     user_trade_privilege_info,
@@ -87,6 +88,7 @@ def escrow_hub(request):
             "is_arbiter": is_arbiter,
             "drumstick_cost": ESCROW_DRUMSTICK_DISCOUNT_COST,
             "drumstick_discount_yuan": ESCROW_DRUMSTICK_DISCOUNT_CENTS // 100,
+            "escrow_custody_enabled": is_escrow_custody_enabled(),
         },
     )
 
@@ -219,6 +221,7 @@ def escrow_detail(request, order_id):
                 and (request.user.pk in (order.buyer_id, order.seller_id) or is_arbiter)
             ),
             "feedback": feedback,
+            "escrow_custody_enabled": is_escrow_custody_enabled(),
         },
     )
 

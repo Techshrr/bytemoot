@@ -6,22 +6,36 @@ from unittest.mock import patch
 
 import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.test import Client, override_settings
+from django.db import DatabaseError, connection, transaction
+from django.test import Client, RequestFactory, override_settings
 from django.urls import reverse
 
-from apps.accounts.models import User
+from apps.accounts.models import SecurityEvent, User
 from apps.accounts.services import (
     RegistrationService,
     admin_set_account_status,
     admin_set_superuser_flag,
 )
-from apps.console.diagnostics import ALLOWED_SMTP_PORTS, validate_outbound_target
+from apps.console.diagnostics import (
+    LEVEL_BLOCKED,
+    LEVEL_CREDENTIAL_VERIFIED,
+    LEVEL_ENDPOINT_REACHABLE,
+    LEVEL_FUNCTIONAL_VERIFIED,
+    run_oauth_diagnostic,
+    run_smtp_diagnostic,
+    run_storage_diagnostic,
+    run_turnstile_diagnostic,
+)
 from apps.console.security import REAUTH_TS_KEY
+from apps.discussions.models import Topic
+from apps.economy.models import LedgerEntry
 from apps.economy.services import admin_adjust_wallet
+from apps.escrow.models import EscrowEvent, EscrowOrder
 from apps.moderation.models import RoleGrant
 from apps.nodes.models import Group, Node
 from apps.siteconfig.models import ChangeLog, IntegrationConfig, RegistrationPolicy, SiteSettings
 from apps.siteconfig.services import update_integration_config
+from common.net_safety import ALLOWED_SMTP_PORTS, PinnedSMTP, validate_outbound_target
 
 pytestmark = pytest.mark.django_db
 PASSWORD = "console-sec-password-921!"
@@ -143,9 +157,17 @@ def test_reauth_enforcement_ttl_and_csrf_protection():
     )
     assert unreauth.status_code == 403
 
-    # Reauth via /console/reauth/ grants 15-minute window.
+    # Reauth via /console/reauth/ grants 15-minute window; failed reauth never logs LOGIN_SUCCEEDED.
+    before_login_events = SecurityEvent.objects.filter(
+        user=su, kind=SecurityEvent.Kind.LOGIN_SUCCEEDED
+    ).count()
     bad_reauth = c_no_csrf.post(reverse("console:reauth"), {"password": "wrong-password"})
     assert bad_reauth.status_code == 403
+    assert (
+        SecurityEvent.objects.filter(user=su, kind=SecurityEvent.Kind.LOGIN_SUCCEEDED).count()
+        == before_login_events
+    )
+    assert ChangeLog.objects.filter(actor=su, subject="console_reauth_failed").exists()
 
     ok_reauth = c_no_csrf.post(
         reverse("console:reauth"),
@@ -244,9 +266,14 @@ def test_ssrf_and_dns_rebinding_protection_in_diagnostics():
     )
     assert ok_port is False
 
-    # DNS rebinding: public hostname resolves to private address -> blocked.
+    # IPv4-mapped IPv6 bypass and DNS rebinding both blocked.
+    ok_v6, _, _ = validate_outbound_target(
+        "::ffff:127.0.0.1", 587, allowed_ports=ALLOWED_SMTP_PORTS
+    )
+    assert ok_v6 is False
+
     with patch(
-        "apps.console.diagnostics.socket.getaddrinfo",
+        "common.net_safety.socket.getaddrinfo",
         return_value=[(2, 1, 6, "", ("10.20.30.40", 587))],
     ):
         ok_dns, err_dns, _ = validate_outbound_target(
@@ -268,6 +295,7 @@ def test_no_secret_leak_in_console_html_or_audit_and_headers(monkeypatch):
     with override_settings(
         TURNSTILE_SECRET_KEY="super-secret-turnstile-999",
         EMAIL_HOST_PASSWORD="super-secret-smtp-888",
+        SMTP_ALLOWED_HOSTS=("smtp.example.org",),
     ):
         update_integration_config(
             actor=su,
@@ -376,3 +404,175 @@ def test_legacy_manage_endpoints_and_admin_adjust_wallet_guards():
         {"reason": "Bad hours", "default_inspection_hours": 999},
     )
     assert bad_esc.status_code == 400
+
+
+def test_pinned_smtp_connects_to_resolved_ip_with_original_sni_hostname():
+    dialed = []
+
+    class _FakeSock:
+        def settimeout(self, t):
+            pass
+
+        def makefile(self, *args, **kwargs):
+            return self
+
+        def readline(self, *args, **kwargs):
+            return b"220 smtp.example.org ESMTP\r\n"
+
+        def sendall(self, data):
+            pass
+
+        def close(self):
+            pass
+
+    def _fake_create_conn(addr, timeout=None, source_address=None):
+        dialed.append(addr)
+        return _FakeSock()
+
+    with patch("common.net_safety.socket.create_connection", side_effect=_fake_create_conn):
+        client = PinnedSMTP(
+            "smtp.example.org",
+            587,
+            pinned_ip="93.184.216.34",
+            orig_host="smtp.example.org",
+            timeout=3,
+        )
+        assert dialed == [("93.184.216.34", 587)]
+        assert client._orig_host == "smtp.example.org"
+        with patch("smtplib.SMTP.starttls", return_value=(220, b"Ready")) as m_tls:
+            client.starttls()
+            assert m_tls.called
+            assert client._host == "smtp.example.org"
+            assert m_tls.call_args.kwargs["context"].check_hostname is True
+        client.sock.close()
+
+
+def test_diagnostic_four_level_semantics_no_false_ready(monkeypatch):
+    su = _active_superuser("diagsu", "diagsu@example.test")
+    req = RequestFactory().get("/console/oauth/")
+
+    # 1. Turnstile: invalid-input-secret must report ENDPOINT_REACHABLE (ok=False), not READY.
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "bad-secret")
+    with (
+        override_settings(TURNSTILE_ENABLED=True, TURNSTILE_SITE_KEY="0xSITE"),
+        patch(
+            "apps.console.diagnostics.pinned_https_request",
+            return_value=(
+                200,
+                b'{"success":false,"error-codes":["invalid-input-secret"]}',
+                "1.1.1.1",
+            ),
+        ),
+    ):
+        r_bad_ts = run_turnstile_diagnostic(actor=su)
+        assert r_bad_ts["ok"] is False
+        assert r_bad_ts["level"] == LEVEL_ENDPOINT_REACHABLE
+
+    with (
+        override_settings(TURNSTILE_ENABLED=True, TURNSTILE_SITE_KEY="0xSITE"),
+        patch(
+            "apps.console.diagnostics.pinned_https_request",
+            return_value=(
+                200,
+                b'{"success":false,"error-codes":["invalid-input-response"]}',
+                "1.1.1.1",
+            ),
+        ),
+    ):
+        r_ok_ts = run_turnstile_diagnostic(actor=su)
+        assert r_ok_ts["ok"] is True
+        assert r_ok_ts["level"] == LEVEL_CREDENTIAL_VERIFIED
+
+    # 2. OAuth: never falsely claims CREDENTIAL_VERIFIED without browser round-trip.
+    monkeypatch.setenv("GITHUB_OAUTH_CLIENT_SECRET", "gh-sec-diag")
+    with (
+        override_settings(
+            SOCIALACCOUNT_PROVIDERS={
+                "github": {"APP": {"client_id": "gh-cid", "secret": "gh-sec-diag"}}
+            }
+        ),
+        patch(
+            "apps.console.diagnostics.pinned_https_request",
+            return_value=(200, b"{}", "140.82.114.6"),
+        ),
+    ):
+        r_oauth = run_oauth_diagnostic(actor=su, provider="github", request=req)
+        assert r_oauth["ok"] is True
+        assert r_oauth["level"] == LEVEL_ENDPOINT_REACHABLE
+
+    # 3. SMTP: unauthorized host -> BLOCKED; real send -> FUNCTIONAL_VERIFIED.
+    IntegrationConfig.objects.update_or_create(
+        pk=1,
+        defaults={
+            "smtp_enabled": True,
+            "smtp_host": "rogue.smtp.example",
+            "smtp_port": 587,
+            "smtp_user": "u",
+        },
+    )
+    with override_settings(EMAIL_HOST_PASSWORD="pw", SMTP_ALLOWED_HOSTS=("trusted.smtp.example",)):
+        r_blk = run_smtp_diagnostic(actor=su)
+        assert r_blk["ok"] is False
+        assert r_blk["level"] == LEVEL_BLOCKED
+
+    # 4. Storage: local storage explicitly states it is NOT Cloudflare R2.
+    r_st = run_storage_diagnostic(actor=su)
+    assert r_st["ok"] is True
+    assert r_st["level"] == LEVEL_FUNCTIONAL_VERIFIED
+    assert "未启用 Cloudflare R2" in r_st["summary"]
+
+
+def test_append_only_database_triggers_block_update_and_delete():
+    su = _active_superuser("trigsu", "trigsu@example.test")
+    member = _active_user("trigmem", "trigmem@example.test")
+    grp, _ = Group.objects.get_or_create(slug="trig-g", defaults={"name": "TrigG"})
+    node, _ = Node.objects.get_or_create(slug="trig-n", defaults={"group": grp, "name": "TrigN"})
+    topic = Topic.objects.create(
+        node=node, author=su, title="Trigger topic", kind=Topic.Kind.TRADE_SELL, body_md="body"
+    )
+    order = EscrowOrder.objects.create(
+        order_no="BM-ESC-TRIG-001",
+        topic=topic,
+        seller=su,
+        buyer=member,
+        amount_cents=10000,
+    )
+
+    cl = ChangeLog.objects.create(
+        actor=su, subject="trigger_test", old_values={}, new_values={"x": 1}, reason="initial"
+    )
+    ev = EscrowEvent.objects.create(
+        order=order, actor=su, action=EscrowEvent.Action.CREATED, to_status="PENDING_ACCEPT"
+    )
+    le = LedgerEntry.objects.create(
+        user=member,
+        kind=LedgerEntry.Kind.ADMIN_ADJUST,
+        delta_drumsticks=10,
+        delta_experience=0,
+        balance_after=10,
+        idempotency_key="trig-ledger-1",
+    )
+
+    for qs, field, val in (
+        (ChangeLog.objects.filter(pk=cl.pk), "reason", "tampered"),
+        (EscrowEvent.objects.filter(pk=ev.pk), "note", "tampered"),
+        (LedgerEntry.objects.filter(pk=le.pk), "delta_drumsticks", 9999),
+    ):
+        with pytest.raises(DatabaseError, match="append-only"):
+            with transaction.atomic():
+                qs.update(**{field: val})
+        with pytest.raises(DatabaseError, match="append-only"):
+            with transaction.atomic():
+                qs.delete()
+
+    # Valid FK ON DELETE SET NULL on ChangeLog.actor remains allowed without mutating payload.
+    ChangeLog.objects.filter(pk=cl.pk).update(actor=None)
+    cl.refresh_from_db()
+    assert cl.actor_id is None
+
+    # Controlled archival maintenance flag works strictly inside transaction.
+    with transaction.atomic():
+        with connection.cursor() as cur:
+            cur.execute("SET LOCAL bytemoot.allow_audit_maintenance = 'on'")
+        ChangeLog.objects.filter(pk=cl.pk).delete()
+    assert not ChangeLog.objects.filter(pk=cl.pk).exists()

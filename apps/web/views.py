@@ -72,6 +72,7 @@ from apps.economy.services import (
 )
 from apps.escrow.models import EscrowOrder, TradeListing
 from apps.escrow.services import (
+    is_escrow_custody_enabled,
     is_trade_kind,
     seller_credit_summary,
     user_trade_privilege_info,
@@ -123,6 +124,11 @@ from apps.siteconfig.runtime import effective_oauth_providers
 from apps.siteconfig.services import PolicyConflict, update_registration_policy
 from apps.web.client_address import client_address, client_network_key
 from apps.web.context_processors import load_site_and_announcement
+from apps.web.middleware import (
+    is_active_superuser,
+    is_maintenance_active,
+    render_maintenance_response,
+)
 from apps.web.seo import (
     build_node_jsonld,
     build_profile_jsonld,
@@ -193,7 +199,6 @@ def manage_invitations(request):
         {"page": page, "form": InvitationIssueForm(), "message": message, "issued": issued},
         status=status,
     )
-    response["Referrer-Policy"] = "no-referrer"
     if status == 429:
         response["Retry-After"] = "60"
     return response
@@ -1197,7 +1202,8 @@ def topic_detail(request, topic_id):
             )
         )
         can_create_escrow = bool(
-            request.user.is_authenticated
+            is_escrow_custody_enabled()
+            and request.user.is_authenticated
             and not topic.is_locked
             and topic.author_id != request.user.pk
             and topic.resolution_status not in (
@@ -1232,6 +1238,7 @@ def topic_detail(request, topic_id):
          "active_escrow": active_escrow if can_view_active_escrow else None,
          "has_active_escrow": active_escrow is not None,
          "can_create_escrow": can_create_escrow,
+         "escrow_custody_enabled": is_escrow_custody_enabled(),
          "viewer_drumsticks": viewer_drumsticks,
          "escrow_feedback": escrow_feedback,
          "canonical_url": request.build_absolute_uri(reverse("topic-detail", args=[topic.pk])),
@@ -1822,10 +1829,19 @@ class SignInForm(forms.Form):
 @csrf_protect
 def sign_in(request):
     next_url = _safe_next_url(request)
+    maint = is_maintenance_active()
     if request.user.is_authenticated:
+        if maint:
+            if is_active_superuser(request.user):
+                if next_url.startswith("/console/") or next_url.startswith("/manage/"):
+                    return redirect(next_url)
+                return redirect("console:dashboard")
+            return render_maintenance_response(request)
         return redirect(next_url or "home")
     status = 200
-    message = None
+    message = (
+        "站点当前处于计划维护状态，仅允许有效超级管理员登录恢复服务。" if maint else None
+    )
     if request.method == "POST":
         raw_email = request.POST.get("email", "")
         turnstile_ok, turnstile_err = verify_turnstile_token(request, expected_action="login")
@@ -1843,15 +1859,27 @@ def sign_in(request):
             else:
                 form = SignInForm(request.POST)
                 user = None
+                blocked_by_maintenance = False
                 if form.is_valid():
                     try:
                         email = User.objects.normalize_email(form.cleaned_data["email"])
                     except ValidationError:
                         email = ""
                     candidate = (
-                        User.objects.filter(email=email).only("username", "password").first()
+                        User.objects.filter(email=email)
+                        .only("username", "password", "is_active", "is_superuser", "status")
+                        .first()
                     )
-                    if candidate is not None and not candidate.has_usable_password():
+                    if maint and not (
+                        candidate is not None
+                        and candidate.is_active
+                        and candidate.status == User.Status.ACTIVE
+                        and candidate.is_superuser
+                    ):
+                        # Equalize password hash work without creating a member session.
+                        User().set_password(form.cleaned_data["password"])
+                        blocked_by_maintenance = True
+                    elif candidate is not None and not candidate.has_usable_password():
                         # Equalize hash work so OAuth-only accounts cannot be timed.
                         User().set_password(form.cleaned_data["password"])
                     else:
@@ -1867,16 +1895,25 @@ def sign_in(request):
                         address=client_address(request),
                     )
                     login(request, user)
+                    if maint:
+                        if next_url.startswith("/console/") or next_url.startswith("/manage/"):
+                            return redirect(next_url)
+                        return redirect("console:dashboard")
                     return redirect(next_url or "home")
-                status = 400
-                message = "无法登录，请检查邮箱、密码和账户状态。"
+                if blocked_by_maintenance:
+                    status = 503
+                    message = "站点正在计划维护中，当前仅限有效超级管理员登录执行恢复操作。"
+                else:
+                    status = 400
+                    message = "无法登录，请检查邮箱、密码和账户状态。"
     response = render(
         request, "web/login.html",
         {
             "form": SignInForm(),
             "message": message,
-            "providers": effective_oauth_providers(),
+            "providers": {} if maint else effective_oauth_providers(),
             "next_url": next_url,
+            "maintenance_active": maint,
         },
         status=status,
     )
@@ -2052,6 +2089,8 @@ class LoginCodeVerifyForm(forms.Form):
 @sensitive_post_parameters("email", "code")
 @csrf_protect
 def sign_in_code(request):
+    if is_maintenance_active():
+        return render_maintenance_response(request)
     next_url = _safe_next_url(request)
     if request.user.is_authenticated:
         return redirect(next_url or "home")

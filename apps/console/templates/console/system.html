@@ -14,12 +14,12 @@
     <div class="c-kpi-card">
       <span class="c-kpi-title">PostgreSQL 主数据库</span>
       <strong class="c-kpi-value">{{ health.db_ok|yesno:"健康,异常" }}</strong>
-      <span class="c-kpi-foot">Django {{ health.django_version }}</span>
+      <span class="c-kpi-foot">{{ health.pg_version }} · 已记录 {{ health.migration_count }} 个迁移</span>
     </div>
     <div class="c-kpi-card">
       <span class="c-kpi-title">Redis 缓存与限流</span>
       <strong class="c-kpi-value">{{ health.redis_ok|yesno:"健康,不可用" }}</strong>
-      <span class="c-kpi-foot">仅缓存与版本失效通知</span>
+      <span class="c-kpi-foot">仅 Epoch 缓存与速率限制</span>
     </div>
     <div class="c-kpi-card">
       <span class="c-kpi-title">Outbox 队列</span>
@@ -27,9 +27,9 @@
       <span class="c-kpi-foot">待处理 / 失败任务</span>
     </div>
     <div class="c-kpi-card">
-      <span class="c-kpi-title">运行环境与调试态</span>
-      <strong class="c-kpi-value mono">Py {{ health.python_version }}</strong>
-      <span class="c-kpi-foot">DEBUG={{ health.debug_mode|yesno:"True,False" }}</span>
+      <span class="c-kpi-title">运行环境与版本</span>
+      <strong class="c-kpi-value mono">{{ health.app_version|truncatechars:18 }}</strong>
+      <span class="c-kpi-foot">Py {{ health.python_version }} · Django {{ health.django_version }} · DEBUG={{ health.debug_mode|yesno:"True,False" }}</span>
     </div>
   </section>
 
@@ -39,9 +39,11 @@
       <div class="c-table-wrap">
         <table class="c-table">
           <tbody>
+            <tr><th>当前构建版本</th><td class="mono">{{ health.app_version }}</td></tr>
             <tr><th>对象存储后端</th><td class="mono">{{ health.storage_backend }}</td></tr>
             <tr><th>全文检索提供器</th><td class="mono">{{ health.search_provider }}</td></tr>
-            <tr><th>WAL / 容灾方案</th><td>PostgreSQL 持续 WAL 归档 + BMENC1 AES-256-GCM 异地加密恢复基线（由部署层脚本运维）</td></tr>
+            <tr><th>异地加密备份 / PITR</th><td>S3 备份端点：{{ health.backup_endpoint_ready|yesno:"已配置,未配置" }} · 持续 WAL PITR：{{ health.pitr_enabled|yesno:"已开启,未开启" }}（BMENC1 AES-256-GCM 由部署层脚本执行）</td></tr>
+            <tr><th>实际资金托管门禁</th><td><span class="c-badge is-{% if health.escrow_custody_enabled %}success{% else %}warn{% endif %}">{{ health.escrow_custody_enabled|yesno:"已启用,未开放（合规确认阶段）" }}</span></td></tr>
           </tbody>
         </table>
       </div>

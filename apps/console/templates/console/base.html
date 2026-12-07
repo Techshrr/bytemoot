@@ -125,7 +125,15 @@
       <main class="c-content">
         {% if feedback %}
           <div class="c-banner {% if feedback.ok %}is-success{% else %}is-danger{% endif %}" role="status">
-            <span>{{ feedback.message }}</span>
+            <div>
+              {% if feedback.level_label %}
+                <span class="c-badge is-{{ feedback.level|status_tone }}">{{ feedback.level_label }}</span>
+              {% endif %}
+              <span>{{ feedback.message }}</span>
+              {% if feedback.limitation %}
+                <p class="c-page-sub">{{ feedback.limitation }}</p>
+              {% endif %}
+            </div>
           </div>
         {% endif %}
         {% block console_content %}{% endblock %}

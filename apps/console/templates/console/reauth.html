@@ -22,7 +22,29 @@
   </div>
 
   <section class="c-card">
-    <div class="c-card-head"><h2>当前账号近期安全事件</h2></div>
+    <div class="c-card-head"><h2>当前账号近期重认证审计（ChangeLog）</h2></div>
+    {% if reauth_logs %}
+      <div class="c-table-wrap">
+        <table class="c-table">
+          <thead><tr><th>时间</th><th>审计主题</th><th>说明</th></tr></thead>
+          <tbody>
+            {% for log in reauth_logs %}
+              <tr>
+                <td class="mono">{{ log.created_at|date:"Y-m-d H:i:s" }}</td>
+                <td class="mono">{{ log.subject }}</td>
+                <td>{{ log.reason }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="c-empty">暂无重认证审计记录。</div>
+    {% endif %}
+  </section>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>当前账号近期登录与安全事件</h2></div>
     {% if events %}
       <div class="c-table-wrap">
         <table class="c-table">

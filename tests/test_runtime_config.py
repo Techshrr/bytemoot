@@ -6,11 +6,14 @@ from unittest.mock import patch
 
 import pytest
 from allauth.socialaccount.models import SocialAccount
-from django.core.exceptions import PermissionDenied
+from django.core.cache import cache
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import get_connection
+from django.core.management import call_command
 from django.db import DatabaseError
 from django.test import Client, RequestFactory, override_settings
 from django.urls import reverse
+from redis.exceptions import RedisError
 
 from apps.accounts.models import User
 from apps.accounts.oauth_views import _configured
@@ -18,8 +21,11 @@ from apps.accounts.services import RegistrationService
 from apps.accounts.social_adapter import ClosedSocialAccountAdapter
 from apps.accounts.turnstile import turnstile_enabled, verify_turnstile_token
 from apps.notifications.mail import MailService
-from apps.siteconfig.models import ChangeLog, IntegrationConfig, RegistrationPolicy
+from apps.notifications.models import OutboxEvent
+from apps.siteconfig.models import ChangeLog, IntegrationConfig, RegistrationPolicy, SiteSettings
 from apps.siteconfig.runtime import (
+    RUNTIME_EPOCH_KEY,
+    RUNTIME_SNAP_PREFIX,
     STATE_DISABLED,
     STATE_MISCONFIGURED,
     STATE_READY,
@@ -224,6 +230,7 @@ def test_smtp_runtime_override_and_dynamic_connection():
         EMAIL_HOST="localhost",
         EMAIL_HOST_USER="",
         EMAIL_HOST_PASSWORD="smtp-secret-value",
+        SMTP_ALLOWED_HOSTS=("smtp.example.net",),
         EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
     ):
         update_integration_config(
@@ -240,10 +247,17 @@ def test_smtp_runtime_override_and_dynamic_connection():
         smtp_cfg = effective_smtp_config()
         assert smtp_cfg.status == STATE_READY
         assert smtp_cfg.db_override is True
+        assert smtp_cfg.credential_authorized is True
         assert smtp_cfg.host == "smtp.example.net"
 
         dummy_conn = get_connection("django.core.mail.backends.locmem.EmailBackend")
-        with patch("apps.notifications.mail.get_connection", return_value=dummy_conn) as m_conn:
+        with (
+            patch(
+                "apps.notifications.mail.validate_outbound_target",
+                return_value=(True, "", "93.184.216.34"),
+            ),
+            patch("apps.notifications.mail.get_connection", return_value=dummy_conn) as m_conn,
+        ):
             MailService.send_login_code("user@example.test", "123456")
             assert m_conn.called is True
 
@@ -378,3 +392,196 @@ def test_oauth_deploy_precedence_independent_providers_and_db_inflight_callback(
         apps = ClosedSocialAccountAdapter().list_apps(cb_req, provider="github")
         assert len(apps) == 1
         assert apps[0].client_id == "db-gh-cid"
+
+
+def test_smtp_host_change_blocks_deploy_password_exfiltration():
+    invalidate_runtime_config_cache()
+    admin = _make_superuser("smtphostsu", "smtphostsu@example.test")
+    with override_settings(
+        EMAIL_HOST="trusted.smtp.example",
+        EMAIL_HOST_PASSWORD="deploy-smtp-secret-xyz",
+        SMTP_ALLOWED_HOSTS=("trusted.smtp.example",),
+    ):
+        with pytest.raises(ValidationError, match="SMTP_ALLOWED_HOSTS"):
+            update_integration_config(
+                actor=admin,
+                reason="Attempt pointing SMTP to unauthorized host",
+                smtp_enabled=True,
+                smtp_host="evil.relay.example",
+                smtp_port=587,
+                smtp_user="attacker",
+            )
+
+        # Even if DB is altered directly, runtime and MailService block credential exfiltration.
+        IntegrationConfig.objects.update_or_create(
+            pk=1,
+            defaults={
+                "smtp_enabled": True,
+                "smtp_host": "evil.relay.example",
+                "smtp_port": 587,
+                "smtp_user": "mailer",
+            },
+        )
+        invalidate_runtime_config_cache()
+        cfg = effective_smtp_config()
+        assert cfg.status == STATE_MISCONFIGURED
+        assert cfg.credential_authorized is False
+        with pytest.raises(RuntimeError, match="SMTP_ALLOWED_HOSTS"):
+            MailService.send_login_code("victim@example.test", "112233")
+
+
+def test_mail_service_enforces_ssrf_and_pinned_ip_on_normal_delivery():
+    invalidate_runtime_config_cache()
+    admin = _make_superuser("mailpinadmin", "mailpinadmin@example.test")
+    with override_settings(
+        EMAIL_HOST="smtp.example.org",
+        EMAIL_HOST_PASSWORD="real-smtp-password",
+        SMTP_ALLOWED_HOSTS=("smtp.example.org",),
+        EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
+        DEBUG=False,
+    ):
+        update_integration_config(
+            actor=admin,
+            reason="Authorized SMTP host",
+            smtp_enabled=True,
+            smtp_host="smtp.example.org",
+            smtp_port=587,
+            smtp_user="noreply@example.org",
+            smtp_use_tls=True,
+            smtp_use_ssl=False,
+        )
+        # Rebinding DNS to 10.0.0.1 is rejected on normal MailService delivery.
+        with patch(
+            "common.net_safety.socket.getaddrinfo",
+            return_value=[(2, 1, 6, "", ("10.0.0.1", 587))],
+        ):
+            with pytest.raises(RuntimeError, match="SSRF|内网|安全策略"):
+                MailService.send_login_code("user@example.test", "654321")
+
+        # Valid global IP pins connection IP to PinnedSMTPEmailBackend.
+        with (
+            patch(
+                "common.net_safety.socket.getaddrinfo",
+                return_value=[(2, 1, 6, "", ("93.184.216.34", 587))],
+            ),
+            patch("apps.notifications.mail.PinnedSMTPEmailBackend") as m_backend,
+        ):
+            m_backend.return_value.send_messages.return_value = 1
+            MailService.send_login_code("user@example.test", "654321")
+            assert m_backend.called
+            assert m_backend.call_args.kwargs["pinned_ip"] == "93.184.216.34"
+            assert m_backend.call_args.kwargs["host"] == "smtp.example.org"
+
+
+def test_runtime_config_epoch_prevents_stale_cache_overwrite_race():
+    invalidate_runtime_config_cache()
+    _make_superuser("epochsu", "epochsu@example.test")
+    IntegrationConfig.objects.update_or_create(
+        pk=1, defaults={"turnstile_enabled": False, "turnstile_site_key": ""}
+    )
+    invalidate_runtime_config_cache()
+
+    orig_first = SiteSettings.objects.filter
+    raced = {"done": False}
+
+    def _concurrent_write(*args, **kwargs):
+        if not raced["done"]:
+            raced["done"] = True
+            # Worker B enables Turnstile & bumps epoch while Worker A is reading DB.
+            with override_settings(TURNSTILE_SECRET_KEY="race-sec", DEBUG=False):
+                IntegrationConfig.objects.filter(pk=1).update(
+                    turnstile_enabled=True,
+                    turnstile_site_key="0xNEW-RACE",
+                    turnstile_hostnames="bytemoot.example",
+                    version=2,
+                )
+                invalidate_runtime_config_cache()
+        return orig_first(*args, **kwargs)
+
+    with (
+        override_settings(TURNSTILE_ENABLED=None, TURNSTILE_SECRET_KEY="race-sec", DEBUG=False),
+        patch("apps.siteconfig.runtime.SiteSettings.objects.filter", side_effect=_concurrent_write),
+    ):
+        # Worker A must not poison cache for the new epoch with stale turnstile_enabled=False.
+        effective_turnstile_config()
+
+    cur_epoch = cache.get(RUNTIME_EPOCH_KEY)
+    assert cache.get(f"{RUNTIME_SNAP_PREFIX}{cur_epoch}") is None
+    with override_settings(TURNSTILE_ENABLED=None, TURNSTILE_SECRET_KEY="race-sec", DEBUG=False):
+        fresh = effective_turnstile_config()
+        assert fresh.enabled is True
+        assert fresh.site_key == "0xNEW-RACE"
+
+
+def test_runtime_config_redis_outage_falls_back_to_postgresql_realtime():
+    admin = _make_superuser("redisdownsu", "redisdownsu@example.test")
+    SiteSettings.objects.update_or_create(pk=1, defaults={"site_name": "PG-Truth-Name"})
+    with (
+        override_settings(TURNSTILE_ENABLED=None, TURNSTILE_SECRET_KEY="rd-sec", DEBUG=False),
+        patch("apps.siteconfig.runtime.cache.get", side_effect=RedisError("redis down")),
+        patch("apps.siteconfig.runtime.cache.add", side_effect=RedisError("redis down")),
+        patch("apps.siteconfig.runtime.cache.incr", side_effect=RedisError("redis down")),
+    ):
+        update_integration_config(
+            actor=admin,
+            reason="Update during redis outage",
+            turnstile_enabled=True,
+            turnstile_site_key="0xPG-DIRECT",
+            turnstile_hostnames="bytemoot.example",
+        )
+        cfg = effective_turnstile_config()
+        assert cfg.enabled is True
+        assert cfg.site_key == "0xPG-DIRECT"
+
+
+def test_maintenance_mode_blocks_member_login_and_otp_allows_su_logout_recovery():
+    invalidate_runtime_config_cache()
+    admin = _make_superuser("mrecsu", "mrecsu@example.test")
+    member = _make_member("mrecmem", "mrecmem@example.test")
+    RegistrationPolicy.objects.update_or_create(pk=1, defaults={"mode": "CLOSED"})
+    OutboxEvent.objects.all().delete()
+
+    call_command("set_maintenance", "on", actor=admin.username, reason="CLI maintenance test")
+    with override_settings(CHECK_SITE_MAINTENANCE=True, TURNSTILE_ENABLED=False):
+        c_mem = Client()
+        # OTP send/page blocked (503) and queues no Outbox event.
+        assert c_mem.get(reverse("login-code")).status_code == 503
+        otp_post = c_mem.post(
+            reverse("login-code"),
+            {"action": "send", "email": member.email},
+        )
+        assert otp_post.status_code == 503
+        assert OutboxEvent.objects.filter(event_type="account.login_code_requested.v1").count() == 0
+
+        # Ordinary member cannot sign in during maintenance.
+        mem_login = c_mem.post(
+            reverse("login"),
+            {"email": member.email, "password": PASSWORD},
+        )
+        assert mem_login.status_code == 503
+        assert "_auth_user_id" not in c_mem.session
+
+        # Logged-out superuser signs in via password and is routed to /console/, reauths, recovers.
+        c_su = Client()
+        su_login = c_su.post(
+            reverse("login"),
+            {"email": admin.email, "password": PASSWORD},
+        )
+        assert su_login.status_code == 302
+        assert su_login["Location"] == reverse("console:dashboard")
+        assert c_su.get(reverse("console:dashboard")).status_code == 200
+        assert c_su.post(reverse("console:reauth"), {"password": PASSWORD}).status_code == 302
+        assert (
+            c_su.post(
+                reverse("console:settings"),
+                {
+                    "action": "save",
+                    "site_name": "ByteMoot",
+                    "site_description": "Recovered",
+                    "reason": "Restore service",
+                    "version": SiteSettings.objects.get(pk=1).version,
+                },
+            ).status_code
+            == 200
+        )
+        assert Client().get(reverse("home")).status_code == 200

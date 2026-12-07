@@ -62,16 +62,28 @@
 
   <section class="c-card">
     <div class="c-card-head">
-      <h2>Outbox 投递队列（PENDING {{ outbox_stats.pending }} · DONE {{ outbox_stats.done }} · FAILED {{ outbox_stats.failed }}）</h2>
+      <h2>Outbox 投递队列（PENDING {{ outbox_stats.pending }} · DONE {{ outbox_stats.done }} · FAILED {{ outbox_stats.failed }} · 站内通知 {{ notif_stats.total }} / 未读 {{ notif_stats.unread }}）</h2>
       {% if outbox_stats.failed %}
-        <form method="post" action="{% url 'console:email' %}">
+        <form method="post" action="{% url 'console:email' %}" class="c-actions">
           {% csrf_token %}
           <input type="hidden" name="action" value="retry_outbox">
-          {% if not console_reauth_valid %}<input type="hidden" name="current_password" value="">{% endif %}
+          {% if not console_reauth_valid %}
+            <input type="password" name="current_password" maxlength="256" required placeholder="管理员密码">
+          {% endif %}
           <button type="submit" class="c-btn c-btn-sm" data-confirm="确认重排全部 FAILED 状态的 Outbox 邮件任务？">重试全部失败任务</button>
         </form>
       {% endif %}
     </div>
+    <form method="get" class="c-filter-bar">
+      <input type="hidden" name="preview" value="{{ preview_key }}">
+      <select name="outbox_status" aria-label="按 Outbox 状态筛选">
+        <option value="">全部任务状态</option>
+        {% for val, label in outbox_statuses %}
+          <option value="{{ val }}"{% if outbox_status == val %} selected{% endif %}>{{ val }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="c-btn c-btn-sec">筛选队列</button>
+    </form>
     <div class="c-table-wrap">
       <table class="c-table">
         <thead><tr><th>ID</th><th>事件类型</th><th>状态</th><th>尝试次数</th><th>创建时间</th><th>操作</th></tr></thead>
@@ -103,5 +115,14 @@
         </tbody>
       </table>
     </div>
+    {% if outbox_page.paginator.num_pages > 1 %}
+      <div class="c-pagination">
+        <span>第 {{ outbox_page.number }} / {{ outbox_page.paginator.num_pages }} 页</span>
+        <div class="c-actions">
+          {% if outbox_page.has_previous %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ outbox_page.previous_page_number }}&amp;preview={{ preview_key|urlencode }}&amp;outbox_status={{ outbox_status|urlencode }}">上一页</a>{% endif %}
+          {% if outbox_page.has_next %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ outbox_page.next_page_number }}&amp;preview={{ preview_key|urlencode }}&amp;outbox_status={{ outbox_status|urlencode }}">下一页</a>{% endif %}
+        </div>
+      </div>
+    {% endif %}
   </section>
 {% endblock %}

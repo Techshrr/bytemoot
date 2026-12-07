@@ -4,6 +4,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.utils.cache import add_never_cache_headers
 
+from apps.accounts.models import User
 from apps.accounts.turnstile import turnstile_enabled
 from apps.siteconfig.indexing import indexing_enabled
 from apps.siteconfig.models import SiteSettings
@@ -36,6 +37,38 @@ OAUTH_FORM_ACTION_ORIGINS = {
     "google": "https://accounts.google.com",
     "github": "https://github.com",
 }
+
+
+def is_maintenance_active() -> bool:
+    """Return True if site maintenance is active (fail-closed on DB errors)."""
+    if not settings.CHECK_SITE_MAINTENANCE:
+        return False
+    try:
+        return SiteSettings.objects.filter(pk=1, maintenance_mode=True).exists()
+    except DatabaseError:
+        return True
+
+
+def is_active_superuser(user) -> bool:
+    return bool(
+        user is not None
+        and getattr(user, "is_authenticated", False)
+        and getattr(user, "is_active", False)
+        and getattr(user, "status", "") == User.Status.ACTIVE
+        and getattr(user, "is_superuser", False)
+    )
+
+
+def render_maintenance_response(request):
+    response = render(
+        request,
+        "web/maintenance.html",
+        {"can_recover_console": is_active_superuser(getattr(request, "user", None))},
+        status=503,
+    )
+    response["Retry-After"] = "300"
+    add_never_cache_headers(response)
+    return response
 
 
 class SecurityHeadersMiddleware:
@@ -97,31 +130,19 @@ class MaintenanceMiddleware:
 
     def __call__(self, request):
         probes = (reverse("health-live"), reverse("health-ready"), reverse("robots"))
-        if not settings.CHECK_SITE_MAINTENANCE or request.path in probes:
+        if request.path in probes or not is_maintenance_active():
             return self.get_response(request)
-        try:
-            maintenance = SiteSettings.objects.filter(pk=1, maintenance_mode=True).exists()
-        except DatabaseError:
-            maintenance = True
-        if not maintenance:
-            return self.get_response(request)
-        # Keep controlled admin recovery accessible while keeping public/ordinary users at 503.
+
+        # Keep controlled superuser recovery accessible; keep OTP & ordinary access blocked (503).
         user = getattr(request, "user", None)
-        is_su = bool(
-            user is not None
-            and getattr(user, "is_authenticated", False)
-            and getattr(user, "is_active", False)
-            and getattr(user, "is_superuser", False)
-        )
-        if is_su and (
+        if is_active_superuser(user) and (
             request.path.startswith("/console/")
             or request.path.startswith("/manage/")
             or request.path == reverse("logout")
         ):
             return self.get_response(request)
-        if request.path in {reverse("login"), reverse("login-code")}:
+        if request.path == reverse("login"):
             return self.get_response(request)
-        response = render(request, "web/maintenance.html", status=503)
-        response["Retry-After"] = "300"
-        add_never_cache_headers(response)
-        return response
+        if getattr(user, "is_authenticated", False) and request.path == reverse("logout"):
+            return self.get_response(request)
+        return render_maintenance_response(request)

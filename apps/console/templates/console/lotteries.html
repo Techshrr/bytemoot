@@ -21,14 +21,14 @@
 
     <div class="c-table-wrap">
       <table class="c-table">
-        <thead><tr><th>ID</th><th>奖品与关联主题</th><th>发起人</th><th>参与门槛</th><th>开奖时间</th><th>状态</th><th>操作</th></tr></thead>
+        <thead><tr><th>ID</th><th>奖品与关联主题</th><th>发起人</th><th>参与门槛 / 中奖</th><th>开奖时间</th><th>状态</th><th>操作</th></tr></thead>
         <tbody>
           {% for lot in page %}
             <tr>
               <td class="mono">#{{ lot.pk }}</td>
               <td><a href="{% url 'topic-detail' lot.topic_id %}"><strong>{{ lot.prize_title }}</strong></a></td>
               <td>{{ lot.host.username }}</td>
-              <td class="mono">{{ lot.get_entry_mode_display }} · Lv.{{ lot.min_level }}+ · {{ lot.winner_count }} 名</td>
+              <td class="mono">{{ lot.get_entry_mode_display }} · Lv.{{ lot.min_level }}+ · 设 {{ lot.winner_count }} 名 / 已抽出 {{ lot.winner_total }} 名</td>
               <td class="mono">{{ lot.draw_at|date:"Y-m-d H:i" }}</td>
               <td><span class="c-badge is-{{ lot.status|status_tone }}">{{ lot.get_status_display }}</span></td>
               <td><a class="c-btn c-btn-sec c-btn-sm" href="{% url 'lottery-manage-detail' lot.pk %}">开奖/兑奖后台</a></td>
@@ -39,5 +39,14 @@
         </tbody>
       </table>
     </div>
+    {% if page.paginator.num_pages > 1 %}
+      <div class="c-pagination">
+        <span>第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
+        <div class="c-actions">
+          {% if page.has_previous %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.previous_page_number }}&amp;status={{ st_filter|urlencode }}">上一页</a>{% endif %}
+          {% if page.has_next %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.next_page_number }}&amp;status={{ st_filter|urlencode }}">下一页</a>{% endif %}
+        </div>
+      </div>
+    {% endif %}
   </section>
 {% endblock %}

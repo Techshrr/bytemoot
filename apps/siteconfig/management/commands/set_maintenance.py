@@ -3,6 +3,7 @@ from django.db import transaction
 
 from apps.accounts.models import User
 from apps.siteconfig.models import ChangeLog, SiteSettings
+from apps.siteconfig.runtime import invalidate_runtime_config_cache
 
 
 class Command(BaseCommand):
@@ -25,11 +26,17 @@ class Command(BaseCommand):
         previous, enabled = site.maintenance_mode, options["mode"] == "on"
         if previous == enabled:
             return "Maintenance setting already matches."
-        site.maintenance_mode, site.updated_by = enabled, actor
-        site.save(update_fields=["maintenance_mode", "updated_by", "updated_at"])
+        old_ver = site.version
+        site.maintenance_mode = enabled
+        site.version += 1
+        site.updated_by = actor
+        site.save(update_fields=["maintenance_mode", "version", "updated_by", "updated_at"])
         ChangeLog.objects.create(
-            actor=actor, subject="site_settings",
-            old_values={"maintenance_mode": previous}, new_values={"maintenance_mode": enabled},
+            actor=actor,
+            subject="site_settings",
+            old_values={"maintenance_mode": previous, "version": old_ver},
+            new_values={"maintenance_mode": enabled, "version": site.version},
             reason=reason,
         )
+        transaction.on_commit(invalidate_runtime_config_cache)
         return "Maintenance setting saved."

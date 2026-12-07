@@ -8,7 +8,7 @@ import pytest
 from allauth.account.models import EmailAddress
 from django.core import mail
 from django.core.exceptions import ValidationError
-from django.test import Client
+from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -162,6 +162,7 @@ def test_level_gated_trade_posting_policy_option_a():
     assert sell_lv3.trade_listing.trade_mode == TradeListing.TradeMode.DIRECT
 
 
+@override_settings(ESCROW_CUSTODY_ENABLED=True)
 def test_escrow_full_lifecycle_arbitration_cancellation_and_privacy():
     group = Group.objects.create(slug="esc-g", name="Escrow Group")
     node = Node.objects.create(group=group, slug="esc-n", name="Escrow Node")
@@ -277,3 +278,39 @@ def test_escrow_full_lifecycle_arbitration_cancellation_and_privacy():
     EscrowOrder.objects.filter(pk=order3.pk).update(
         updated_at=timezone.now() - timedelta(days=91)
     )
+
+
+def test_escrow_custody_disabled_by_default_blocks_service_and_web():
+    group = Group.objects.create(slug="cust-g", name="Custody Group")
+    node = Node.objects.create(group=group, slug="cust-n", name="Custody Node")
+    seller = _make_user("cust_seller", level=3)
+    buyer = _make_user("cust_buyer", level=2)
+    topic = publish_topic(
+        author_id=seller.pk,
+        node_id=node.pk,
+        title="[出售] 托管门禁测试机",
+        body_md="默认关闭实际资金托管",
+        kind=Topic.Kind.TRADE_SELL,
+        price_cents=10000,
+    )
+
+    with pytest.raises(EscrowError, match="尚未开放"):
+        create_escrow_order(
+            topic_id=topic.pk,
+            initiator_id=buyer.pk,
+            amount_cents=10000,
+        )
+
+    c = Client()
+    c.force_login(buyer)
+    hub_resp = c.get(reverse("escrow-hub"))
+    assert hub_resp.status_code == 200
+    assert "暂未开放" in hub_resp.content.decode("utf-8")
+
+    post_resp = c.post(
+        reverse("escrow-create", args=[topic.pk]),
+        {"amount_yuan": "100.00", "fee_payer": "BUYER", "inspection_hours": "24"},
+    )
+    assert post_resp.status_code == 302
+    assert post_resp["Location"] == reverse("topic-detail", args=[topic.pk])
+    assert EscrowOrder.objects.filter(topic=topic).count() == 0

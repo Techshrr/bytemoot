@@ -2,11 +2,13 @@
 
 Precedence: Deployment Enforced Config & SecretProvider > PostgreSQL DB Config > Code Defaults.
 PostgreSQL is the durable source of truth; Redis is cache-only and never weakens security gates.
+Uses epoch-versioned cache keys and CAS double-check before caching to eliminate stale write races.
 """
 
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 
 from django.conf import settings
@@ -15,10 +17,13 @@ from django.db import DatabaseError
 
 from apps.siteconfig.models import IntegrationConfig, RegistrationPolicy, SiteSettings
 from apps.siteconfig.secrets import get_secret_raw_for_integration, inspect_secret
+from common.net_safety import ALLOWED_SMTP_PORTS
 
 logger = logging.getLogger(__name__)
-RUNTIME_CACHE_KEY = "bytemoot:runtime_config:v1"
-RUNTIME_CACHE_TTL = 60
+RUNTIME_LEGACY_CACHE_KEY = "bytemoot:runtime_config:v1"
+RUNTIME_EPOCH_KEY = "bytemoot:runtime_config:epoch:v2"
+RUNTIME_SNAP_PREFIX = "bytemoot:runtime_config:snap:v2:"
+RUNTIME_CACHE_TTL = 30
 
 STATE_READY = "READY"
 STATE_DISABLED = "DISABLED"
@@ -54,22 +59,57 @@ class SmtpRuntimeConfig:
     source: str
     db_override: bool
     reason: str = ""
+    credential_authorized: bool = True
+    allowed_hosts: tuple[str, ...] = ()
+
+
+def _safe_epoch_read() -> int | None:
+    try:
+        val = cache.get(RUNTIME_EPOCH_KEY)
+        if isinstance(val, int):
+            return val
+        init_epoch = time.time_ns()
+        cache.add(RUNTIME_EPOCH_KEY, init_epoch, None)
+        val2 = cache.get(RUNTIME_EPOCH_KEY)
+        return val2 if isinstance(val2, int) else None
+    except Exception:
+        logger.debug("Redis unavailable while reading runtime config epoch", exc_info=True)
+        return None
 
 
 def invalidate_runtime_config_cache() -> None:
+    """Atomically advance the config epoch so stale in-flight reads cannot overwrite cache."""
     try:
-        cache.delete(RUNTIME_CACHE_KEY)
+        cache.delete(RUNTIME_LEGACY_CACHE_KEY)
+        try:
+            cache.incr(RUNTIME_EPOCH_KEY)
+        except ValueError:
+            cache.add(RUNTIME_EPOCH_KEY, time.time_ns(), None)
+            try:
+                cache.incr(RUNTIME_EPOCH_KEY)
+            except Exception:
+                cache.set(RUNTIME_EPOCH_KEY, time.time_ns(), None)
     except Exception:
-        logger.debug("Ignored cache invalidation failure for runtime config", exc_info=True)
+        logger.warning(
+            "Failed to advance runtime config cache epoch in Redis; workers will rely on TTL/DB",
+            exc_info=True,
+        )
 
 
 def _fetch_db_snapshot() -> dict | None:
-    try:
-        cached = cache.get(RUNTIME_CACHE_KEY)
-        if isinstance(cached, dict) and "site" in cached and "integration" in cached:
-            return cached
-    except Exception:
-        pass
+    epoch_before = _safe_epoch_read()
+    if epoch_before is not None:
+        try:
+            cached = cache.get(f"{RUNTIME_SNAP_PREFIX}{epoch_before}")
+            if (
+                isinstance(cached, dict)
+                and cached.get("_epoch") == epoch_before
+                and "site" in cached
+                and "integration" in cached
+            ):
+                return cached
+        except Exception:
+            pass
 
     try:
         site = SiteSettings.objects.filter(pk=1).first()
@@ -79,6 +119,7 @@ def _fetch_db_snapshot() -> dict | None:
         return None
 
     snap = {
+        "_epoch": epoch_before,
         "site": {
             "site_name": site.site_name if site else "ByteMoot",
             "site_description": (
@@ -115,15 +156,40 @@ def _fetch_db_snapshot() -> dict | None:
             "version": int(integ.version) if integ else 1,
         },
     }
-    try:
-        cache.set(RUNTIME_CACHE_KEY, snap, RUNTIME_CACHE_TTL)
-    except Exception:
-        pass
+    if epoch_before is not None:
+        try:
+            # Double-check epoch after DB read so a concurrent commit invalidates this write.
+            epoch_after = cache.get(RUNTIME_EPOCH_KEY)
+            if epoch_after == epoch_before:
+                cache.add(f"{RUNTIME_SNAP_PREFIX}{epoch_before}", snap, RUNTIME_CACHE_TTL)
+        except Exception:
+            pass
     return snap
 
 
 def _split_hosts(raw: str) -> tuple[str, ...]:
     return tuple(h.strip().lower() for h in (raw or "").split(",") if h.strip())
+
+
+def is_smtp_host_authorized_for_deploy_secret(
+    target_host: str,
+    *,
+    deploy_host: str,
+    allowed_hosts: tuple[str, ...],
+) -> bool:
+    """Bind deployment SMTP_PASSWORD strictly to allowlisted or deploy-configured SMTP hosts."""
+    clean_target = (target_host or "").strip().lower().rstrip(".")
+    if not clean_target:
+        return False
+    normalized_allow = tuple(
+        str(h).strip().lower().rstrip(".") for h in allowed_hosts if str(h).strip()
+    )
+    if normalized_allow:
+        return clean_target in normalized_allow
+    clean_deploy = (deploy_host or "").strip().lower().rstrip(".")
+    if clean_deploy and clean_deploy not in {"localhost", "127.0.0.1", "::1"}:
+        return clean_target == clean_deploy
+    return False
 
 
 def effective_turnstile_config() -> TurnstileRuntimeConfig:
@@ -181,7 +247,6 @@ def effective_turnstile_config() -> TurnstileRuntimeConfig:
         )
 
     integ = snap["integration"]
-    # Explicit deploy keys take precedence if TURNSTILE_ENABLED is True; DB extends/overrides.
     if explicit is True and deploy_site and secret_st.present:
         site_key = deploy_site
         hosts = deploy_hosts or _split_hosts(integ["turnstile_hostnames"])
@@ -261,7 +326,7 @@ def effective_turnstile_config() -> TurnstileRuntimeConfig:
         gate_auth=bool(integ["turnstile_gate_auth"]),
         gate_low_level_trade=bool(integ["turnstile_gate_low_level_trade"]),
         source="DB" if integ["turnstile_site_key"] else "DEPLOY",
-        reason="运行正常",
+        reason="配置已就绪",
     )
 
 
@@ -291,7 +356,6 @@ def effective_oauth_providers() -> dict[str, dict]:
             if deploy_cfg and deploy_cid:
                 result[provider] = deploy_cfg
             continue
-        # Explicit deployment-level config takes precedence over DB toggles.
         enabled = bool(deploy_cid) or db_flag
         if enabled:
             result[provider] = {
@@ -374,6 +438,11 @@ def effective_smtp_config() -> SmtpRuntimeConfig:
     deploy_from = (
         getattr(settings, "DEFAULT_FROM_EMAIL", "") or "ByteMoot <noreply@bytemoot.local>"
     ).strip()
+    allowed_hosts = tuple(
+        str(h).strip().lower()
+        for h in (getattr(settings, "SMTP_ALLOWED_HOSTS", ()) or ())
+        if str(h).strip()
+    )
     secret_st = inspect_secret(
         "SMTP_PASSWORD",
         category="INTEGRATION",
@@ -395,6 +464,8 @@ def effective_smtp_config() -> SmtpRuntimeConfig:
             source="DEPLOY",
             db_override=False,
             reason="配置库不可用，回退部署默认 SMTP",
+            credential_authorized=True,
+            allowed_hosts=allowed_hosts,
         )
 
     integ = snap["integration"]
@@ -407,18 +478,30 @@ def effective_smtp_config() -> SmtpRuntimeConfig:
     from_email = integ["smtp_from_email"].strip() or deploy_from
 
     if db_override:
+        cred_auth = is_smtp_host_authorized_for_deploy_secret(
+            host, deploy_host=deploy_host, allowed_hosts=allowed_hosts
+        )
         if use_tls and use_ssl:
             status = STATE_MISCONFIGURED
             reason = "TLS 与 SSL 不可同时启用"
         elif not host:
             status = STATE_MISCONFIGURED
             reason = "缺少 SMTP Host"
+        elif port not in ALLOWED_SMTP_PORTS:
+            status = STATE_MISCONFIGURED
+            reason = f"SMTP 端口 {port} 不在允许白名单 {sorted(ALLOWED_SMTP_PORTS)} 内"
+        elif secret_st.present and not cred_auth:
+            status = STATE_MISCONFIGURED
+            reason = (
+                "目标 SMTP 主机未在部署层 SMTP_ALLOWED_HOSTS 授权列表中，"
+                "安全策略已阻断发送部署级 SMTP_PASSWORD"
+            )
         elif not secret_st.present and user:
             status = STATE_UNCONFIGURED
             reason = "已填写 SMTP 用户名但缺少部署级 SMTP_PASSWORD"
         else:
             status = STATE_READY
-            reason = "已使用后台非敏感配置 + SecretProvider 口令"
+            reason = "已使用后台非敏感配置 + SecretProvider 授权口令"
         return SmtpRuntimeConfig(
             status=status,
             enabled=status == STATE_READY,
@@ -432,6 +515,8 @@ def effective_smtp_config() -> SmtpRuntimeConfig:
             source="DB",
             db_override=True,
             reason=reason,
+            credential_authorized=cred_auth if secret_st.present else True,
+            allowed_hosts=allowed_hosts,
         )
 
     is_deploy_ready = bool(host and host != "localhost")
@@ -448,4 +533,6 @@ def effective_smtp_config() -> SmtpRuntimeConfig:
         source="DEPLOY",
         db_override=False,
         reason="使用部署默认 SMTP 配置" if is_deploy_ready else "尚未在后台启用自定义 SMTP",
+        credential_authorized=True,
+        allowed_hosts=allowed_hosts,
     )

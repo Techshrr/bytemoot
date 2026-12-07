@@ -84,6 +84,11 @@ jobs:
         run: uv run --locked python manage.py migrate --noinput
       - name: Run tests against PostgreSQL and Redis
         run: uv run --locked pytest
+      - name: Run opt-in community & search performance benchmarks
+        env:
+          BYTEMOOT_COMMUNITY_BENCH: '1'
+          BYTEMOOT_SEARCH_BENCH: '1'
+        run: uv run --locked pytest tests/test_community_performance.py tests/test_search_performance.py -v
       - name: Build development container
         run: docker build --target development --tag bytemoot:ci .
       - name: Check container dependencies

@@ -7,9 +7,14 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
 from apps.accounts.models import User
+from common.net_safety import ALLOWED_SMTP_PORTS, allow_local_diagnostics, validate_outbound_target
 
 from .models import ChangeLog, IntegrationConfig, RegistrationPolicy, SiteSettings
-from .runtime import effective_oauth_providers, invalidate_runtime_config_cache
+from .runtime import (
+    effective_oauth_providers,
+    invalidate_runtime_config_cache,
+    is_smtp_host_authorized_for_deploy_secret,
+)
 from .secrets import inspect_secret
 
 
@@ -261,9 +266,47 @@ def update_integration_config(
 
     if cfg.smtp_enabled:
         if cfg.smtp_use_tls and cfg.smtp_use_ssl:
-            raise ValidationError("SMTP TLS 与 SSL 不能同时启用。")
+            raise ValidationError("SMTP TLS 与 SSL 不可同时启用。")
         if not cfg.smtp_host:
             raise ValidationError("启用自定义 SMTP 前必须填写主机地址。")
+        if int(cfg.smtp_port) not in ALLOWED_SMTP_PORTS:
+            raise ValidationError(
+                f"SMTP 端口仅允许 {sorted(ALLOWED_SMTP_PORTS)}。"
+            )
+        clean_host = cfg.smtp_host.strip().lower()
+        if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in clean_host):
+            raise ValidationError("SMTP 主机名包含非法控制字符。")
+        if clean_host in {"localhost", "localhost.localdomain", "::1", "127.0.0.1"}:
+            if not allow_local_diagnostics():
+                raise ValidationError("非测试环境禁止将自定义 SMTP 主机设为本机环回地址。")
+        try:
+            import ipaddress
+
+            ip_lit = ipaddress.ip_address(clean_host.strip("[]"))
+        except ValueError:
+            ip_lit = None
+        if ip_lit is not None and not allow_local_diagnostics():
+            ok_ip, err_ip, _ = validate_outbound_target(
+                clean_host, int(cfg.smtp_port), allowed_ports=ALLOWED_SMTP_PORTS
+            )
+            if not ok_ip:
+                raise ValidationError(err_ip)
+        smtp_sec = inspect_secret(
+            "SMTP_PASSWORD",
+            category="INTEGRATION",
+            label="SMTP_PASSWORD",
+            setting_name="EMAIL_HOST_PASSWORD",
+        )
+        if smtp_sec.present:
+            deploy_host = (getattr(settings, "EMAIL_HOST", "") or "").strip()
+            allowed_hosts = tuple(getattr(settings, "SMTP_ALLOWED_HOSTS", ()) or ())
+            if not is_smtp_host_authorized_for_deploy_secret(
+                clean_host, deploy_host=deploy_host, allowed_hosts=allowed_hosts
+            ):
+                raise ValidationError(
+                    "安全策略禁止将部署层 SMTP_PASSWORD 发送至未授权主机；"
+                    "请先在部署环境变量 SMTP_ALLOWED_HOSTS 中登记该主机。"
+                )
 
     cfg.version += 1
     cfg.updated_by = actor

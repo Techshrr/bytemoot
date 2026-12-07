@@ -148,6 +148,10 @@ EMAIL_HOST_PASSWORD = (
 EMAIL_USE_SSL = EMAIL_PORT == 465 or os.environ.get('SMTP_USE_SSL') == '1'
 EMAIL_USE_TLS = not EMAIL_USE_SSL
 EMAIL_TIMEOUT = 30
+SMTP_ALLOWED_HOSTS = tuple(h.lower() for h in env_list('SMTP_ALLOWED_HOSTS'))
+ESCROW_CUSTODY_ENABLED = (
+    os.environ.get('BYTEMOOT_ESCROW_CUSTODY_ENABLED', '').strip().lower() in ('1', 'true', 'yes')
+)
 PASSWORD_RESET_TIMEOUT = 1800
 SEARCH_PROVIDER = 'apps.search.providers.PostgreSQLSearchProvider'
 ALLOW_ROBOTS_INDEXING = False

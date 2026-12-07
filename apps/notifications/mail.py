@@ -5,8 +5,13 @@ from django.core.mail import EmailMultiAlternatives, get_connection, send_mail
 from django.template.loader import render_to_string
 
 from apps.siteconfig.models import SiteSettings
-from apps.siteconfig.runtime import effective_smtp_config
+from apps.siteconfig.runtime import STATE_MISCONFIGURED, effective_smtp_config
 from apps.siteconfig.secrets import get_secret_raw_for_integration
+from common.net_safety import (
+    ALLOWED_SMTP_PORTS,
+    PinnedSMTPEmailBackend,
+    validate_outbound_target,
+)
 
 
 def current_site_name() -> str:
@@ -33,7 +38,13 @@ class MailService:
         text_body = render_to_string(f"emails/{template_base}.txt", ctx).strip()
         html_body = render_to_string(f"emails/{template_base}.html", ctx)
         smtp_cfg = effective_smtp_config()
-        if not smtp_cfg.db_override:
+        backend_path = getattr(settings, "EMAIL_BACKEND", "") or ""
+        uses_real_smtp = backend_path.endswith(".smtp.EmailBackend")
+
+        if smtp_cfg.status == STATE_MISCONFIGURED:
+            raise RuntimeError(smtp_cfg.reason or "SMTP configuration is invalid or unauthorized.")
+
+        if not smtp_cfg.db_override and not uses_real_smtp:
             if (
                 send_mail(
                     subject,
@@ -50,15 +61,40 @@ class MailService:
         password = get_secret_raw_for_integration(
             "SMTP_PASSWORD", setting_name="EMAIL_HOST_PASSWORD"
         )
-        conn = get_connection(
-            host=smtp_cfg.host,
-            port=smtp_cfg.port,
-            username=smtp_cfg.user,
-            password=password,
-            use_tls=smtp_cfg.use_tls,
-            use_ssl=smtp_cfg.use_ssl,
-            timeout=int(getattr(settings, "EMAIL_TIMEOUT", 15) or 15),
+        if smtp_cfg.db_override and password and not smtp_cfg.credential_authorized:
+            raise RuntimeError(
+                "SMTP target host is not authorized to receive deployment credentials."
+            )
+
+        ok, err, resolved_ip = validate_outbound_target(
+            smtp_cfg.host, int(smtp_cfg.port), allowed_ports=ALLOWED_SMTP_PORTS
         )
+        if not ok or not resolved_ip:
+            raise RuntimeError(err or "SMTP outbound target rejected by security policy.")
+
+        timeout = int(getattr(settings, "EMAIL_TIMEOUT", 15) or 15)
+        effective_password = password if smtp_cfg.credential_authorized else ""
+        if uses_real_smtp:
+            conn = PinnedSMTPEmailBackend(
+                host=smtp_cfg.host,
+                pinned_ip=resolved_ip,
+                port=int(smtp_cfg.port),
+                username=smtp_cfg.user,
+                password=effective_password,
+                use_tls=smtp_cfg.use_tls,
+                use_ssl=smtp_cfg.use_ssl,
+                timeout=timeout,
+            )
+        else:
+            conn = get_connection(
+                host=smtp_cfg.host,
+                port=int(smtp_cfg.port),
+                username=smtp_cfg.user,
+                password=effective_password,
+                use_tls=smtp_cfg.use_tls,
+                use_ssl=smtp_cfg.use_ssl,
+                timeout=timeout,
+            )
         msg = EmailMultiAlternatives(
             subject=subject,
             body=text_body,

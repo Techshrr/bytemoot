@@ -5,7 +5,7 @@
   <div class="c-page-head">
     <div>
       <h1>全站管理与安全审计账本（ChangeLog）</h1>
-      <p class="c-page-sub">应用层仅允许追加写入（无删除或编辑接口），所有敏感配置均经脱敏处理且严禁包含任何密钥明文。</p>
+      <p class="c-page-sub">由 PostgreSQL 数据库行级 BEFORE UPDATE/DELETE 触发器强制追加写保护（阻止常规修改与删除；所有敏感配置已脱敏且绝不含明文密钥）。</p>
     </div>
   </div>
 

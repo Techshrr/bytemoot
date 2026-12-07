@@ -32,6 +32,9 @@ def load_site_and_announcement():
                 site_allow_indexing=Subquery(
                     SiteSettings.objects.filter(pk=1).values("robots_indexing_enabled")[:1]
                 ),
+                site_maintenance_mode=Subquery(
+                    SiteSettings.objects.filter(pk=1).values("maintenance_mode")[:1]
+                ),
                 ann_id=Subquery(ann_qs.values("pk")[:1]),
                 ann_title=Subquery(ann_qs.values("title")[:1]),
                 ann_body=Subquery(ann_qs.values("body_md")[:1]),
@@ -49,6 +52,7 @@ def load_site_and_announcement():
                 "site_footer_notice",
                 "site_legal_version",
                 "site_allow_indexing",
+                "site_maintenance_mode",
                 "ann_id",
                 "ann_title",
                 "ann_body",
@@ -72,6 +76,7 @@ def load_site_and_announcement():
                     getattr(settings, "ALLOW_ROBOTS_INDEXING", False)
                     and row["site_allow_indexing"]
                 ),
+                maintenance_mode=bool(row["site_maintenance_mode"]),
             )
             ann = None
             if row["ann_id"] is not None:
@@ -98,6 +103,7 @@ def load_site_and_announcement():
             legal_version="v1.0-draft",
             reg_mode=RegistrationPolicy.Mode.CLOSED,
             indexing_enabled=False,
+            maintenance_mode=False,
         ),
         None,
     )

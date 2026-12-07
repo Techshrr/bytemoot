@@ -272,6 +272,7 @@ def test_console_users_economy_nodes_topics_replies_and_reports_ops():
     assert report.status == Report.Status.RESOLVED
 
 
+@override_settings(ESCROW_CUSTODY_ENABLED=True)
 def test_console_escrow_versioned_policy_isolation_and_remaining_modules():
     _, node = _seed_basics()
     c, su = _login_reauthed_admin()

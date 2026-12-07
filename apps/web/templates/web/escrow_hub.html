@@ -11,6 +11,12 @@
     <a class="btn-link btn-secondary btn-sm" href="{% url 'home' %}?filter=trade">浏览交易版块</a>
   </div>
 
+  {% if not escrow_custody_enabled %}
+    <p class="status-banner is-error" role="status">
+      <strong>实际资金托管暂未开放（合规确认中）</strong>：当前页面展示社区等级准入标准与四档费率试算器；在运营主体与托管协议完成最终合规签发前，站内暂不开放实际资金托管下单与资金收付。
+    </p>
+  {% endif %}
+
   {% if request.user.is_authenticated %}
     <section class="hub-card escrow-privilege-banner" aria-label="你的交易权限">
       <div class="escrow-privilege-head">

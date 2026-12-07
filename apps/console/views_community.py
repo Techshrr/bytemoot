@@ -8,7 +8,7 @@ from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Q, Sum
+from django.db.models import Count, Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
@@ -39,7 +39,11 @@ from apps.economy.services import (
 )
 from apps.escrow.fees import FEE_TIERS
 from apps.escrow.models import EscrowOrder, EscrowPolicyVersion
-from apps.escrow.services import get_active_escrow_policy, publish_escrow_policy_version
+from apps.escrow.services import (
+    get_active_escrow_policy,
+    is_escrow_custody_enabled,
+    publish_escrow_policy_version,
+)
 from apps.lotteries.models import Lottery
 from apps.media.images import MAX_UPLOAD_BYTES
 from apps.media.models import Asset
@@ -636,6 +640,7 @@ def escrow_view(request):
             active_policy=active_policy,
             policy_versions=policy_versions,
             fee_tiers=FEE_TIERS,
+            escrow_custody_enabled=is_escrow_custody_enabled(),
         ),
         status=status,
     )
@@ -646,7 +651,11 @@ def escrow_view(request):
 @console_required()
 def lotteries_view(request):
     st_filter = (request.GET.get("status") or "").strip()
-    qs = Lottery.objects.select_related("topic", "host").order_by("-created_at", "-pk")
+    qs = (
+        Lottery.objects.select_related("topic", "host")
+        .annotate(winner_total=Count("winners"))
+        .order_by("-created_at", "-pk")
+    )
     if st_filter in Lottery.Status.values:
         qs = qs.filter(status=st_filter)
     page = Paginator(qs, 20).get_page(request.GET.get("page"))
@@ -682,7 +691,13 @@ def media_view(request):
             feedback = {"ok": False, "message": err_auth}
         else:
             diag = run_storage_diagnostic(actor=request.user)
-            feedback = {"ok": diag["ok"], "message": diag["summary"]}
+            feedback = {
+                "ok": diag["ok"],
+                "message": diag["summary"],
+                "level": diag["level"],
+                "level_label": diag["level_label"],
+                "limitation": diag.get("limitation", ""),
+            }
 
     purpose_f = (request.GET.get("purpose") or "").strip()
     qs = Asset.objects.select_related("owner").order_by("-created_at", "-pk")

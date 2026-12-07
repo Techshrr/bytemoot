@@ -57,5 +57,14 @@
         </tbody>
       </table>
     </div>
+    {% if page.paginator.num_pages > 1 %}
+      <div class="c-pagination">
+        <span>第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
+        <div class="c-actions">
+          {% if page.has_previous %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.previous_page_number }}&amp;status={{ st_filter|urlencode }}">上一页</a>{% endif %}
+          {% if page.has_next %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.next_page_number }}&amp;status={{ st_filter|urlencode }}">下一页</a>{% endif %}
+        </div>
+      </div>
+    {% endif %}
   </section>
 {% endblock %}

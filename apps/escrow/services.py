@@ -5,6 +5,7 @@ from __future__ import annotations
 import secrets
 from datetime import timedelta
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -43,6 +44,19 @@ class EscrowError(Exception):
 
 def is_trade_kind(kind: str | None) -> bool:
     return (kind or "") in TRADE_KINDS
+
+
+def is_escrow_custody_enabled() -> bool:
+    """Actual funds custody remains closed until legal entity & payment compliance sign-off."""
+    return bool(getattr(settings, "ESCROW_CUSTODY_ENABLED", False))
+
+
+def _require_custody_enabled() -> None:
+    if not is_escrow_custody_enabled():
+        raise EscrowError(
+            "CUSTODY_NOT_ENABLED",
+            "实际资金托管功能尚未开放（需完成运营主体、托管协议与支付合规确认后由部署层启用）。",
+        )
 
 
 def get_active_escrow_policy(*, create_if_missing: bool = False) -> EscrowPolicyVersion | None:
@@ -434,6 +448,7 @@ def create_escrow_order(
     inspection_hours: int = 24,
     use_drumsticks: bool = False,
 ) -> EscrowOrder:
+    _require_custody_enabled()
     initiator = _require_active_user(initiator_id, lock=True)
     topic = (
         Topic.objects.select_for_update()
@@ -568,6 +583,7 @@ def accept_escrow_order(*, order_id: int, actor_id: int, version: int) -> Escrow
 def confirm_deposit(
     *, order_id: int, arbiter_id: int, version: int, note: str = ""
 ) -> EscrowOrder:
+    _require_custody_enabled()
     arbiter = _require_active_user(arbiter_id, lock=True)
     if not can_review(arbiter):
         raise PermissionDenied("仅担保专员/站点管理员可确认托管到账。")
@@ -638,6 +654,7 @@ def mark_delivered(
 def confirm_completion(
     *, order_id: int, buyer_id: int, version: int, note: str = ""
 ) -> EscrowOrder:
+    _require_custody_enabled()
     buyer = _require_active_user(buyer_id, lock=True)
     order = _lock_order(order_id, version=version)
     if order.status != EscrowOrder.Status.DELIVERED:
@@ -706,6 +723,7 @@ def arbitrate_dispute(
     note: str,
     violator_role: str = "NONE",
 ) -> EscrowOrder:
+    _require_custody_enabled()
     arbiter = _require_active_user(arbiter_id, lock=True)
     if not can_review(arbiter):
         raise PermissionDenied("仅担保专员/站点管理员可执行争议仲裁。")

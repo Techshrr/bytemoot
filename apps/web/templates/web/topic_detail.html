@@ -172,6 +172,8 @@
                 </div>
               </form>
             </details>
+          {% elif not escrow_custody_enabled %}
+            <span class="meta-text">实际资金托管功能待合规确认后开放 · <a href="{% url 'escrow-hub' %}">查看担保费率与等级规则</a></span>
           {% elif not request.user.is_authenticated %}
             <a class="btn-link btn-secondary btn-sm icon-inline-btn" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">{% icon "shield-check" 13 %}<span>登录后发起站内担保</span></a>
           {% endif %}

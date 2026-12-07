@@ -248,7 +248,7 @@ def test_postgres_role_separation_and_negative_tamper_boundaries():
                 cur.execute(
                     "INSERT INTO public.siteconfig_change_log "
                     "(actor_id, subject, old_values, new_values, reason, request_id, created_at) "
-                    "VALUES (%s, 'app_insert', '{}'::jsonb, '{}'::jsonb, 'normal', '', now())",
+                    "VALUES (%s, 'app_insert', '{}'::jsonb, '{}'::jsonb, 'normal', NULL, now())",
                     [su.pk],
                 )
                 cur.execute(

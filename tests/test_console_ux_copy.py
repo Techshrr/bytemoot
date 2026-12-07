@@ -146,7 +146,7 @@ def test_all_console_pages_use_unified_chinese_copy_and_hide_engineering_jargon(
     )
     LedgerEntry.objects.create(
         user=member,
-        kind=LedgerEntry.Kind.SIGNIN,
+        kind=LedgerEntry.Kind.CHECKIN,
         delta_drumsticks=5,
         delta_experience=5,
         balance_after=5,
@@ -160,7 +160,7 @@ def test_all_console_pages_use_unified_chinese_copy_and_hide_engineering_jargon(
         idempotency_key="ux-outbox-1",
     )
     Invitation.objects.create(
-        issuer=su, code_hash="c" * 64, code_prefix="UXTEST", max_uses=1
+        issuer=su, code_digest="c" * 64, max_uses=1, note="UX测试"
     )
     SiteAnnouncement.objects.create(
         title="测试公告", body_md="公告正文", created_by=su, is_active=True

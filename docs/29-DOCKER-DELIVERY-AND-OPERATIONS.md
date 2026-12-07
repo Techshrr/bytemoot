@@ -84,3 +84,12 @@ util-linux、OpenSSL 和 SQLite 条目标记为 trixie 受影响。
 - [Debian util-linux 跟踪记录](https://security-tracker.debian.org/tracker/CVE-2026-76642)
 - [Debian OpenSSL 跟踪记录](https://security-tracker.debian.org/tracker/CVE-2026-107494)
 - [Debian SQLite 跟踪记录](https://security-tracker.debian.org/tracker/CVE-2026-119373)
+
+### RC.4 最终收口运行期安全开关与数据库防篡改运维说明
+
+- `SMTP_ALLOWED_HOSTS`：逗号分隔的受信任 SMTP 主机白名单。当后台通过 `IntegrationConfig` 覆盖 `smtp_host` 且部署环境配置了 `SMTP_PASSWORD` 时，运行时与 `update_integration_config` 仅允许向白名单内主机或与部署级 `EMAIL_HOST` 完全一致的非本机主机发送凭证，阻断因主机切换导致的部署口令泄露。
+- `BYTEMOOT_ESCROW_CUSTODY_ENABLED`：实际资金托管功能开关（默认关闭 `False`）。在未完成运营主体、资金托管通道与法律合规正式签发前保持关闭，服务端拒绝 `create_escrow_order`、`confirm_deposit`、`confirm_completion` 与 `arbitrate_dispute`；等级准入提示与四档费率试算器继续可用。
+- `BYTEMOOT_APP_VERSION`：可选只读构建版本标签（默认回退 `v1.0.1-rc4`），供超级管理后台 `/console/system/` 观测当前运行版本。
+- **PostgreSQL 核心审计/账本表追加写保护触发器**：迁移 `siteconfig.0007`、`escrow.0003`、`economy.0003` 为 `siteconfig_change_log`、`escrow_event`、`economy_ledger` 安装 `BEFORE UPDATE OR DELETE` 触发器（阻止常规 `UPDATE`/`DELETE` 并兼容 `siteconfig_change_log.actor_id` 合法 `ON DELETE SET NULL`）。逻辑恢复 `pg_restore`（`DATA` 后置建触发器）与物理热备 `pg_basebackup` + WAL PITR 均完全兼容；若未来需按保留周期做受控冷归档，须在独立维护事务内显式执行 `SET LOCAL bytemoot.allow_audit_maintenance = 'on'`。
+- 详见最终收口与独立验收报告：[32-RC4-FINAL-ACCEPTANCE-AND-SECURITY-REPORT.md](32-RC4-FINAL-ACCEPTANCE-AND-SECURITY-REPORT.md)。
+

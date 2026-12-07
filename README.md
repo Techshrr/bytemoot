@@ -221,6 +221,7 @@ commands, local secrets, tests and migration boundaries. See
 - [Acceptance test register](quality/TEST-REGISTER.csv): 76 tracked acceptance cases with
   explicit `PASS`, `BLOCKED`, and `NOT_RUN` evidence status.
 - [Backup AEAD specification](docs/31-BACKUP-AUTHENTICATED-ENCRYPTION-SPEC.md)
+- [RC.4 final acceptance and security report](docs/32-RC4-FINAL-ACCEPTANCE-AND-SECURITY-REPORT.md)
 - [Security reporting](SECURITY.md)
 
 Production cutover (`P6`) remains explicitly gated on owner review, live re-verification of

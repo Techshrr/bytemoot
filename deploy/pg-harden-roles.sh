@@ -121,6 +121,7 @@ docker exec -i "$CONTAINER_ID" psql \
   -q <<'SQL'
 BEGIN;
 
+\o /dev/null
 SELECT pg_catalog.set_config('bytemoot._pw_app', :'app_pw', true);
 SELECT pg_catalog.set_config('bytemoot._pw_mig', :'mig_pw', true);
 SELECT pg_catalog.set_config('bytemoot._pw_audit', :'audit_pw', true);
@@ -130,6 +131,7 @@ SELECT pg_catalog.set_config('bytemoot._migrator_role', :'migrator_role', true);
 SELECT pg_catalog.set_config('bytemoot._app_role', :'app_role', true);
 SELECT pg_catalog.set_config('bytemoot._audit_maint', :'audit_maint', true);
 SELECT pg_catalog.set_config('bytemoot._audit_op', :'audit_op', true);
+\o
 
 DO $$
 DECLARE
@@ -211,13 +213,17 @@ BEGIN
     EXECUTE format('ALTER ROLE %I SET role = %L', v_migrator, v_owner);
     EXECUTE format('GRANT %I TO %I', v_audit_maint, v_audit_op);
 
-    -- Explicitly strip unwanted memberships from app and migrator roles.
-    EXECUTE format('REVOKE %I FROM %I', v_owner, v_app);
-    EXECUTE format('REVOKE %I FROM %I', v_audit_maint, v_app);
-    EXECUTE format('REVOKE %I FROM %I', v_audit_op, v_app);
-    EXECUTE format('REVOKE %I FROM %I', v_migrator, v_app);
-    EXECUTE format('REVOKE %I FROM %I', v_audit_maint, v_migrator);
-    EXECUTE format('REVOKE %I FROM %I', v_audit_op, v_migrator);
+    -- Explicitly strip unwanted memberships from app and migrator roles (idempotent without noisy warnings).
+    FOR rec IN
+        SELECT r.rolname AS grp, m.rolname AS mem
+        FROM pg_catalog.pg_auth_members am
+        JOIN pg_catalog.pg_roles r ON r.oid = am.roleid
+        JOIN pg_catalog.pg_roles m ON m.oid = am.member
+        WHERE (m.rolname = v_app AND r.rolname IN (v_owner, v_audit_maint, v_audit_op, v_migrator))
+           OR (m.rolname = v_migrator AND r.rolname IN (v_audit_maint, v_audit_op))
+    LOOP
+        EXECUTE format('REVOKE %I FROM %I', rec.grp, rec.mem);
+    END LOOP;
 
     -- Database & schema public lock-down.
     EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', v_db);
@@ -229,7 +235,7 @@ BEGIN
     EXECUTE format('GRANT USAGE ON SCHEMA public TO %I, %I', v_app, v_audit_op);
     EXECUTE format('GRANT USAGE, CREATE ON SCHEMA public TO %I', v_owner);
 
-    -- Transfer ownership of all tables, partitioned tables, views, matviews, and standalone sequences in public.
+    -- Transfer ownership of all tables, partitioned tables, views, matviews, and unlinked sequences in public.
     FOR rec IN
         SELECT c.relname, c.relkind
         FROM pg_catalog.pg_class c
@@ -240,7 +246,7 @@ BEGIN
               SELECT 1 FROM pg_catalog.pg_depend d
               WHERE d.classid = 'pg_catalog.pg_class'::regclass
                 AND d.objid = c.oid
-                AND d.deptype = 'e'
+                AND (d.deptype = 'e' OR (c.relkind = 'S' AND d.deptype IN ('a', 'i')))
           )
     LOOP
         IF rec.relkind IN ('r', 'p') THEN
@@ -248,7 +254,7 @@ BEGIN
         ELSIF rec.relkind = 'S' THEN
             BEGIN
                 EXECUTE format('ALTER SEQUENCE public.%I OWNER TO %I', rec.relname, v_owner);
-            EXCEPTION WHEN wrong_object_type THEN
+            EXCEPTION WHEN wrong_object_type OR feature_not_supported THEN
                 NULL;
             END;
         ELSIF rec.relkind = 'v' THEN
@@ -314,9 +320,11 @@ BEGIN
 END
 $$;
 
+\o /dev/null
 SELECT pg_catalog.set_config('bytemoot._pw_app', '', true);
 SELECT pg_catalog.set_config('bytemoot._pw_mig', '', true);
 SELECT pg_catalog.set_config('bytemoot._pw_audit', '', true);
+\o
 
 COMMIT;
 SQL

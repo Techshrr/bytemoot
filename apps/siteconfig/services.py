@@ -239,6 +239,9 @@ def update_integration_config(
             raise ValidationError("启用 Turnstile 前必须在部署环境配置 TURNSTILE_SECRET_KEY。")
         if not cfg.turnstile_site_key:
             raise ValidationError("启用 Turnstile 前必须填写 Site Key。")
+        hosts = [h.strip().lower() for h in (cfg.turnstile_hostnames or "").split(",") if h.strip()]
+        if not settings.DEBUG and any(h in ("localhost", "127.0.0.1") for h in hosts):
+            raise ValidationError("非调试模式禁止在 Turnstile 白名单域名中包含本机地址。")
 
     for prov, flag, cid_attr, env_name in (
         ("google", "google_oauth_enabled", "google_client_id", "GOOGLE_OAUTH_CLIENT_SECRET"),

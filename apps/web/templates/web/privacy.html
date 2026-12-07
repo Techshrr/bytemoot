@@ -47,8 +47,8 @@
                 <tr>
                   <td>账号核心资料（用户名、邮箱、哈希密码）</td>
                   <td>身份认证、邮件投递；邮箱仅管理员审计可见，不向公开页面暴露</td>
-                  <td>密码采用 Django PBKDF2/Argon 单向加盐哈希</td>
-                  <td>账号存续期内保存；主动关闭后脱敏匿名化</td>
+                  <td>密码采用 Django PBKDF2 单向加盐哈希</td>
+                  <td>账号存续期内保存；主动关闭后置为 <code>CLOSED</code> 冻结登录并在公开展示层匿名</td>
                 </tr>
                 <tr>
                   <td>安全审计事件（<code>accounts_security_event</code>）</td>
@@ -113,13 +113,13 @@
                   <td>随会话周期更新</td>
                 </tr>
                 <tr>
-                  <td class="mono-meta">bytemoot-theme</td>
+                  <td class="mono-meta">bm-theme</td>
                   <td>localStorage</td>
-                  <td>记住你在顶栏选择的浅色 / 深色 / 跟随系统视觉模式偏好</td>
+                  <td>记住你在前台及管理台选择的浅色 / 深色 / 跟随系统视觉模式偏好</td>
                   <td>本地持久存储，可随时切换或清除</td>
                 </tr>
                 <tr>
-                  <td class="mono-meta">bytemoot-ann-dismissed</td>
+                  <td class="mono-meta">bm-ann-seen</td>
                   <td>localStorage</td>
                   <td>记录已关闭的全站公告版本键（<code>id:version</code>），新版本发布前不重复自动弹窗</td>
                   <td>本地持久存储</td>
@@ -163,8 +163,8 @@
           <ul>
             <li><strong>修改资料与偏好</strong>：访问<a href="{% url 'edit-profile' %}">个人设置</a>随时更新昵称、个人简介、头像及个人网站。</li>
             <li><strong>核查事件与一键下线</strong>：访问<a href="{% url 'security-activity' %}">安全中心</a>检查近期安全记录，或输入密码一键强制退出其他全部设备。</li>
-            <li><strong>导出个人数据</strong>：在个人设置/导出入口提交下载属于你自己的账户档案、发布记录与安全事件 JSON 打包文件。</li>
-            <li><strong>主动关闭注销账号</strong>：通过账号关闭流程（<code>close_own_account</code>）立即冻结登录能力、吊销所有活跃会话、解绑第三方关联并对账号绑定邮箱与资料执行不可逆脱敏占位；为保证技术讨论上下文与交易审计链条完整，历史公开主题署名保留匿名「已注销用户」。</li>
+            <li><strong>导出个人数据</strong>：在个人设置/导出入口提交生成属于你自己的 <code>.jsonl</code>（NDJSON）数据文件，涵盖账号基础信息、个人资料、发布主题与回复、收藏、节点订阅与主题关注记录（不含安全审计事件表）。</li>
+            <li><strong>主动关闭注销账号</strong>：通过账号关闭流程（<code>close_own_account</code>）立即将状态变更为 <code>CLOSED</code>（<code>is_active=False</code>）、设置不可用密码、吊销所有活跃会话，并在公开页面中将历史署名展示为匿名「已注销用户」；后台数据库历史归档字段的物理清理将配合 <span class="doc-owner-mark">【待运营主体确认：注销后历史记录彻底清理/脱敏执行周期】</span> 与运维命令执行。</li>
           </ul>
         </section>
 

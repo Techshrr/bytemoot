@@ -10,11 +10,16 @@ import urllib.request
 from django.conf import settings
 
 from apps.economy.services import get_or_create_wallet
-from apps.siteconfig.runtime import effective_turnstile_config
+from apps.siteconfig.runtime import (
+    STATE_MISCONFIGURED,
+    STATE_UNAVAILABLE,
+    effective_turnstile_config,
+)
 from apps.siteconfig.secrets import get_secret_raw_for_integration
 from apps.web.client_address import client_address
 
 TURNSTILE_FAIL_MESSAGE = "安全验证未通过或已过期，请刷新页面重新完成验证。"
+TURNSTILE_UNAVAILABLE_MESSAGE = "人机验证服务配置或状态异常，暂不可提交，请联系管理员。"
 DEFAULT_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 
 
@@ -61,6 +66,8 @@ def needs_trade_turnstile(user) -> bool:
 def verify_turnstile_token(request, *, expected_action: str) -> tuple[bool, str]:
     """Fail-closed canonical Turnstile siteverify before any DB transaction/lock."""
     cfg = effective_turnstile_config()
+    if cfg.status in (STATE_UNAVAILABLE, STATE_MISCONFIGURED):
+        return False, TURNSTILE_UNAVAILABLE_MESSAGE
     if not cfg.enabled:
         return True, ""
     if expected_action != "topic_trade" and not cfg.gate_auth:

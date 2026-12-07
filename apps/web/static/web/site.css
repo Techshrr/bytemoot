@@ -3208,7 +3208,7 @@ button.is-loading:disabled {
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   font-size: 13px;
-  color: var(--color-text-secondary);
+  color: var(--color-text-muted);
   text-decoration: none;
   transition: background-color 140ms ease, color 140ms ease;
 }
@@ -3306,7 +3306,7 @@ button.is-loading:disabled {
 .doc-section + .doc-section {
   margin-top: 20px;
   padding-top: 18px;
-  border-top: 1px solid var(--color-border-subtle);
+  border-top: 1px solid var(--color-border);
 }
 
 .doc-section h2 {
@@ -3327,7 +3327,7 @@ button.is-loading:disabled {
 .doc-section li {
   font-size: 14px;
   line-height: 1.75;
-  color: var(--color-text-secondary);
+  color: var(--color-text-muted);
 }
 
 .doc-section ul,

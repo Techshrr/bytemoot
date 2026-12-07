@@ -269,7 +269,6 @@ def admin_set_topic_visibility(*, actor_id: int, topic_id: int, visible: bool, r
     mod_act = Action.objects.create(
         actor=actor,
         topic=topic,
-        affected_user_id=topic.author_id,
         action=act_kind,
         reason=clean_reason,
     )
@@ -351,7 +350,6 @@ def admin_set_reply_visibility(*, actor_id: int, reply_id: int, visible: bool, r
     mod_act = Action.objects.create(
         actor=actor,
         reply=reply,
-        affected_user_id=reply.author_id,
         action=act_kind,
         reason=clean_reason,
     )

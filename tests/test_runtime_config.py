@@ -9,13 +9,14 @@ from allauth.socialaccount.models import SocialAccount
 from django.core.exceptions import PermissionDenied
 from django.core.mail import get_connection
 from django.db import DatabaseError
-from django.test import Client, override_settings
+from django.test import Client, RequestFactory, override_settings
 from django.urls import reverse
 
 from apps.accounts.models import User
+from apps.accounts.oauth_views import _configured
 from apps.accounts.services import RegistrationService
 from apps.accounts.social_adapter import ClosedSocialAccountAdapter
-from apps.accounts.turnstile import turnstile_enabled
+from apps.accounts.turnstile import turnstile_enabled, verify_turnstile_token
 from apps.notifications.mail import MailService
 from apps.siteconfig.models import ChangeLog, IntegrationConfig, RegistrationPolicy
 from apps.siteconfig.runtime import (
@@ -311,3 +312,69 @@ def test_maintenance_mode_blocks_members_allows_active_superuser_console():
         a_client.force_login(admin)
         assert a_client.get(reverse("console:dashboard")).status_code == 200
         assert a_client.get(reverse("home")).status_code == 503
+
+
+def test_turnstile_db_without_env_site_key_and_misconfigured_fail_closed(monkeypatch):
+    invalidate_runtime_config_cache()
+    admin = _make_superuser("tsadmin", "tsadmin@example.test")
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "cf-secret-only")
+    with override_settings(TURNSTILE_ENABLED=None, TURNSTILE_SITE_KEY="", DEBUG=False):
+        update_integration_config(
+            actor=admin,
+            reason="DB site key with deploy secret only",
+            turnstile_enabled=True,
+            turnstile_site_key="0xDBONLY",
+            turnstile_hostnames="example.com",
+        )
+        invalidate_runtime_config_cache()
+        cfg = effective_turnstile_config()
+        assert cfg.status == STATE_READY
+        assert cfg.enabled is True
+
+        # Production misconfiguration fails closed inside verify_turnstile_token.
+        IntegrationConfig.objects.filter(pk=1).update(turnstile_site_key="")
+        invalidate_runtime_config_cache()
+        req = RequestFactory().post("/accounts/login/")
+        ok, err = verify_turnstile_token(req, expected_action="login")
+        assert ok is False
+        assert err
+
+
+def test_oauth_deploy_precedence_independent_providers_and_db_inflight_callback(monkeypatch):
+    invalidate_runtime_config_cache()
+    admin = _make_superuser("oapadmin", "oapadmin@example.test")
+    monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_SECRET", "g-sec-1")
+    monkeypatch.setenv("GITHUB_OAUTH_CLIENT_SECRET", "gh-sec-1")
+
+    with override_settings(
+        SOCIALACCOUNT_PROVIDERS={
+            "google": {"APP": {"client_id": "deploy-g-cid", "secret": "g-sec-1"}}
+        }
+    ):
+        update_integration_config(
+            actor=admin,
+            reason="Enable GitHub in DB while Google is deployed",
+            github_oauth_enabled=True,
+            github_client_id="db-gh-cid",
+        )
+        invalidate_runtime_config_cache()
+        providers = effective_oauth_providers()
+        assert "google" in providers
+        assert providers["google"]["APP"]["client_id"] == "deploy-g-cid"
+        assert "github" in providers
+        assert providers["github"]["APP"]["client_id"] == "db-gh-cid"
+
+        # Disable DB-only GitHub: start returns 404, but allow_inflight callback succeeds.
+        update_integration_config(
+            actor=admin,
+            reason="Disable GitHub starts",
+            github_oauth_enabled=False,
+            github_client_id="db-gh-cid",
+        )
+        invalidate_runtime_config_cache()
+        assert "github" not in effective_oauth_providers()
+        _configured("github", allow_inflight=True)
+        cb_req = RequestFactory().get("/accounts/github/login/callback/")
+        apps = ClosedSocialAccountAdapter().list_apps(cb_req, provider="github")
+        assert len(apps) == 1
+        assert apps[0].client_id == "db-gh-cid"

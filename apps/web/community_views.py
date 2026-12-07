@@ -18,10 +18,17 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_safe
 from redis.exceptions import RedisError
 
 from apps.accounts.models import Profile, User
+from apps.console.security import (
+    console_budget,
+    console_required,
+    rate_limit_response,
+    verify_sensitive_post,
+)
 from apps.discussions.models import Reply, Topic
 from apps.discussions.selectors import public_topics
 from apps.economy.services import INVITE_REDEEM_COST, INVITE_REDEEM_MIN_LEVEL, level_progress
@@ -78,15 +85,19 @@ class AnnouncementForm(forms.Form):
 
 @require_http_methods(["GET", "HEAD", "POST"])
 @never_cache
+@sensitive_post_parameters("current_password")
 @csrf_protect
+@console_required()
 def manage_announcements(request):
-    if not request.user.is_authenticated:
-        return redirect("login")
-    if not request.user.is_superuser:
-        raise PermissionDenied()
     form = AnnouncementForm(request.POST if request.method == "POST" else None)
     status = 200
     if request.method == "POST":
+        allowed, code = console_budget(request, "manage-announcements", limit=20)
+        if not allowed:
+            return rate_limit_response() if code == 429 else HttpResponse(status=503)
+        ok_auth, err_auth = verify_sensitive_post(request)
+        if not ok_auth:
+            return HttpResponse(err_auth, status=403)
         action = request.POST.get("action", "create")
         if action in ("toggle", "bump", "delete"):
             ann = get_object_or_404(SiteAnnouncement, pk=request.POST.get("announcement_id"))
@@ -314,15 +325,19 @@ def friend_links_directory(request):
 
 @require_http_methods(["GET", "HEAD", "POST"])
 @never_cache
+@sensitive_post_parameters("current_password")
 @csrf_protect
+@console_required()
 def manage_directory(request):
-    if not request.user.is_authenticated:
-        return redirect("login")
-    if not request.user.is_superuser:
-        raise PermissionDenied()
     form = DirectoryItemForm(request.POST if request.method == "POST" else None)
     status = 200
     if request.method == "POST":
+        allowed, code = console_budget(request, "manage-directory", limit=20)
+        if not allowed:
+            return rate_limit_response() if code == 429 else HttpResponse(status=503)
+        ok_auth, err_auth = verify_sensitive_post(request)
+        if not ok_auth:
+            return HttpResponse(err_auth, status=403)
         action = request.POST.get("action", "create")
         if action in ("toggle", "delete"):
             item = get_object_or_404(CommunityDirectoryItem, pk=request.POST.get("item_id"))

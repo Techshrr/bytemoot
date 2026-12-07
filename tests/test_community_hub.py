@@ -124,6 +124,7 @@ def test_community_hub_routes_directory_and_rss_privacy():
 
     c_admin = Client()
     c_admin.force_login(admin)
+    c_admin.post(reverse("console:reauth"), {"password": PASSWORD})
     c_admin.post(
         reverse("manage-directory"),
         {
@@ -218,6 +219,7 @@ def test_v3_craft_announcements_icons_auth_clean_and_hot_reply():
 
     c_admin = Client()
     c_admin.force_login(admin)
+    c_admin.post(reverse("console:reauth"), {"password": PASSWORD})
     resp_create = c_admin.post(
         reverse("manage-announcements"),
         {

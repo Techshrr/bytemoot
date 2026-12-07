@@ -189,4 +189,12 @@ TURNSTILE_SECRET_KEY = (
 TURNSTILE_HOSTNAMES = tuple(env_list('TURNSTILE_HOSTNAMES'))
 TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
 TURNSTILE_TIMEOUT_SECONDS = 8
-TURNSTILE_ENABLED = bool(TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY)
+_raw_turnstile_enabled = os.environ.get('TURNSTILE_ENABLED', '').strip().lower()
+if _raw_turnstile_enabled in ('0', 'false', 'no', 'off'):
+    TURNSTILE_ENABLED = False
+elif _raw_turnstile_enabled in ('1', 'true', 'yes', 'on'):
+    TURNSTILE_ENABLED = True
+elif TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY:
+    TURNSTILE_ENABLED = True
+else:
+    TURNSTILE_ENABLED = None

@@ -1,7 +1,8 @@
 (function () {
   "use strict";
 
-  var THEME_KEY = "bytemoot-theme";
+  var THEME_KEY = "bm-theme";
+  var LEGACY_THEME_KEY = "bytemoot-theme";
   var root = document.documentElement;
   var themeBtn = document.querySelector("[data-console-theme]");
 
@@ -20,11 +21,25 @@
       themeBtn.setAttribute("aria-label", label);
       themeBtn.setAttribute("title", label);
       themeBtn.setAttribute("data-theme-mode", mode);
+      var useEl = themeBtn.querySelector("use");
+      if (useEl) {
+        var href = useEl.getAttribute("href") || "";
+        var prefix = href.split("#")[0];
+        var iconName = mode === "dark" ? "moon" : mode === "light" ? "sun" : "monitor";
+        if (prefix) {
+          useEl.setAttribute("href", prefix + "#" + iconName);
+        }
+      }
     }
   }
 
   try {
-    applyTheme(localStorage.getItem(THEME_KEY) || "auto");
+    var savedTheme = localStorage.getItem(THEME_KEY);
+    if (!savedTheme) {
+      savedTheme = localStorage.getItem(LEGACY_THEME_KEY);
+      if (savedTheme) localStorage.setItem(THEME_KEY, savedTheme);
+    }
+    applyTheme(savedTheme || "auto");
   } catch (e) {
     applyTheme("auto");
   }
@@ -44,7 +59,8 @@
   var menuBtn = document.querySelector("[data-console-menu]");
   if (sidebar && menuBtn) {
     menuBtn.addEventListener("click", function () {
-      sidebar.classList.toggle("is-open");
+      var isOpen = sidebar.classList.toggle("is-open");
+      menuBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
     });
     document.addEventListener("click", function (ev) {
       if (
@@ -53,6 +69,7 @@
         !menuBtn.contains(ev.target)
       ) {
         sidebar.classList.remove("is-open");
+        menuBtn.setAttribute("aria-expanded", "false");
       }
     });
   }
@@ -109,8 +126,8 @@
   });
 
   document.querySelectorAll("form").forEach(function (form) {
-    form.addEventListener("submit", function () {
-      var submitter = document.activeElement;
+    form.addEventListener("submit", function (ev) {
+      var submitter = (ev && ev.submitter) || document.activeElement;
       if (submitter && submitter.tagName === "BUTTON" && submitter.type === "submit") {
         submitter.setAttribute("aria-busy", "true");
       }

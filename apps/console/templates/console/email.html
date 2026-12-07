@@ -85,10 +85,13 @@
               <td class="mono">{{ ev.created_at|date:"Y-m-d H:i" }}</td>
               <td>
                 {% if ev.status == 'FAILED' %}
-                  <form method="post" action="{% url 'console:email' %}">
+                  <form method="post" action="{% url 'console:email' %}" class="c-actions">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="retry_outbox">
                     <input type="hidden" name="event_id" value="{{ ev.pk }}">
+                    {% if not console_reauth_valid %}
+                      <input type="password" name="current_password" maxlength="256" required placeholder="密码">
+                    {% endif %}
                     <button type="submit" class="c-btn c-btn-sec c-btn-sm">重试</button>
                   </form>
                 {% else %}-{% endif %}

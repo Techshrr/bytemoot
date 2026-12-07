@@ -18,9 +18,12 @@
       </div>
       <p class="c-page-sub">已绑定账号数：<strong class="mono">{{ linked_stats.google }}</strong> · Secret：<span class="mono">{{ google_st.secret_status.source_label }}</span></p>
       <p class="c-page-sub">回调 URI：<code class="mono">{{ google_st.callback_url }}</code></p>
-      <form method="post" action="{% url 'console:oauth' %}">
+      <form method="post" action="{% url 'console:oauth' %}" class="c-actions">
         {% csrf_token %}
         <input type="hidden" name="action" value="test_google">
+        {% if not console_reauth_valid %}
+          <input type="password" name="current_password" maxlength="256" required placeholder="管理员密码">
+        {% endif %}
         <button type="submit" class="c-btn c-btn-sec c-btn-sm">检查 Google OAuth 就绪与隔离</button>
       </form>
     </section>
@@ -32,9 +35,12 @@
       </div>
       <p class="c-page-sub">已绑定账号数：<strong class="mono">{{ linked_stats.github }}</strong> · Secret：<span class="mono">{{ github_st.secret_status.source_label }}</span></p>
       <p class="c-page-sub">回调 URI：<code class="mono">{{ github_st.callback_url }}</code></p>
-      <form method="post" action="{% url 'console:oauth' %}">
+      <form method="post" action="{% url 'console:oauth' %}" class="c-actions">
         {% csrf_token %}
         <input type="hidden" name="action" value="test_github">
+        {% if not console_reauth_valid %}
+          <input type="password" name="current_password" maxlength="256" required placeholder="管理员密码">
+        {% endif %}
         <button type="submit" class="c-btn c-btn-sec c-btn-sm">检查 GitHub OAuth 就绪与隔离</button>
       </form>
     </section>

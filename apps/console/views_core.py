@@ -307,81 +307,80 @@ def security_view(request):
         if not allowed:
             return rate_limit_response() if code == 429 else HttpResponse(status=503)
         action = request.POST.get("action") or ""
-        if action == "test_turnstile":
+        ok_auth, err_auth = verify_sensitive_post(request)
+        if not ok_auth:
+            status = 403
+            feedback = {"ok": False, "message": err_auth}
+        elif action == "test_turnstile":
             diag_result = run_turnstile_diagnostic(actor=request.user)
             feedback = {"ok": diag_result["ok"], "message": diag_result["summary"]}
         else:
-            ok_auth, err_auth = verify_sensitive_post(request)
-            if not ok_auth:
-                status = 403
-                feedback = {"ok": False, "message": err_auth}
-            else:
-                try:
-                    if action == "policy":
-                        policy = update_registration_policy(
-                            actor=request.user,
-                            mode=request.POST.get("mode") or policy.mode,
-                            email_signup_enabled=(
-                                request.POST.get("email_signup_enabled") == "on"
-                            ),
-                            google_signup_enabled=(
-                                request.POST.get("google_signup_enabled") == "on"
-                            ),
-                            github_signup_enabled=(
-                                request.POST.get("github_signup_enabled") == "on"
-                            ),
-                            reason=request.POST.get("reason") or "",
-                            expected_version=int(request.POST.get("version") or policy.version),
-                        )
-                        feedback = {"ok": True, "message": f"注册策略已保存为 {policy.mode}。"}
-                    elif action == "turnstile":
-                        integ = update_integration_config(
-                            actor=request.user,
-                            reason=request.POST.get("reason") or "",
-                            expected_version=int(request.POST.get("version") or integ.version),
-                            turnstile_enabled=request.POST.get("turnstile_enabled") == "on",
-                            turnstile_site_key=request.POST.get("turnstile_site_key") or "",
-                            turnstile_hostnames=request.POST.get("turnstile_hostnames") or "",
-                            turnstile_gate_auth=(
-                                request.POST.get("turnstile_gate_auth") == "on"
-                            ),
-                            turnstile_gate_low_level_trade=(
-                                request.POST.get("turnstile_gate_low_level_trade") == "on"
-                            ),
-                        )
-                        feedback = {"ok": True, "message": "Turnstile 防护配置已生效。"}
-                    elif action == "issue_invite":
-                        max_uses = int(request.POST.get("max_uses") or 1)
-                        days = int(request.POST.get("expire_days") or 0)
-                        expires_at = timezone.now() + timedelta(days=days) if days > 0 else None
-                        bound_email = (request.POST.get("bound_email") or "").strip() or None
-                        note = (request.POST.get("note") or "").strip()
-                        issued_code = issue_invite(
-                            actor=request.user,
-                            max_uses=max_uses,
-                            expires_at=expires_at,
-                            bound_email=bound_email,
-                            note=note,
-                        )
-                        status = 201
-                        feedback = {"ok": True, "message": "新邀请码已签发，请立即复制保存。"}
-                    elif action == "revoke_invite":
-                        inv_id = int(request.POST.get("invitation_id") or 0)
-                        revoke_invite(
-                            actor=request.user,
-                            invitation_id=inv_id,
-                            reason=request.POST.get("reason") or "管理员在控制台撤销邀请码",
-                        )
-                        feedback = {"ok": True, "message": f"邀请码 #{inv_id} 已撤销。"}
-                    else:
-                        status = 400
-                        feedback = {"ok": False, "message": "未知的安全配置动作。"}
-                except PolicyConflict:
-                    status = 409
-                    feedback = {"ok": False, "message": "策略版本号冲突，请刷新后重试。"}
-                except (ValidationError, InvitationError, ImproperlyConfigured, ValueError) as exc:
+            try:
+                if action == "policy":
+                    policy = update_registration_policy(
+                        actor=request.user,
+                        mode=request.POST.get("mode") or policy.mode,
+                        email_signup_enabled=(
+                            request.POST.get("email_signup_enabled") == "on"
+                        ),
+                        google_signup_enabled=(
+                            request.POST.get("google_signup_enabled") == "on"
+                        ),
+                        github_signup_enabled=(
+                            request.POST.get("github_signup_enabled") == "on"
+                        ),
+                        reason=request.POST.get("reason") or "",
+                        expected_version=int(request.POST.get("version") or policy.version),
+                    )
+                    feedback = {"ok": True, "message": f"注册策略已保存为 {policy.mode}。"}
+                elif action == "turnstile":
+                    integ = update_integration_config(
+                        actor=request.user,
+                        reason=request.POST.get("reason") or "",
+                        expected_version=int(request.POST.get("version") or integ.version),
+                        turnstile_enabled=request.POST.get("turnstile_enabled") == "on",
+                        turnstile_site_key=request.POST.get("turnstile_site_key") or "",
+                        turnstile_hostnames=request.POST.get("turnstile_hostnames") or "",
+                        turnstile_gate_auth=(
+                            request.POST.get("turnstile_gate_auth") == "on"
+                        ),
+                        turnstile_gate_low_level_trade=(
+                            request.POST.get("turnstile_gate_low_level_trade") == "on"
+                        ),
+                    )
+                    feedback = {"ok": True, "message": "Turnstile 防护配置已生效。"}
+                elif action == "issue_invite":
+                    max_uses = int(request.POST.get("max_uses") or 1)
+                    days = int(request.POST.get("expire_days") or 0)
+                    expires_at = timezone.now() + timedelta(days=days) if days > 0 else None
+                    bound_email = (request.POST.get("bound_email") or "").strip() or None
+                    note = (request.POST.get("note") or "").strip()
+                    issued_code = issue_invite(
+                        actor=request.user,
+                        max_uses=max_uses,
+                        expires_at=expires_at,
+                        bound_email=bound_email,
+                        note=note,
+                    )
+                    status = 201
+                    feedback = {"ok": True, "message": "新邀请码已签发，请立即复制保存。"}
+                elif action == "revoke_invite":
+                    inv_id = int(request.POST.get("invitation_id") or 0)
+                    revoke_invite(
+                        actor=request.user,
+                        invitation_id=inv_id,
+                        reason=request.POST.get("reason") or "管理员在控制台撤销邀请码",
+                    )
+                    feedback = {"ok": True, "message": f"邀请码 #{inv_id} 已撤销。"}
+                else:
                     status = 400
-                    feedback = {"ok": False, "message": str(exc)}
+                    feedback = {"ok": False, "message": "未知的安全配置动作。"}
+            except PolicyConflict:
+                status = 409
+                feedback = {"ok": False, "message": "策略版本号冲突，请刷新后重试。"}
+            except (ValidationError, InvitationError, ImproperlyConfigured, ValueError) as exc:
+                status = 400
+                feedback = {"ok": False, "message": str(exc)}
 
     policy.refresh_from_db()
     integ.refresh_from_db()
@@ -428,33 +427,32 @@ def oauth_view(request):
         if not allowed:
             return rate_limit_response() if code == 429 else HttpResponse(status=503)
         action = request.POST.get("action") or "save"
-        if action in {"test_google", "test_github"}:
+        ok_auth, err_auth = verify_sensitive_post(request)
+        if not ok_auth:
+            status = 403
+            feedback = {"ok": False, "message": err_auth}
+        elif action in {"test_google", "test_github"}:
             prov = "google" if action == "test_google" else "github"
             res = run_oauth_diagnostic(actor=request.user, provider=prov, request=request)
             feedback = {"ok": res["ok"], "message": res["summary"]}
         else:
-            ok_auth, err_auth = verify_sensitive_post(request)
-            if not ok_auth:
-                status = 403
-                feedback = {"ok": False, "message": err_auth}
-            else:
-                try:
-                    integ = update_integration_config(
-                        actor=request.user,
-                        reason=request.POST.get("reason") or "",
-                        expected_version=int(request.POST.get("version") or integ.version),
-                        google_oauth_enabled=request.POST.get("google_oauth_enabled") == "on",
-                        google_client_id=request.POST.get("google_client_id") or "",
-                        github_oauth_enabled=request.POST.get("github_oauth_enabled") == "on",
-                        github_client_id=request.POST.get("github_client_id") or "",
-                    )
-                    feedback = {"ok": True, "message": "第三方 OAuth 非敏感配置已更新。"}
-                except PolicyConflict:
-                    status = 409
-                    feedback = {"ok": False, "message": "配置版本冲突，请刷新。"}
-                except (ValidationError, ValueError) as exc:
-                    status = 400
-                    feedback = {"ok": False, "message": str(exc)}
+            try:
+                integ = update_integration_config(
+                    actor=request.user,
+                    reason=request.POST.get("reason") or "",
+                    expected_version=int(request.POST.get("version") or integ.version),
+                    google_oauth_enabled=request.POST.get("google_oauth_enabled") == "on",
+                    google_client_id=request.POST.get("google_client_id") or "",
+                    github_oauth_enabled=request.POST.get("github_oauth_enabled") == "on",
+                    github_client_id=request.POST.get("github_client_id") or "",
+                )
+                feedback = {"ok": True, "message": "第三方 OAuth 非敏感配置已更新。"}
+            except PolicyConflict:
+                status = 409
+                feedback = {"ok": False, "message": "配置版本冲突，请刷新。"}
+            except (ValidationError, ValueError) as exc:
+                status = 400
+                feedback = {"ok": False, "message": str(exc)}
 
     integ.refresh_from_db()
     google_st = oauth_provider_status("google")
@@ -515,23 +513,31 @@ def email_view(request):
         elif action == "retry_outbox":
             ev_id = request.POST.get("event_id")
             qs = OutboxEvent.objects.filter(status=OutboxEvent.Status.FAILED)
-            if ev_id:
-                qs = qs.filter(pk=int(ev_id))
-            updated = qs.update(
-                status=OutboxEvent.Status.PENDING,
-                attempts=0,
-                next_attempt_at=timezone.now(),
-                locked_by=None,
-                lease_expires_at=None,
-            )
-            ChangeLog.objects.create(
-                actor=request.user,
-                subject="outbox_retry",
-                old_values={},
-                new_values={"requeued_count": updated, "event_id": ev_id or "ALL_FAILED"},
-                reason="管理员重新排程失败的邮件 Outbox 任务",
-            )
-            feedback = {"ok": True, "message": f"已重新入队 {updated} 条失败任务等待 Worker 投递。"}
+            try:
+                if ev_id:
+                    qs = qs.filter(pk=int(ev_id))
+            except (TypeError, ValueError):
+                status = 400
+                feedback = {"ok": False, "message": "无效的 Outbox 事件 ID。"}
+            else:
+                updated = qs.update(
+                    status=OutboxEvent.Status.PENDING,
+                    attempts=0,
+                    next_attempt_at=timezone.now(),
+                    locked_by=None,
+                    lease_expires_at=None,
+                )
+                ChangeLog.objects.create(
+                    actor=request.user,
+                    subject="outbox_retry",
+                    old_values={},
+                    new_values={"requeued_count": updated, "event_id": ev_id or "ALL_FAILED"},
+                    reason="管理员重新排程失败的邮件 Outbox 任务",
+                )
+                feedback = {
+                    "ok": True,
+                    "message": f"已重新入队 {updated} 条失败任务等待 Worker 投递。",
+                }
         else:
             try:
                 port = int(request.POST.get("smtp_port") or 587)
@@ -631,12 +637,14 @@ def audit_view(request):
 @console_required()
 def system_view(request):
     feedback = None
+    status = 200
     if request.method == "POST":
         allowed, code = console_budget(request, "system", limit=15)
         if not allowed:
             return rate_limit_response() if code == 429 else HttpResponse(status=503)
         ok_auth, err_auth = verify_sensitive_post(request)
         if not ok_auth:
+            status = 403
             feedback = {"ok": False, "message": err_auth}
         elif request.POST.get("action") == "retry_failed_outbox":
             count = OutboxEvent.objects.filter(status=OutboxEvent.Status.FAILED).update(
@@ -695,4 +703,5 @@ def system_view(request):
             },
             secrets_bundle=secrets_bundle,
         ),
+        status=status,
     )

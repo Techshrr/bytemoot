@@ -343,3 +343,36 @@ def test_legacy_manage_endpoints_and_admin_adjust_wallet_guards():
             reason="Exceeds safety limit",
             idempotency_key="bad-2",
         )
+
+    # Legacy manage-announcements/directory & diagnostic POSTs require reauth.
+    unreauth_su = Client()
+    unreauth_su.force_login(su)
+    assert (
+        unreauth_su.post(
+            reverse("manage-announcements"), {"title": "Bypass", "body_md": "test"}
+        ).status_code
+        == 403
+    )
+    assert (
+        unreauth_su.post(
+            reverse("manage-directory"),
+            {"kind": "PARTNER", "title": "Bypass", "url": "https://example.com"},
+        ).status_code
+        == 403
+    )
+    assert (
+        unreauth_su.post(reverse("console:security"), {"action": "test_turnstile"}).status_code
+        == 403
+    )
+    assert (
+        unreauth_su.post(reverse("console:media"), {"action": "scan_orphans"}).status_code
+        == 403
+    )
+
+    # Invalid EscrowPolicyVersion bounds return 400 cleanly instead of IntegrityError 500.
+    unreauth_su.post(reverse("console:reauth"), {"password": PASSWORD})
+    bad_esc = unreauth_su.post(
+        reverse("console:escrow"),
+        {"reason": "Bad hours", "default_inspection_hours": 999},
+    )
+    assert bad_esc.status_code == 400

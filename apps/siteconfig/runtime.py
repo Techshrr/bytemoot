@@ -266,7 +266,7 @@ def effective_turnstile_config() -> TurnstileRuntimeConfig:
 
 
 def effective_oauth_providers() -> dict[str, dict]:
-    """Return active OAuth provider definitions (deployment secrets always required)."""
+    """Return active OAuth providers (Deploy > DB > Default; secrets remain deploy-only)."""
     deploy_providers = getattr(settings, "SOCIALACCOUNT_PROVIDERS", {}) or {}
     snap = _fetch_db_snapshot()
     integ = snap["integration"] if snap else {}
@@ -283,34 +283,55 @@ def effective_oauth_providers() -> dict[str, dict]:
         secret_val = get_secret_raw_for_integration(secret_env)
 
         db_cid = str(integ.get(f"{provider}_client_id") or "").strip()
-        db_flag = integ.get(f"{provider}_oauth_enabled")
-        # If deployment configures a provider and DB has no row/explicit toggle yet, preserve it.
+        db_flag = bool(integ.get(f"{provider}_oauth_enabled"))
+        client_id = deploy_cid or db_cid
+        if not secret_val or not client_id:
+            continue
         if snap is None:
-            if deploy_cfg and deploy_cid and secret_val:
+            if deploy_cfg and deploy_cid:
                 result[provider] = deploy_cfg
             continue
-
-        client_id = db_cid or deploy_cid
-        # Explicit DB disable turns off new starts only when admin configured IntegrationConfig.
-        explicitly_enabled = bool(db_flag) or (
-            bool(deploy_cid)
-            and not integ.get("google_client_id")
-            and not integ.get("github_client_id")
-        )
-        if provider == "google" and integ.get("google_oauth_enabled") is False and db_cid:
-            explicitly_enabled = False
-        if provider == "github" and integ.get("github_oauth_enabled") is False and db_cid:
-            explicitly_enabled = False
-        if deploy_cfg and not db_flag and not db_cid and integ.get("version", 1) == 1:
-            explicitly_enabled = True
-
-        if explicitly_enabled and client_id and secret_val:
+        # Explicit deployment-level config takes precedence over DB toggles.
+        enabled = bool(deploy_cid) or db_flag
+        if enabled:
             result[provider] = {
                 "SCOPE": scope,
                 "OAUTH_PKCE_ENABLED": provider == "google",
                 "APP": {"client_id": client_id, "secret": secret_val},
             }
     return result
+
+
+def inflight_oauth_provider_config(provider: str) -> dict | None:
+    """Resolve provider credentials for an already-started callback even if newly disabled."""
+    active = effective_oauth_providers()
+    if provider in active:
+        return active[provider]
+    specs = {
+        "google": (["openid", "email", "profile"], "GOOGLE_OAUTH_CLIENT_SECRET"),
+        "github": (["user:email"], "GITHUB_OAUTH_CLIENT_SECRET"),
+    }
+    if provider not in specs:
+        return None
+    scope, secret_env = specs[provider]
+    secret_val = get_secret_raw_for_integration(secret_env)
+    if not secret_val:
+        return None
+    deploy_providers = getattr(settings, "SOCIALACCOUNT_PROVIDERS", {}) or {}
+    deploy_cid = str(
+        ((deploy_providers.get(provider) or {}).get("APP") or {}).get("client_id") or ""
+    ).strip()
+    snap = _fetch_db_snapshot()
+    integ = snap["integration"] if snap else {}
+    db_cid = str(integ.get(f"{provider}_client_id") or "").strip()
+    client_id = deploy_cid or db_cid
+    if not client_id:
+        return None
+    return {
+        "SCOPE": scope,
+        "OAUTH_PKCE_ENABLED": provider == "google",
+        "APP": {"client_id": client_id, "secret": secret_val},
+    }
 
 
 def oauth_provider_status(provider: str) -> dict:

@@ -8,7 +8,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import validate_email
 from django.views.decorators.debug import sensitive_variables
 
-from apps.siteconfig.runtime import effective_oauth_providers
+from apps.siteconfig.runtime import effective_oauth_providers, inflight_oauth_provider_config
 
 from .models import User
 from .services import RegistrationError, VerifiedSocialIdentity
@@ -54,7 +54,16 @@ class ClosedSocialAccountAdapter(DefaultSocialAccountAdapter):
     """Keep upstream automatic writes disabled until routed callbacks are enabled."""
 
     def list_apps(self, request, provider=None, client_id=None):
-        providers = effective_oauth_providers()
+        providers = dict(effective_oauth_providers())
+        is_callback = bool(
+            request is not None and "/callback/" in (getattr(request, "path", "") or "")
+        )
+        if is_callback:
+            for cand in (provider,) if provider else ("google", "github"):
+                if cand not in providers:
+                    inflight = inflight_oauth_provider_config(cand)
+                    if inflight is not None:
+                        providers[cand] = inflight
         apps = []
         for prov_id, cfg in providers.items():
             if provider and prov_id != provider:

@@ -8,9 +8,12 @@
       <h1>媒体资产管理、存储后端与孤立对象只读巡检</h1>
       <p class="c-page-sub">支持检查本地私有存储 / Cloudflare R2 就绪状态、上传边界与未关联孤立对象统计（不开放高危物理批量删除）。</p>
     </div>
-    <form method="post" action="{% url 'console:media' %}">
+    <form method="post" action="{% url 'console:media' %}" class="c-actions">
       {% csrf_token %}
       <input type="hidden" name="action" value="scan_orphans">
+      {% if not console_reauth_valid %}
+        <input type="password" name="current_password" maxlength="256" required placeholder="管理员密码">
+      {% endif %}
       <button type="submit" class="c-btn c-btn-sm">执行只读孤立资源检查</button>
     </form>
   </div>

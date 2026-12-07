@@ -7,7 +7,7 @@ import uuid
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
@@ -324,7 +324,7 @@ def nodes_view(request):
                 else:
                     status = 400
                     feedback = {"ok": False, "message": "未知的节点操作。"}
-            except (ValidationError, PermissionDenied, ValueError) as exc:
+            except (ValidationError, PermissionDenied, IntegrityError, ValueError) as exc:
                 status = 400
                 feedback = {"ok": False, "message": str(exc)}
 
@@ -396,7 +396,7 @@ def topics_view(request):
                     else:
                         raise ValidationError("不支持的治理操作类型。")
                 feedback = {"ok": True, "message": f"已完成 {len(topic_ids)} 篇主题的治理操作。"}
-            except (ValidationError, PermissionDenied, ValueError) as exc:
+            except (ValidationError, PermissionDenied, IntegrityError, ValueError) as exc:
                 status = 400
                 feedback = {"ok": False, "message": str(exc)}
 
@@ -465,7 +465,7 @@ def replies_view(request):
                     reason=reason,
                 )
                 feedback = {"ok": True, "message": f"回复 #{rid} 状态已更新并重算摘要。"}
-            except (ValidationError, PermissionDenied, ValueError) as exc:
+            except (ValidationError, PermissionDenied, IntegrityError, ValueError) as exc:
                 status = 400
                 feedback = {"ok": False, "message": str(exc)}
 
@@ -600,7 +600,7 @@ def escrow_view(request):
                         f"已发布新版担保费率策略 v{created.version}（已成立订单保持原规则不变）。"
                     ),
                 }
-            except (ValidationError, PermissionDenied, ValueError) as exc:
+            except (ValidationError, PermissionDenied, IntegrityError, ValueError) as exc:
                 status = 400
                 feedback = {"ok": False, "message": str(exc)}
 
@@ -671,12 +671,18 @@ def lotteries_view(request):
 def media_view(request):
     feedback = None
     diag = None
+    status = 200
     if request.method == "POST" and request.POST.get("action") == "scan_orphans":
         allowed, code = console_budget(request, "media-scan", limit=10)
         if not allowed:
             return rate_limit_response() if code == 429 else HttpResponse(status=503)
-        diag = run_storage_diagnostic(actor=request.user)
-        feedback = {"ok": diag["ok"], "message": diag["summary"]}
+        ok_auth, err_auth = verify_sensitive_post(request)
+        if not ok_auth:
+            status = 403
+            feedback = {"ok": False, "message": err_auth}
+        else:
+            diag = run_storage_diagnostic(actor=request.user)
+            feedback = {"ok": diag["ok"], "message": diag["summary"]}
 
     purpose_f = (request.GET.get("purpose") or "").strip()
     qs = Asset.objects.select_related("owner").order_by("-created_at", "-pk")
@@ -706,6 +712,7 @@ def media_view(request):
                 "allowed_formats": "JPEG, PNG, WEBP（统一剥离 EXIF 转为 PNG，<= 12MP）",
             },
         ),
+        status=status,
     )
 
 

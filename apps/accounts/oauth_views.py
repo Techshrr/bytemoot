@@ -22,8 +22,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from redis.exceptions import RedisError
 from requests import RequestException
 
-from apps.siteconfig.runtime import effective_oauth_providers
-from apps.siteconfig.secrets import get_secret_raw_for_integration
+from apps.siteconfig.runtime import effective_oauth_providers, inflight_oauth_provider_config
 from common.client_address import client_address
 from common.rate_limit import auth_budget as _auth_budget
 
@@ -69,10 +68,8 @@ def _configured(provider, *, allow_inflight=False):
         raise Http404()
     if provider in effective_oauth_providers():
         return
-    if allow_inflight:
-        secret_val = get_secret_raw_for_integration(f"{provider.upper()}_OAUTH_CLIENT_SECRET")
-        if secret_val and provider in (getattr(settings, "SOCIALACCOUNT_PROVIDERS", {}) or {}):
-            return
+    if allow_inflight and inflight_oauth_provider_config(provider) is not None:
+        return
     raise Http404()
 
 

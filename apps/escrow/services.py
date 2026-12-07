@@ -19,7 +19,7 @@ from apps.economy.services import (
 )
 from apps.moderation.permissions import can_review
 from apps.notifications.models import Notification, OutboxEvent
-from apps.siteconfig.models import ChangeLog
+from apps.siteconfig.models import ChangeLog, SiteSettings
 
 from .fees import calculate_escrow_fee
 from .models import EscrowEvent, EscrowOrder, EscrowPolicyVersion, TradeListing
@@ -54,7 +54,10 @@ def get_active_escrow_policy(*, create_if_missing: bool = False) -> EscrowPolicy
             latest.is_active = True
             latest.save(update_fields=["is_active"])
             return latest
-        return EscrowPolicyVersion.objects.create(version=1, is_active=True)
+        created, _ = EscrowPolicyVersion.objects.get_or_create(
+            version=1, defaults={"is_active": True}
+        )
+        return created
     return policy
 
 
@@ -99,11 +102,11 @@ def publish_escrow_policy_version(
     if lv3_discount_pct > 50 or lv5_discount_pct > 50 or lv5_discount_pct < lv3_discount_pct:
         raise ValidationError("等级折扣须在 0–50% 之间，且 Lv.5 折扣不可低于 Lv.3。")
 
+    SiteSettings.objects.select_for_update().get_or_create(pk=1)
     latest = EscrowPolicyVersion.objects.select_for_update().order_by("-version").first()
     old_ver = latest.version if latest else 0
-    EscrowPolicyVersion.objects.filter(is_active=True).update(is_active=False)
     next_ver = old_ver + 1
-    created = EscrowPolicyVersion.objects.create(
+    candidate = EscrowPolicyVersion(
         version=next_ver,
         is_active=True,
         micro_fee_cents=micro_fee_cents,
@@ -126,7 +129,10 @@ def publish_escrow_policy_version(
         reason=clean_reason,
         created_by=locked_actor,
     )
-    created.full_clean()
+    candidate.full_clean()
+    EscrowPolicyVersion.objects.filter(is_active=True).update(is_active=False)
+    candidate.save()
+    created = candidate
     ChangeLog.objects.create(
         actor=locked_actor,
         subject="escrow_policy",

@@ -86,6 +86,9 @@
       <form method="post" action="{% url 'console:security' %}" class="c-actions">
         {% csrf_token %}
         <input type="hidden" name="action" value="test_turnstile">
+        {% if not console_reauth_valid %}
+          <input type="password" name="current_password" maxlength="256" required placeholder="管理员密码">
+        {% endif %}
         <button type="submit" class="c-btn c-btn-sec c-btn-sm">执行 Siteverify 连通性测试</button>
       </form>
     </section>

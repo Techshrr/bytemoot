@@ -178,10 +178,12 @@ def admin_set_account_status(
         raise ValidationError("已注销账号不可直接恢复或修改状态。")
 
     if target.is_superuser and status != User.Status.ACTIVE:
-        active_su_count = User.objects.select_for_update().filter(
-            is_superuser=True, is_active=True, status=User.Status.ACTIVE
-        ).count()
-        if active_su_count <= 1:
+        active_su_ids = list(
+            User.objects.select_for_update()
+            .filter(is_superuser=True, is_active=True, status=User.Status.ACTIVE)
+            .values_list("pk", flat=True)
+        )
+        if len(active_su_ids) <= 1:
             raise ValidationError("系统至少须保留一名有效超级管理员，禁止停用最后一个。")
 
     old_status, old_active = target.status, target.is_active
@@ -232,10 +234,12 @@ def admin_set_superuser_flag(
         raise ValidationError("不能由当前账户自行取消自身超级管理员权限。")
 
     if not enabled and target.is_superuser:
-        active_su_count = User.objects.select_for_update().filter(
-            is_superuser=True, is_active=True, status=User.Status.ACTIVE
-        ).count()
-        if active_su_count <= 1:
+        active_su_ids = list(
+            User.objects.select_for_update()
+            .filter(is_superuser=True, is_active=True, status=User.Status.ACTIVE)
+            .values_list("pk", flat=True)
+        )
+        if len(active_su_ids) <= 1:
             raise ValidationError("系统至少须保留一名有效超级管理员，禁止撤销最后一名。")
 
     old_su, old_staff = target.is_superuser, target.is_staff

@@ -31,7 +31,14 @@ TURNSTILE_OFFICIAL_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/
 
 
 def _allow_local_in_tests() -> bool:
-    return os.environ.get("BYTEMOOT_ALLOW_LOCAL_DIAGNOSTICS") == "1"
+    return os.environ.get("BYTEMOOT_ALLOW_LOCAL_DIAGNOSTICS") == "1" and (
+        bool(getattr(settings, "DEBUG", False)) or bool(os.environ.get("PYTEST_CURRENT_TEST"))
+    )
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.URLError("Diagnostic probes forbid outbound redirects.")
 
 
 def _is_forbidden_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -196,7 +203,11 @@ def run_turnstile_diagnostic(*, actor: User) -> dict:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=5, context=ssl.create_default_context()) as resp:
+        opener = urllib.request.build_opener(
+            _NoRedirectHandler(),
+            urllib.request.HTTPSHandler(context=ssl.create_default_context()),
+        )
+        with opener.open(req, timeout=5) as resp:
             body = json.loads(resp.read().decode("utf-8"))
             reachable = isinstance(body, dict) and "success" in body
     except (OSError, TimeoutError, urllib.error.URLError, ValueError) as exc:

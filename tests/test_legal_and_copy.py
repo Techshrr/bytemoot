@@ -136,7 +136,9 @@ def test_standardized_two_column_legal_docs_and_console_topbar_link():
 
     privacy_html = c.get(reverse("privacy")).content.decode("utf-8")
     assert "sessionid" in privacy_html
-    assert "bytemoot-theme" in privacy_html
+    assert "bm-theme" in privacy_html
+    assert "bm-ann-seen" in privacy_html
+    assert ".jsonl" in privacy_html
     assert "90 天" in privacy_html
 
     su = User.objects.create_superuser(

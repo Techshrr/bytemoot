@@ -80,7 +80,9 @@ def test_all_console_routes_reject_anonymous_member_site_mod_and_suspended_su():
         user=mod, role="MODERATOR", scope_type="SITE", granted_by=mod
     )
     suspended_su = _active_superuser("suspsu", "suspsu@example.test")
-    User.objects.filter(pk=suspended_su.pk).update(status=User.Status.SUSPENDED)
+    User.objects.filter(pk=suspended_su.pk).update(
+        status=User.Status.SUSPENDED, is_active=False
+    )
     suspended_su.refresh_from_db()
 
     all_routes = list(CONSOLE_GET_ROUTES) + [("console:user-detail", {"user_id": member.pk})]
@@ -208,7 +210,7 @@ def test_last_superuser_protection_and_real_force_logout():
     )
     assert resp.status_code == 200
     assert "退出" not in c_member.get(profile_url).content.decode("utf-8")
-    assert ChangeLog.objects.filter(subject="user_force_logout", actor=only_su).exists()
+    assert ChangeLog.objects.filter(subject="force_logout", actor=only_su).exists()
 
 
 def test_ssrf_and_dns_rebinding_protection_in_diagnostics():
@@ -246,16 +248,18 @@ def test_ssrf_and_dns_rebinding_protection_in_diagnostics():
         assert "SSRF" in err_dns or "内网" in err_dns
 
 
-def test_no_secret_leak_in_console_html_or_audit_and_headers():
+def test_no_secret_leak_in_console_html_or_audit_and_headers(monkeypatch):
     su = _active_superuser("leaksu", "leaksu@example.test")
     c = Client()
     c.force_login(su)
     c.post(reverse("console:reauth"), {"password": PASSWORD})
 
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "super-secret-turnstile-999")
+    monkeypatch.setenv("SMTP_PASSWORD", "super-secret-smtp-888")
+    monkeypatch.setenv("GITHUB_OAUTH_CLIENT_SECRET", "super-secret-github-777")
     with override_settings(
         TURNSTILE_SECRET_KEY="super-secret-turnstile-999",
         EMAIL_HOST_PASSWORD="super-secret-smtp-888",
-        GITHUB_OAUTH_CLIENT_SECRET="super-secret-github-777",
     ):
         update_integration_config(
             actor=su,

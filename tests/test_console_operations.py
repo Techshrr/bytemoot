@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 import pytest
 from django.core.mail import get_connection
-from django.core.management import call_command
 from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -66,8 +65,18 @@ def _active_member(username: str, email: str, exp: int = 1000) -> User:
     return u
 
 
-def test_console_security_invites_oauth_and_email_ops():
-    call_command("seed_baseline_data")
+def _seed_basics() -> tuple[Group, Node]:
+    RegistrationPolicy.objects.get_or_create(pk=1)
+    grp, _ = Group.objects.get_or_create(slug="ops-base", defaults={"name": "基础讨论"})
+    node, _ = Node.objects.get_or_create(
+        slug="general",
+        defaults={"group": grp, "name": "综合讨论", "description": "General"},
+    )
+    return grp, node
+
+
+def test_console_security_invites_oauth_and_email_ops(monkeypatch):
+    _seed_basics()
     c, su = _login_reauthed_admin()
 
     # Registration policy -> INVITE_ONLY
@@ -94,10 +103,10 @@ def test_console_security_invites_oauth_and_email_ops():
     assert "BM-" in html_inv
 
     # OAuth save & SMTP self test mail
+    monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_SECRET", "g-sec")
+    monkeypatch.setenv("BYTEMOOT_ALLOW_LOCAL_DIAGNOSTICS", "1")
     with override_settings(
-        GOOGLE_OAUTH_CLIENT_SECRET="g-sec",
         EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
-        BYTEMOOT_ALLOW_LOCAL_DIAGNOSTICS="1",
     ):
         r_oauth = c.post(
             reverse("console:oauth"),
@@ -138,10 +147,9 @@ def test_console_security_invites_oauth_and_email_ops():
 
 
 def test_console_users_economy_nodes_topics_replies_and_reports_ops():
-    call_command("seed_baseline_data")
+    _, node = _seed_basics()
     c, su = _login_reauthed_admin()
     member = _active_member("opsmem", "opsmem@example.test", exp=100)
-    node = Node.objects.first()
 
     # Grant moderator, adjust wallet idempotently
     url_ud = reverse("console:user-detail", kwargs={"user_id": member.pk})
@@ -254,11 +262,10 @@ def test_console_users_economy_nodes_topics_replies_and_reports_ops():
 
 
 def test_console_escrow_versioned_policy_isolation_and_remaining_modules():
-    call_command("seed_baseline_data")
+    _, node = _seed_basics()
     c, su = _login_reauthed_admin()
     seller = _active_member("escsell", "escsell@example.test", exp=1500)
     buyer = _active_member("escbuy", "escbuy@example.test", exp=1500)
-    node = Node.objects.first()
 
     t1 = Topic.objects.create(
         node=node,

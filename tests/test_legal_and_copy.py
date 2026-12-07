@@ -31,8 +31,8 @@ def test_legal_pages_auth_links_and_zero_engineering_jargon():
         assert "LLMs 检索索引" not in html
 
     partners_html = c.get(reverse("partners-directory")).content.decode("utf-8")
-    assert "商家入驻与合作规则" in partners_html
-    assert "商家申请与信息披露规范" in partners_html
+    assert "商家入驻与核验流程表" in partners_html
+    assert "商家信息强制披露规范表" in partners_html
 
     terms_html = c.get(reverse("terms")).content.decode("utf-8")
     assert "服务条款" in terms_html
@@ -131,7 +131,7 @@ def test_standardized_two_column_legal_docs_and_console_topbar_link():
         assert 'class="doc-article"' in html
 
     terms_html = c.get(reverse("terms")).content.decode("utf-8")
-    assert "十、条文修订、可分割性与联系" in terms_html
+    assert "十、条款修订、法律适用与争议解决" in terms_html
     assert "【待运营主体确认】" in terms_html
 
     privacy_html = c.get(reverse("privacy")).content.decode("utf-8")

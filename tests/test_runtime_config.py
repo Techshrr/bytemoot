@@ -66,18 +66,23 @@ def _make_member(username: str, email: str) -> User:
     return u
 
 
-def test_secret_provider_never_exposes_plaintext():
-    with override_settings(TURNSTILE_SECRET_KEY="cf-secret-should-never-echo-xyz"):
-        st = inspect_secret("TURNSTILE_SECRET_KEY", category="INTEGRATION", label="Turnstile")
-        assert st.present is True
-        assert st.source == "SETTINGS"
-        assert "cf-secret-should-never-echo-xyz" not in st.fingerprint
-        assert get_secret_raw_for_integration("TURNSTILE_SECRET_KEY") == (
-            "cf-secret-should-never-echo-xyz"
-        )
+def test_secret_provider_never_exposes_plaintext(monkeypatch):
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "cf-secret-should-never-echo-xyz")
+    st = inspect_secret(
+        "TURNSTILE_SECRET_KEY",
+        category="INTEGRATION",
+        label="Turnstile",
+        setting_name="TURNSTILE_SECRET_KEY",
+    )
+    assert st.present is True
+    assert st.source == "ENV"
+    assert "cf-secret-should-never-echo-xyz" not in repr(st)
+    assert get_secret_raw_for_integration(
+        "TURNSTILE_SECRET_KEY", setting_name="TURNSTILE_SECRET_KEY"
+    ) == ("cf-secret-should-never-echo-xyz")
 
 
-def test_turnstile_precedence_and_all_five_states():
+def test_turnstile_precedence_and_all_five_states(monkeypatch):
     invalidate_runtime_config_cache()
     admin = _make_superuser()
     IntegrationConfig.objects.get_or_create(pk=1)
@@ -92,6 +97,7 @@ def test_turnstile_precedence_and_all_five_states():
         assert cfg.enabled is False
         assert cfg.source == "DEPLOY_OVERRIDE"
 
+    monkeypatch.delenv("TURNSTILE_SECRET_KEY", raising=False)
     with override_settings(
         TURNSTILE_ENABLED=None,
         TURNSTILE_SITE_KEY="",
@@ -99,9 +105,7 @@ def test_turnstile_precedence_and_all_five_states():
         DEBUG=False,
     ):
         invalidate_runtime_config_cache()
-        update_integration_config(
-            actor=admin,
-            reason="Enable turnstile without secret",
+        IntegrationConfig.objects.filter(pk=1).update(
             turnstile_enabled=True,
             turnstile_site_key="0xDBSITE",
             turnstile_hostnames="example.com",
@@ -117,15 +121,14 @@ def test_turnstile_precedence_and_all_five_states():
         DEBUG=False,
     ):
         invalidate_runtime_config_cache()
-        update_integration_config(
-            actor=admin,
-            reason="Empty site key triggers misconfigured",
+        IntegrationConfig.objects.filter(pk=1).update(
             turnstile_enabled=True,
             turnstile_site_key="",
             turnstile_hostnames="example.com",
         )
         assert effective_turnstile_config().status == STATE_MISCONFIGURED
 
+        invalidate_runtime_config_cache()
         update_integration_config(
             actor=admin,
             reason="Set valid hostname and site key",
@@ -240,48 +243,44 @@ def test_smtp_runtime_override_and_dynamic_connection():
 
         dummy_conn = get_connection("django.core.mail.backends.locmem.EmailBackend")
         with patch("apps.notifications.mail.get_connection", return_value=dummy_conn) as m_conn:
-            MailService.send_email(
-                recipient="user@example.test",
-                subject="Runtime test",
-                body="Hello runtime SMTP",
-            )
+            MailService.send_login_code("user@example.test", "123456")
             assert m_conn.called is True
 
 
-def test_oauth_runtime_list_apps_and_disable_preserves_existing_identities():
+def test_oauth_runtime_list_apps_and_disable_preserves_existing_identities(monkeypatch):
     invalidate_runtime_config_cache()
     admin = _make_superuser("oadmin", "oadmin@example.test")
     member = _make_member("ghlinked", "ghlinked@example.test")
     SocialAccount.objects.create(user=member, provider="github", uid="99887766")
 
-    with override_settings(GITHUB_OAUTH_CLIENT_SECRET="gh-secret-runtime-123"):
-        update_integration_config(
-            actor=admin,
-            reason="Configure GitHub OAuth",
-            github_oauth_enabled=True,
-            github_client_id="gh-client-runtime-abc",
-        )
-        providers = effective_oauth_providers()
-        assert "github" in providers
-        assert providers["github"]["APP"]["client_id"] == "gh-client-runtime-abc"
+    monkeypatch.setenv("GITHUB_OAUTH_CLIENT_SECRET", "gh-secret-runtime-123")
+    update_integration_config(
+        actor=admin,
+        reason="Configure GitHub OAuth",
+        github_oauth_enabled=True,
+        github_client_id="gh-client-runtime-abc",
+    )
+    providers = effective_oauth_providers()
+    assert "github" in providers
+    assert providers["github"]["APP"]["client_id"] == "gh-client-runtime-abc"
 
-        adapter = ClosedSocialAccountAdapter()
-        apps = adapter.list_apps(None, provider="github")
-        assert len(apps) == 1
-        assert apps[0].client_id == "gh-client-runtime-abc"
+    adapter = ClosedSocialAccountAdapter()
+    apps = adapter.list_apps(None, provider="github")
+    assert len(apps) == 1
+    assert apps[0].client_id == "gh-client-runtime-abc"
 
-        # Turning provider off blocks new start flow (404) while keeping bound SocialAccount intact.
-        update_integration_config(
-            actor=admin,
-            reason="Disable GitHub OAuth starts",
-            github_oauth_enabled=False,
-            github_client_id="gh-client-runtime-abc",
-        )
-        assert oauth_provider_status("github")["status"] == STATE_DISABLED
-        assert SocialAccount.objects.filter(user=member, provider="github").exists()
-        c = Client()
-        resp = c.get(reverse("oauth-start", kwargs={"provider": "github"}))
-        assert resp.status_code == 404
+    # Turning provider off blocks new start flow (404) while keeping bound SocialAccount intact.
+    update_integration_config(
+        actor=admin,
+        reason="Disable GitHub OAuth starts",
+        github_oauth_enabled=False,
+        github_client_id="gh-client-runtime-abc",
+    )
+    assert oauth_provider_status("github")["status"] == STATE_DISABLED
+    assert SocialAccount.objects.filter(user=member, provider="github").exists()
+    c = Client()
+    resp = c.get(reverse("oauth-start", kwargs={"provider": "github"}))
+    assert resp.status_code == 404
 
 
 def test_maintenance_mode_blocks_members_allows_active_superuser_console():

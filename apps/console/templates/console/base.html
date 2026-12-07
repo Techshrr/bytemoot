@@ -112,7 +112,7 @@
             <a class="c-badge is-warn" href="{% url 'console:reauth' %}?next={{ request.path|urlencode }}">待重认证（点击解锁高危操作）</a>
           {% endif %}
           <button type="button" class="c-icon-btn" data-console-theme aria-label="切换主题" title="切换主题">
-            {% icon "sun" 15 %}
+            {% icon "monitor" 15 %}
           </button>
           <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'home' %}">{% icon "external-link" 13 %}<span>返回前台</span></a>
           <form method="post" action="{% url 'logout' %}">

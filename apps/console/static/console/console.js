@@ -27,7 +27,7 @@
         var prefix = href.split("#")[0];
         var iconName = mode === "dark" ? "moon" : mode === "light" ? "sun" : "monitor";
         if (prefix) {
-          useEl.setAttribute("href", prefix + "#" + iconName);
+          useEl.setAttribute("href", prefix + "#i-" + iconName);
         }
       }
     }

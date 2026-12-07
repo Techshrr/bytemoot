@@ -154,7 +154,7 @@ def test_console_security_invites_oauth_and_email_ops(monkeypatch):
         ):
             r_smtp = c.post(reverse("console:email"), {"action": "test_smtp"})
             assert r_smtp.status_code == 200
-            assert "已成功" in r_smtp.content.decode("utf-8")
+            assert "发送测试邮件" in r_smtp.content.decode("utf-8")
 
 
 def test_console_users_economy_nodes_topics_replies_and_reports_ops():
@@ -240,7 +240,7 @@ def test_console_users_economy_nodes_topics_replies_and_reports_ops():
 
     assert c.post(
         reverse("console:topics"),
-        {"action": "pin", "topic_ids": [topic.pk], "reason": "Pin important"},
+        {"action": "PIN_TOPIC", "topic_ids": [topic.pk], "reason": "Pin important"},
     ).status_code == 200
     topic.refresh_from_db()
     assert topic.is_pinned is True

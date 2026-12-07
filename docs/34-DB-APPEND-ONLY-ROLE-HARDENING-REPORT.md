@@ -80,15 +80,55 @@
 
 ### 4.1 授权 Staging（`202.182.108.7`）数据库角色分离与正负向实测
 
-- *待 Staging 加固与验证执行完成后填入实测 `pg_roles` / `pg_tables` / `pg_auth_members` 与正负向 SQL 验证实况输出（不含任何密钥或口令）。*
+- 实施流程：
+  1. 在 `/etc/bytemoot-staging/secrets/` 下生成独立口令文件 `db_app_password`、`db_migrator_password`、`db_audit_password`（权限 `0444`，目录权限 `0700`，全程零口令打印）；
+  2. 执行 `bash deploy/pg-harden-roles.sh --env-file .env.staging` 初始化角色分离与对象所有权转移；
+  3. 使用 `compose.db-roles.yaml` 的 `--profile migration` 一次性 `migrator` 服务（身份 `bytemoot_migrator`）执行 `python manage.py migrate --noinput`，成功应用 `siteconfig.0008_harden_append_only_changelog_trigger`、`economy.0004_harden_append_only_ledger_trigger`、`escrow.0004_harden_append_only_escrow_event_trigger`；
+  4. 二次幂等运行 `deploy/pg-harden-roles.sh --env-file .env.staging`，使用 `compose.db-roles.yaml` 叠加重建 `web` 与 `notification-worker`。
+- Web 容器运行时隔离核查：
+  - `/run/secrets/` 仅挂载 `db_app_password`、`django_secret_key`、`invitation_code_key`、`invitation_email_key`、`r2_access_key_id`、`r2_secret_access_key`、`redis_password`，不存在 `db_password` 或 `db_migrator_password`；
+  - Django 运行时连接查询返回：`('bytemoot_app', 'bytemoot_app', False, False, False)`（即 `session_user = bytemoot_app`，`current_user = bytemoot_app`，非 `bytemoot_audit_maintenance`、`bytemoot_schema_owner`、`bytemoot_migrator` 成员）。
+- 实测 PostgreSQL `pg_roles` / `pg_tables` / `pg_proc` 状态：
+
+| 角色 / 对象 | 关键权限 / 所有者实测值 |
+| --- | --- |
+| `bytemoot_app` | `rolsuper=f`, `rolcreaterole=f`, `rolcreatedb=f`, `rolcanlogin=t`, `rolinherit=f`, `rolbypassrls=f` |
+| `bytemoot_schema_owner` | `rolsuper=f`, `rolcreaterole=f`, `rolcreatedb=f`, `rolcanlogin=f`, `rolinherit=f`, `rolbypassrls=f` |
+| `bytemoot_audit_maintenance` | `rolsuper=f`, `rolcreaterole=f`, `rolcreatedb=f`, `rolcanlogin=f`, `rolinherit=f`, `rolbypassrls=f` |
+| `bytemoot_audit_operator` | `rolsuper=f`, `rolcreaterole=f`, `rolcreatedb=f`, `rolcanlogin=t`, `rolinherit=t`, `rolbypassrls=f` |
+| `bytemoot_migrator` | `rolsuper=f`, `rolcreaterole=f`, `rolcreatedb=f`, `rolcanlogin=t`, `rolinherit=t`, `rolbypassrls=f` |
+| 三张防篡改审计表 (`siteconfig_change_log` / `escrow_event` / `economy_ledger`) | `tableowner = bytemoot_schema_owner` |
+| 四个防护函数 (`bytemoot_is_audit_maintenance_authorized` 及三表 guard 触发器函数) | `owner = bytemoot_schema_owner` |
+
+- 负向与正向边界实测结果（Staging）：
+  - `bytemoot_app` 执行 `SET LOCAL bytemoot.allow_audit_maintenance = 'on'` 后尝试 `UPDATE` 或 `DELETE public.siteconfig_change_log` -> `ERROR: permission denied for table siteconfig_change_log`；
+  - `bytemoot_app` 执行 `TRUNCATE public.economy_ledger` -> `ERROR: permission denied for table economy_ledger`；
+  - `bytemoot_app` 执行 `SET ROLE bytemoot_audit_maintenance` / `SET ROLE bytemoot_schema_owner` -> `ERROR: permission denied to set role ...`；
+  - `bytemoot_app` 执行 `ALTER TABLE public.siteconfig_change_log DISABLE TRIGGER ALL` -> `ERROR: must be owner of table siteconfig_change_log`；
+  - `bytemoot_app` 尝试在 `pg_temp` 构造同名函数绕过 -> `ERROR: permission denied to create temporary tables in database "bytemoot"`；
+  - `bytemoot_audit_operator` 未设置事务 GUC 直接 `DELETE` -> `ERROR: siteconfig_change_log is append-only (operation DELETE forbidden)`；
+  - `bytemoot_audit_operator` 在同一事务内执行 `SET LOCAL bytemoot.allow_audit_maintenance = 'on'` 后 `DELETE 1`，并以 `ROLLBACK` 干净回滚，零修改线上数据。
 
 ### 4.2 GitHub Actions CI 回归记录
 
-- *待推送并实跑全部 3 条 CI Workflow 完成后填入精确 Run ID 与实测输出指标。*
+针对核心代码修复提交 `81180e9`（`feat/ui-vercel-geek`），全部 3 条 CI Workflow 均以 `success` 通过：
+
+| Workflow 名称 | Run ID | 结果 | 核心验证产出 |
+| --- | --- | --- | --- |
+| `Specification baseline check` | `47943738445` | `success` | `SPEC CHECK PASS: 28 docs; 38 tables; 380 fields; 76 test cases; links/guidance present` |
+| `Docker infrastructure static checks` | `47943738399` | `success` | `DOCKER STRUCTURE PASS: required files, isolation and release guards present`；`check_compose_network.py --tls --oauth --mail --r2 --pitr --db-roles` 四组配置检查全部通过 |
+| `Application foundation` (`application` Job) | `47943738419` (`147063659234`) | `success` | `314 passed, 4 skipped, 1 warning in 29.16s`（含 9 场景 PostgreSQL 隔离与负向防篡改单测与全 20 路由 UX 文案单测）；性能基准 `4 passed, 1 warning in 37.62s`；逻辑备份恢复演练 `Restore drill passed in 7.34s after dump creation.`；PITR 演练 `PITR passed in 1.59s from recovery startup (role memberships intact).`；`pip-audit` `No known vulnerabilities found`；Trivy OS `debian 13.8` 高危/严重漏洞 `0` |
+| `Application foundation` (`e2e-playwright` Job) | `47943738419` (`147063659746`) | `success` | `E2E PASS: chromium` / `firefox` / `webkit`，`ALL PLAYWRIGHT E2E ENGINES PASSED: chromium, firefox, webkit`（覆盖全部 20 条 `/console/*` 路由） |
 
 ### 4.3 Staging 全量 20 路由真实浏览器验收截图清单
 
-- *待全 20 个管理路由桌面及关键页面深浅色/移动端截图生成与视觉复核完成后填入索引表。*
+使用 Chromium 针对 `https://202.182.108.7` 完成全量 20 条后台管理路由桌面端浅色（`1280x800`）、8 条核心页面桌面端深色（`1280x800`）及移动端（`375x812` 与 `320x568`）真实浏览器遍历，输出摘要：`totalRoutes: 20`、`consoleErrors: []`、`pageErrors: []`、`httpErrors: []`、`overflow320: false`、`routesWithIssues: []`。验收用临时超级管理员在结束后立即删除并核实 `CLEANUP_DELETED=1`、`USER_COUNT_AFTER=2`。
+
+所有 37 张验收截图保存在会话产物目录 `staging-rc4-p2-screenshots/`，清单如下：
+- **桌面浅色全覆盖（20 张）**：`01-dashboard-light.png`、`02-reauth-light.png`、`03-settings-light.png`、`04-security-light.png`、`05-oauth-light.png`、`06-email-light.png`、`07-users-light.png`、`08-user-detail-light.png`、`09-economy-light.png`、`10-nodes-light.png`、`11-topics-light.png`、`12-replies-light.png`、`13-reports-light.png`、`14-escrow-light.png`、`15-lotteries-light.png`、`16-media-light.png`、`17-announcements-light.png`、`18-directory-light.png`、`19-audit-light.png`、`20-system-light.png`。
+- **桌面深色关键页面（8 张）**：`01-dashboard-dark.png`、`04-security-dark.png`、`05-oauth-dark.png`、`06-email-dark.png`、`07-users-dark.png`、`14-escrow-dark.png`、`19-audit-dark.png`、`20-system-dark.png`。
+- **移动端窄屏关键页面（9 张）**：`01-dashboard-mobile-320.png`、`01-dashboard-mobile-375.png`、`04-security-mobile-375.png`、`05-oauth-mobile-375.png`、`06-email-mobile-375.png`、`07-users-mobile-375.png`、`14-escrow-mobile-375.png`、`19-audit-mobile-375.png`、`20-system-mobile-375.png`。
+- 视觉复核确认：`.c-badge` 增加 `white-space: nowrap` 后 375px 窄屏状态徽章单行展示不再断字；深/浅色对比度正常；「技术详情」折叠区默认收起，界面术语统一且无内部工程代号外露。
 
 ---
 

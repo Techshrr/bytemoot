@@ -82,20 +82,22 @@ fi
   exit 1
 }
 
-read_secret_trimmed() {
-  local path="$1"
-  [[ -s "$path" ]] || {
-    echo "ERROR: required secret file missing or empty: ${path}" >&2
-    exit 1
-  }
-  tr -d '\r\n' < "$path"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
+command -v "$PYTHON_BIN" >/dev/null 2>&1 || {
+  echo "ERROR: ${PYTHON_BIN} is required to derive SCRAM-SHA-256 verifiers without passing passwords via SQL or argv." >&2
+  exit 1
 }
 
-APP_PW="$(read_secret_trimmed "${SECRETS_DIR}/db_app_password")"
-MIG_PW="$(read_secret_trimmed "${SECRETS_DIR}/db_migrator_password")"
-AUDIT_PW=""
+for req_secret in "${SECRETS_DIR}/db_app_password" "${SECRETS_DIR}/db_migrator_password"; do
+  [[ -s "$req_secret" ]] || {
+    echo "ERROR: required secret file missing or empty: ${req_secret}" >&2
+    exit 1
+  }
+done
+
+AUDIT_SECRET_PATH=""
 if [[ -s "${SECRETS_DIR}/db_audit_password" ]]; then
-  AUDIT_PW="$(tr -d '\r\n' < "${SECRETS_DIR}/db_audit_password")"
+  AUDIT_SECRET_PATH="${SECRETS_DIR}/db_audit_password"
 fi
 
 if [[ "$APP_ROLE" == "$PG_SUPERUSER" || "$MIGRATOR_ROLE" == "$PG_SUPERUSER" || "$APP_ROLE" == "$MIGRATOR_ROLE" ]]; then
@@ -105,34 +107,73 @@ fi
 
 echo "Hardening PostgreSQL roles and least-privilege grants on database '${DB_NAME}'..."
 
-docker exec -i "$CONTAINER_ID" psql \
-  -U "$PG_SUPERUSER" \
-  -d "$DB_NAME" \
-  -v ON_ERROR_STOP=1 \
-  -v db_name="$DB_NAME" \
-  -v schema_owner="$SCHEMA_OWNER_ROLE" \
-  -v migrator_role="$MIGRATOR_ROLE" \
-  -v app_role="$APP_ROLE" \
-  -v audit_maint="$AUDIT_MAINT_ROLE" \
-  -v audit_op="$AUDIT_OP_ROLE" \
-  -v app_pw="$APP_PW" \
-  -v mig_pw="$MIG_PW" \
-  -v audit_pw="$AUDIT_PW" \
-  -q <<'SQL'
-BEGIN;
+{
+"$PYTHON_BIN" - "${SECRETS_DIR}/db_app_password" "${SECRETS_DIR}/db_migrator_password" "$AUDIT_SECRET_PATH" <<'PY'
+import base64
+import hashlib
+import hmac
+import secrets
+import sys
+import unicodedata
 
-\o /dev/null
-SELECT pg_catalog.set_config('bytemoot._pw_app', :'app_pw', true);
-SELECT pg_catalog.set_config('bytemoot._pw_mig', :'mig_pw', true);
-SELECT pg_catalog.set_config('bytemoot._pw_audit', :'audit_pw', true);
+
+def build_scram_sha256_verifier(secret_path: str, iterations: int = 4096) -> str:
+    with open(secret_path, "r", encoding="utf-8") as fh:
+        raw = fh.read().rstrip("\r\n")
+    if not raw:
+        raise SystemExit(f"ERROR: secret file is empty: {secret_path}")
+    normalized = unicodedata.normalize("NFKC", raw).encode("utf-8")
+    salt = secrets.token_bytes(16)
+    salted_password = hashlib.pbkdf2_hmac("sha256", normalized, salt, iterations, dklen=32)
+    client_key = hmac.new(salted_password, b"Client Key", hashlib.sha256).digest()
+    stored_key = hashlib.sha256(client_key).digest()
+    server_key = hmac.new(salted_password, b"Server Key", hashlib.sha256).digest()
+    return (
+        f"SCRAM-SHA-256${iterations}:{base64.b64encode(salt).decode('ascii')}"
+        f"${base64.b64encode(stored_key).decode('ascii')}:{base64.b64encode(server_key).decode('ascii')}"
+    )
+
+
+app_path, mig_path, audit_path = sys.argv[1:4]
+rows = [
+    ("app", build_scram_sha256_verifier(app_path)),
+    ("migrator", build_scram_sha256_verifier(mig_path)),
+]
+if audit_path:
+    rows.append(("audit", build_scram_sha256_verifier(audit_path)))
+
+sys.stdout.write(
+    """BEGIN;
+SET LOCAL log_statement = 'none';
+SET LOCAL log_min_duration_statement = -1;
+
+\\o /dev/null
 SELECT pg_catalog.set_config('bytemoot._db_name', :'db_name', true);
 SELECT pg_catalog.set_config('bytemoot._schema_owner', :'schema_owner', true);
 SELECT pg_catalog.set_config('bytemoot._migrator_role', :'migrator_role', true);
 SELECT pg_catalog.set_config('bytemoot._app_role', :'app_role', true);
 SELECT pg_catalog.set_config('bytemoot._audit_maint', :'audit_maint', true);
 SELECT pg_catalog.set_config('bytemoot._audit_op', :'audit_op', true);
-\o
+\\o
 
+CREATE TEMP TABLE pg_temp._bytemoot_role_creds (
+    slot text PRIMARY KEY,
+    verifier text NOT NULL
+) ON COMMIT DROP;
+
+COPY pg_temp._bytemoot_role_creds (slot, verifier) FROM STDIN WITH (FORMAT text);
+"""
+)
+for slot, verifier in rows:
+    sys.stdout.write(f"{slot}\t{verifier}\n")
+
+sys.stdout.write(
+    """\\.
+
+"""
+)
+PY
+cat <<'SQL'
 DO $$
 DECLARE
     v_db          text := pg_catalog.current_setting('bytemoot._db_name');
@@ -141,11 +182,15 @@ DECLARE
     v_app         text := pg_catalog.current_setting('bytemoot._app_role');
     v_audit_maint text := pg_catalog.current_setting('bytemoot._audit_maint');
     v_audit_op    text := pg_catalog.current_setting('bytemoot._audit_op');
-    v_app_pw      text := pg_catalog.current_setting('bytemoot._pw_app');
-    v_mig_pw      text := pg_catalog.current_setting('bytemoot._pw_mig');
-    v_audit_pw    text := pg_catalog.current_setting('bytemoot._pw_audit');
-    rec           record;
+    v_app_verifier   text;
+    v_mig_verifier   text;
+    v_audit_verifier text;
+    rec              record;
 BEGIN
+    SELECT verifier INTO v_app_verifier FROM pg_temp._bytemoot_role_creds WHERE slot = 'app';
+    SELECT verifier INTO v_mig_verifier FROM pg_temp._bytemoot_role_creds WHERE slot = 'migrator';
+    SELECT verifier INTO v_audit_verifier FROM pg_temp._bytemoot_role_creds WHERE slot = 'audit';
+    v_audit_verifier := COALESCE(v_audit_verifier, '');
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_owner) THEN
         EXECUTE format('CREATE ROLE %I NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS', v_owner);
     ELSE
@@ -161,32 +206,32 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_migrator) THEN
         EXECUTE format(
             'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS PASSWORD %L',
-            v_migrator, v_mig_pw
+            v_migrator, v_mig_verifier
         );
     ELSE
         EXECUTE format(
             'ALTER ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS PASSWORD %L',
-            v_migrator, v_mig_pw
+            v_migrator, v_mig_verifier
         );
     END IF;
 
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_app) THEN
         EXECUTE format(
             'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
-            v_app, v_app_pw
+            v_app, v_app_verifier
         );
     ELSE
         EXECUTE format(
             'ALTER ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
-            v_app, v_app_pw
+            v_app, v_app_verifier
         );
     END IF;
 
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_audit_op) THEN
-        IF v_audit_pw <> '' THEN
+        IF v_audit_verifier <> '' THEN
             EXECUTE format(
                 'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS PASSWORD %L',
-                v_audit_op, v_audit_pw
+                v_audit_op, v_audit_verifier
             );
         ELSE
             EXECUTE format(
@@ -195,10 +240,10 @@ BEGIN
             );
         END IF;
     ELSE
-        IF v_audit_pw <> '' THEN
+        IF v_audit_verifier <> '' THEN
             EXECUTE format(
                 'ALTER ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS PASSWORD %L',
-                v_audit_op, v_audit_pw
+                v_audit_op, v_audit_verifier
             );
         ELSE
             EXECUTE format(
@@ -320,13 +365,20 @@ BEGIN
 END
 $$;
 
-\o /dev/null
-SELECT pg_catalog.set_config('bytemoot._pw_app', '', true);
-SELECT pg_catalog.set_config('bytemoot._pw_mig', '', true);
-SELECT pg_catalog.set_config('bytemoot._pw_audit', '', true);
-\o
-
+TRUNCATE TABLE pg_temp._bytemoot_role_creds;
 COMMIT;
 SQL
+} | docker exec -i "$CONTAINER_ID" psql \
+    -X \
+    -U "$PG_SUPERUSER" \
+    -d "$DB_NAME" \
+    -v ON_ERROR_STOP=1 \
+    -v db_name="$DB_NAME" \
+    -v schema_owner="$SCHEMA_OWNER_ROLE" \
+    -v migrator_role="$MIGRATOR_ROLE" \
+    -v app_role="$APP_ROLE" \
+    -v audit_maint="$AUDIT_MAINT_ROLE" \
+    -v audit_op="$AUDIT_OP_ROLE" \
+    -q
 
 echo "POSTGRES ROLE HARDENING COMPLETE (4-role separation applied; zero credentials printed)."

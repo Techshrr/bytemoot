@@ -76,19 +76,30 @@
             <td>SMTP 邮件发送服务</td>
             <td><span class="c-badge is-{{ integrations.smtp.status|status_tone }}">{{ integrations.smtp.status|status_label }}</span></td>
             <td>{{ integrations.smtp.source|source_label }}</td>
-            <td>{% if integrations.smtp.host %}<span class="mono">{{ integrations.smtp.host }}:{{ integrations.smtp.port }}</span> · {% endif %}{{ integrations.smtp.reason }}</td>
+            <td>{{ integrations.smtp.reason }}</td>
             <td><a href="{% url 'console:email' %}">配置与发送测试邮件</a></td>
           </tr>
           <tr>
             <td>文件与图片存储</td>
             <td><span class="c-badge is-{% if integrations.storage_is_r2 %}success{% else %}neutral{% endif %}">{% if integrations.storage_is_r2 %}Cloudflare R2{% else %}本地存储{% endif %}</span></td>
             <td>由服务器统一管理</td>
-            <td>{{ integrations.storage_backend|storage_backend_label }}{% if integrations.r2_bucket %}（存储桶：{{ integrations.r2_bucket }}）{% endif %}</td>
+            <td>{{ integrations.storage_backend|storage_backend_label }}</td>
             <td><a href="{% url 'console:media' %}">查看与巡检</a></td>
           </tr>
         </tbody>
       </table>
     </div>
+    <details class="c-tech-details">
+      <summary>技术详情（服务端连接与存储参数）</summary>
+      <div class="c-tech-body">
+        <div class="c-kv"><span>SMTP 主机与端口</span><span class="mono">{% if integrations.smtp.host %}{{ integrations.smtp.host }}:{{ integrations.smtp.port }}{% else %}未设置{% endif %}</span></div>
+        <div class="c-kv"><span>默认发件人地址</span><span class="mono">{{ integrations.smtp.from_email|default:"-" }}</span></div>
+        <div class="c-kv"><span>文件存储驱动</span><span class="mono">{{ integrations.storage_backend|default:"local" }}</span></div>
+        {% if integrations.r2_bucket %}
+          <div class="c-kv"><span>Cloudflare R2 存储桶</span><span class="mono">{{ integrations.r2_bucket }}</span></div>
+        {% endif %}
+      </div>
+    </details>
   </section>
 
   <div class="c-grid-2">

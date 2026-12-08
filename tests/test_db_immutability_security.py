@@ -381,3 +381,59 @@ def test_postgres_role_separation_and_negative_tamper_boundaries():
                 cur.execute(f"DROP ROLE IF EXISTS {rname}")
             if created_maint_role:
                 cur.execute("DROP ROLE IF EXISTS bytemoot_audit_maintenance")
+
+
+def test_scram_sha256_verifier_copy_stdin_authenticates_real_postgres_role():
+    """SCRAM-SHA-256 verifiers streamed via COPY STDIN authenticate real psycopg logins."""
+    import base64
+    import hashlib
+    import hmac
+    import unicodedata
+
+    raw_pw = secrets.token_hex(32)
+    normalized = unicodedata.normalize("NFKC", raw_pw).encode("utf-8")
+    salt = secrets.token_bytes(16)
+    salted = hashlib.pbkdf2_hmac("sha256", normalized, salt, 4096, dklen=32)
+    client_key = hmac.new(salted, b"Client Key", hashlib.sha256).digest()
+    stored_key = hashlib.sha256(client_key).digest()
+    server_key = hmac.new(salted, b"Server Key", hashlib.sha256).digest()
+    verifier = (
+        f"SCRAM-SHA-256$4096:{base64.b64encode(salt).decode('ascii')}"
+        f"${base64.b64encode(stored_key).decode('ascii')}:{base64.b64encode(server_key).decode('ascii')}"
+    )
+
+    role_name = "bytemoot_test_scram"
+    with connection.cursor() as cur:
+        cur.execute(f"DROP ROLE IF EXISTS {role_name}")
+        cur.execute(
+            "CREATE TEMP TABLE pg_temp._test_role_creds "
+            "(slot text PRIMARY KEY, verifier text NOT NULL) ON COMMIT DROP"
+        )
+        with cur.copy("COPY pg_temp._test_role_creds (slot, verifier) FROM STDIN") as copy:
+            copy.write_row(("scram", verifier))
+        cur.execute(
+            f"""
+            DO $$
+            DECLARE v text;
+            BEGIN
+                SELECT verifier INTO v FROM pg_temp._test_role_creds WHERE slot = 'scram';
+                EXECUTE format(
+                    'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB '
+                    'NOCREATEROLE NOINHERIT PASSWORD %L',
+                    '{role_name}', v
+                );
+            END
+            $$;
+            """
+        )
+
+    try:
+        with _open_role_conn(role_name, raw_pw) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT current_user, session_user")
+                assert cur.fetchone() == (role_name, role_name)
+        with pytest.raises(psycopg.OperationalError):
+            _open_role_conn(role_name, "wrong-password-should-fail")
+    finally:
+        with connection.cursor() as cur:
+            cur.execute(f"DROP ROLE IF EXISTS {role_name}")

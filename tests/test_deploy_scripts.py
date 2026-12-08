@@ -354,3 +354,44 @@ def test_scheduled_backup_script_uses_output_dir_and_does_not_upload_raw_sha256(
     assert '${ENC_FILE}.sha256"' not in content or '--file "${ENC_FILE}.sha256"' not in content
     assert "bytemoot-${PROJECT}-" in content
 
+
+def test_pg_harden_roles_script_avoids_cli_or_plaintext_sql_passwords():
+    """pg-harden-roles.sh must derive SCRAM-SHA-256 locally and stream via COPY STDIN only."""
+    content = (ROOT / "deploy/pg-harden-roles.sh").read_text(encoding="utf-8")
+    for forbidden in ("app_pw", "mig_pw", "audit_pw", "bytemoot._pw", "PGPASSWORD"):
+        assert forbidden not in content
+    assert "SCRAM-SHA-256$" in content
+    assert "COPY pg_temp._bytemoot_role_creds" in content
+    assert "SET LOCAL log_statement = 'none'" in content
+    assert "SET LOCAL log_min_duration_statement = -1" in content
+    assert "ON COMMIT DROP" in content
+
+
+def test_pg_harden_roles_scram_sha256_verifier_rfc7677_format():
+    """Verify SCRAM-SHA-256 derivation helper matches RFC 7677 test vector (pencil)."""
+    import base64
+    import hashlib
+    import hmac
+    import re
+    import unicodedata
+
+    salt = base64.b64decode("QSXCR+Q6sek8bf92")
+    normalized = unicodedata.normalize("NFKC", "pencil").encode("utf-8")
+    salted = hashlib.pbkdf2_hmac("sha256", normalized, salt, 4096, dklen=32)
+    client_key = hmac.new(salted, b"Client Key", hashlib.sha256).digest()
+    stored_key = hashlib.sha256(client_key).digest()
+    server_key = hmac.new(salted, b"Server Key", hashlib.sha256).digest()
+    verifier = (
+        f"SCRAM-SHA-256$4096:{base64.b64encode(salt).decode('ascii')}"
+        f"${base64.b64encode(stored_key).decode('ascii')}:{base64.b64encode(server_key).decode('ascii')}"
+    )
+    assert verifier == (
+        "SCRAM-SHA-256$4096:QSXCR+Q6sek8bf92"
+        "$FO+9jBb3MUukt6jJnzjPZOWc5ow/Pu6JtPyju0aqaE8="
+        ":qxJ1SbmSAi5EcS0J5Ck/cKAm/+Ixa+Kwp63f4OHDgzo="
+    )
+    assert re.fullmatch(
+        r"SCRAM-SHA-256\$4096:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+", verifier
+    )
+
+

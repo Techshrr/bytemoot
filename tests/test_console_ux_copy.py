@@ -209,10 +209,15 @@ def test_all_console_pages_use_unified_chinese_copy_and_hide_engineering_jargon(
         for rx in BANNED_VISIBLE_REGEXES:
             assert not rx.search(visible), f"Found banned regex {rx.pattern!r} on {url}"
 
-    # Verify required user-centric Chinese copy across key pages.
+    # Verify required user-centric Chinese copy across key pages and confirm
+    # technical endpoint/bucket metadata stays collapsed inside c-tech-details.
+    dash_raw = c.get(reverse("console:dashboard")).content.decode("utf-8")
     dash = rendered["console:dashboard"]
     for phrase in ("第三方服务状态", "最近的管理操作记录", "邮件发送队列"):
         assert phrase in dash, f"Missing {phrase!r} on dashboard"
+    assert "localhost:587" not in dash
+    assert "技术详情" in dash_raw
+    assert "localhost:587" in dash_raw
 
     sec = rendered["console:security"]
     for phrase in (

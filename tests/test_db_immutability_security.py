@@ -6,7 +6,7 @@ import secrets
 
 import psycopg
 import pytest
-from django.db import connection
+from django.db import connection, transaction
 
 from apps.accounts.models import User
 from apps.accounts.services import RegistrationService
@@ -403,29 +403,30 @@ def test_scram_sha256_verifier_copy_stdin_authenticates_real_postgres_role():
     )
 
     role_name = "bytemoot_test_scram"
-    with connection.cursor() as cur:
-        cur.execute(f"DROP ROLE IF EXISTS {role_name}")
-        cur.execute(
-            "CREATE TEMP TABLE pg_temp._test_role_creds "
-            "(slot text PRIMARY KEY, verifier text NOT NULL) ON COMMIT DROP"
-        )
-        with cur.copy("COPY pg_temp._test_role_creds (slot, verifier) FROM STDIN") as copy:
-            copy.write_row(("scram", verifier))
-        cur.execute(
-            f"""
-            DO $$
-            DECLARE v text;
-            BEGIN
-                SELECT verifier INTO v FROM pg_temp._test_role_creds WHERE slot = 'scram';
-                EXECUTE format(
-                    'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB '
-                    'NOCREATEROLE NOINHERIT PASSWORD %L',
-                    '{role_name}', v
-                );
-            END
-            $$;
-            """
-        )
+    with transaction.atomic():
+        with connection.cursor() as cur:
+            cur.execute(f"DROP ROLE IF EXISTS {role_name}")
+            cur.execute(
+                "CREATE TEMP TABLE pg_temp._test_role_creds "
+                "(slot text PRIMARY KEY, verifier text NOT NULL) ON COMMIT DROP"
+            )
+            with cur.copy("COPY pg_temp._test_role_creds (slot, verifier) FROM STDIN") as copy:
+                copy.write_row(("scram", verifier))
+            cur.execute(
+                f"""
+                DO $$
+                DECLARE v text;
+                BEGIN
+                    SELECT verifier INTO v FROM pg_temp._test_role_creds WHERE slot = 'scram';
+                    EXECUTE format(
+                        'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB '
+                        'NOCREATEROLE NOINHERIT PASSWORD %L',
+                        '{role_name}', v
+                    );
+                END
+                $$;
+                """
+            )
 
     try:
         with _open_role_conn(role_name, raw_pw) as conn:

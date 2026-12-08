@@ -9,10 +9,53 @@ class Topic(models.Model):
         HIDDEN = "HIDDEN"
         DELETED = "DELETED"
 
+    class Kind(models.TextChoices):
+        DISCUSSION = "DISCUSSION", "讨论"
+        BENCHMARK = "BENCHMARK", "测评/跑分"
+        ROUTE = "ROUTE", "线路/探针"
+        GUIDE = "GUIDE", "教程"
+        HELP = "HELP", "求助"
+        TRADE_SELL = "TRADE_SELL", "出售"
+        TRADE_BUY = "TRADE_BUY", "求购"
+        TRADE_GROUP = "TRADE_GROUP", "拼车"
+        PROMO = "PROMO", "推广"
+        LOTTERY = "LOTTERY", "抽奖"
+
+    class ResolutionStatus(models.TextChoices):
+        OPEN = "OPEN", "进行中"
+        IN_PROGRESS = "IN_PROGRESS", "交易中"
+        COMPLETED = "COMPLETED", "已成交"
+        SOLVED = "SOLVED", "已解决"
+
+    class ReadPermission(models.TextChoices):
+        PUBLIC = "PUBLIC", "公开可见"
+        LOGIN = "LOGIN", "登录可见"
+        REPLY = "REPLY", "回复后可见"
+        LEVEL = "LEVEL", "指定等级可见"
+
     node = models.ForeignKey("nodes.Node", on_delete=models.RESTRICT, related_name="topics")
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.RESTRICT)
     title = models.CharField(max_length=180)
     body_md = models.TextField()
+    kind = models.CharField(
+        max_length=16,
+        choices=Kind,
+        default=Kind.DISCUSSION,
+        db_default=Kind.DISCUSSION,
+    )
+    resolution_status = models.CharField(
+        max_length=16,
+        choices=ResolutionStatus,
+        default=ResolutionStatus.OPEN,
+        db_default=ResolutionStatus.OPEN,
+    )
+    read_permission = models.CharField(
+        max_length=16,
+        choices=ReadPermission,
+        default=ReadPermission.PUBLIC,
+        db_default=ReadPermission.PUBLIC,
+    )
+    min_read_level = models.SmallIntegerField(default=0, db_default=0)
     status = models.CharField(max_length=16, choices=Status, default=Status.PUBLISHED)
     is_locked = models.BooleanField(default=False)
     is_pinned = models.BooleanField(default=False)
@@ -35,6 +78,11 @@ class Topic(models.Model):
                 condition=models.Q(status="PUBLISHED"),
                 name="idx_topics_public_feed",
             ),
+            models.Index(
+                fields=["kind", "-is_pinned", "-last_activity_at", "-id"],
+                condition=models.Q(status="PUBLISHED"),
+                name="idx_topics_kind_feed",
+            ),
             models.Index(fields=["author", "-created_at"], name="idx_topics_author"),
         ]
         constraints = [
@@ -47,6 +95,44 @@ class Topic(models.Model):
             models.CheckConstraint(
                 condition=models.Q(status__in=["PUBLISHED", "HIDDEN", "DELETED"]),
                 name="topic_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    kind__in=[
+                        "DISCUSSION",
+                        "BENCHMARK",
+                        "ROUTE",
+                        "GUIDE",
+                        "HELP",
+                        "TRADE_SELL",
+                        "TRADE_BUY",
+                        "TRADE_GROUP",
+                        "PROMO",
+                        "LOTTERY",
+                    ]
+                ),
+                name="topic_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    resolution_status__in=["OPEN", "IN_PROGRESS", "COMPLETED", "SOLVED"]
+                ),
+                name="topic_resolution_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(read_permission__in=["PUBLIC", "LOGIN", "REPLY", "LEVEL"]),
+                name="topic_read_permission_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(min_read_level__gte=0, min_read_level__lte=6),
+                name="topic_min_read_level_range",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (models.Q(read_permission="LEVEL") & models.Q(min_read_level__gte=1))
+                    | (~models.Q(read_permission="LEVEL") & models.Q(min_read_level=0))
+                ),
+                name="topic_min_read_level_consistent",
             ),
         ]
 

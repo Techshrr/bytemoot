@@ -24,3 +24,24 @@ erDiagram
   accounts_user ||--o{ moderation_report : reports
   accounts_user ||--o{ moderation_action : moderates
   accounts_user ||--o{ moderation_role_grant : grants
+  accounts_user ||--o{ accounts_login_code : verifies
+  accounts_user ||--|| economy_wallet : owns
+  accounts_user ||--o{ economy_ledger : records
+  accounts_user ||--o{ economy_free_feed : gives
+  accounts_user ||--o{ economy_free_feed : receives
+  discussions_topic ||--o| lotteries_lottery : hosts
+  accounts_user ||--o{ lotteries_lottery : creates
+  lotteries_lottery ||--o{ lotteries_winner : draws
+  accounts_user ||--o{ lotteries_winner : wins
+  discussions_reply ||--o{ lotteries_winner : qualifies
+  accounts_user ||--o{ siteconfig_announcement : publishes
+  discussions_topic ||--o| escrow_trade_listing : specifies
+  discussions_topic ||--o{ escrow_order : escrows
+  accounts_user ||--o{ escrow_order : sells
+  accounts_user ||--o{ escrow_order : buys
+  accounts_user ||--o{ escrow_order : arbitrates
+  escrow_order ||--o{ escrow_event : audits
+  accounts_user ||--o{ escrow_event : acts
+  accounts_user ||--o{ siteconfig_integration_config : configures
+  accounts_user ||--o{ escrow_policy_version : publishes
+  escrow_policy_version o|--o{ escrow_order : governs

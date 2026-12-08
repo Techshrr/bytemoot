@@ -1,6 +1,18 @@
 {% extends "web/base.html" %}
-{% block head_meta %}{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}{% endblock %}
+{% load discussion_text %}
+{% block head_meta %}
+  {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
+  <meta name="description" content="{{ node.description|default:node.name }}">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{ node.name }} · {{ site.site_name|default:'ByteMoot' }}">
+  <meta property="og:description" content="{{ node.description|default:node.name }}">
+  {% if canonical_url %}<meta property="og:url" content="{{ canonical_url }}">{% endif %}
+  {% if page.has_previous %}<link rel="prev" href="?page={{ page.previous_page_number }}">{% endif %}
+  {% if page.has_next %}<link rel="next" href="?page={{ page.next_page_number }}">{% endif %}
+  {% json_ld json_ld_data %}
+{% endblock %}
 {% block title %}{{ node.name }} · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block shell_class %} layout-with-sidebar{% endblock %}
 {% block content %}
   <nav class="breadcrumb" aria-label="导航路径">
     <a href="{% url 'home' %}">首页</a>
@@ -13,41 +25,48 @@
     <div>
       <h1>{{ node.name }}</h1>
       {% if node.description %}<p class="meta-text">{{ node.description }}</p>{% endif %}
-      {% if node.status == "READ_ONLY" %}<p class="pill-muted">此节点为只读。</p>{% endif %}
+      {% if node.status == "READ_ONLY" %}<p class="badge badge-readonly">只读节点</p>{% endif %}
     </div>
     <div class="form-actions">
       {% if request.user.is_authenticated %}
         {% include "web/partials/follow_node_button.html" %}
       {% endif %}
       {% if node.status == "ACTIVE" %}
-        <a class="btn-link" href="{% url 'new-topic' node.slug %}">发布主题</a>
+        <a class="btn-link btn-sm" href="{% url 'new-topic' node.slug %}">发布主题</a>
       {% endif %}
     </div>
   </div>
+  {% include "web/partials/feed_toolbar.html" %}
   <ul class="topic-feed">
     {% for topic in page %}
-      <li>
-        <div>
-          <div class="topic-row-title">
-            {% if topic.is_pinned %}<span class="pill-badge">置顶</span> {% endif %}
-            <a href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
-          </div>
-          <div class="topic-row-meta">
-            <span>{% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a>{% endif %}</span>
-            <span>·</span>
-            <span>{{ topic.last_activity_at|date:"Y-m-d H:i" }}</span>
-          </div>
-        </div>
-        <a class="reply-count" href="{% url 'topic-detail' topic.pk %}" aria-label="{{ topic.reply_count }} 条回复">{{ topic.reply_count }}</a>
-      </li>
+      {% include "web/partials/topic_row.html" with show_node=False %}
     {% empty %}
-      <li class="meta-text">暂无主题。</li>
+      <li class="feed-empty meta-text">暂无匹配主题。</li>
     {% endfor %}
   </ul>
   {% if page.has_previous or page.has_next %}
     <nav class="pagination" aria-label="分页">
-      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">上一页</a>{% endif %}
-      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">下一页</a>{% endif %}
+      {% if page.has_previous %}
+        <a href="?page={{ page.previous_page_number }}{% if active_filter != 'all' %}&amp;filter={{ active_filter }}{% endif %}{% if active_sort != 'active' %}&amp;sort={{ active_sort }}{% endif %}{% if hide_done %}&amp;hide_done=1{% endif %}">上一页</a>
+      {% endif %}
+      <span class="meta-text mono-meta">第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
+      {% if page.has_next %}
+        <a href="?page={{ page.next_page_number }}{% if active_filter != 'all' %}&amp;filter={{ active_filter }}{% endif %}{% if active_sort != 'active' %}&amp;sort={{ active_sort }}{% endif %}{% if hide_done %}&amp;hide_done=1{% endif %}">下一页</a>
+      {% endif %}
     </nav>
   {% endif %}
+{% endblock %}
+{% block sidebar %}
+  <aside aria-label="节点信息">
+    <section class="sidebar-panel">
+      <h2>节点档案</h2>
+      <p class="meta-text">所属分组：{{ node.group.name }}</p>
+      <p class="meta-text">标识：<code class="mono-inline">{{ node.slug }}</code></p>
+      {% if node.status == "ACTIVE" %}
+        <div class="form-actions">
+          <a class="btn-link btn-sm" href="{% url 'new-topic' node.slug %}">在此节点发帖</a>
+        </div>
+      {% endif %}
+    </section>
+  </aside>
 {% endblock %}

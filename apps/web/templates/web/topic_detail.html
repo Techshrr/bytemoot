@@ -2,36 +2,244 @@
 {% load discussion_text %}
 {% block head_meta %}
   <link rel="canonical" href="{{ canonical_url }}">
-  <meta name="description" content="{{ topic.body_md|truncatechars:160 }}">
+  <meta name="description" content="{% if topic.read_permission == 'PUBLIC' %}{{ topic.body_md|plain_excerpt:160 }}{% else %}{{ topic.title }}{% endif %}">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="{{ topic.title }}">
+  <meta property="og:description" content="{% if topic.read_permission == 'PUBLIC' %}{{ topic.body_md|plain_excerpt:160 }}{% else %}{{ topic.title }}{% endif %}">
+  <meta property="og:url" content="{{ canonical_url }}">
+  <meta property="article:published_time" content="{{ topic.created_at|date:'c' }}">
+  <meta property="article:modified_time" content="{{ topic.last_activity_at|date:'c' }}">
+  <meta property="article:section" content="{{ topic.node.name }}">
+  <meta name="twitter:title" content="{{ topic.title }}">
+  <meta name="twitter:description" content="{% if topic.read_permission == 'PUBLIC' %}{{ topic.body_md|plain_excerpt:160 }}{% else %}{{ topic.title }}{% endif %}">
+    {% if page.has_previous %}<link rel="prev" href="?{% if author_only %}author_only=1&{% endif %}page={{ page.previous_page_number }}">{% endif %}
+    {% if page.has_next %}<link rel="next" href="?{% if author_only %}author_only=1&{% endif %}page={{ page.next_page_number }}">{% endif %}
+  {% json_ld json_ld_data %}
 {% endblock %}
 {% block title %}{{ topic.title }} · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block shell_class %} layout-with-sidebar{% endblock %}
 {% block content %}
   <nav class="breadcrumb" aria-label="导航路径">
     <a href="{% url 'home' %}">首页</a>
     <span>/</span>
     <a href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a>
   </nav>
-  <article class="prose">
-    <header class="panel-header">
-      <div>
-        <h1>{% if topic.is_pinned %}<span class="pill-badge">置顶</span> {% endif %}{{ topic.title }}</h1>
-        <p class="topic-row-meta">{% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a>{% endif %}</p>
-        <p class="topic-row-meta">{{ topic.created_at|date:"Y-m-d H:i" }} · {{ topic.reply_count }} 条回复</p>
+  <article class="prose topic-article">
+    <header class="topic-detail-header">
+      <div class="topic-detail-badges">
+        {% include "web/partials/topic_badges.html" %}
+      </div>
+      <h1>{{ topic.title }}</h1>
+      <div class="topic-detail-meta">
+        <span class="topic-meta-author">
+          {% include "web/partials/user_avatar.html" with author=topic.author size="sm" %}
+          <span>
+            {% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a> {% include "web/partials/role_badges.html" with user=topic.author is_admin=topic.author_is_admin is_mod=topic.author_is_mod is_node_mod=topic.author_is_node_mod is_op=True %}{% endif %}
+          </span>
+        </span>
+        <span class="topic-meta-stats">
+          <time class="mono-meta" datetime="{{ topic.created_at|date:'c' }}">{{ topic.created_at|date:"Y-m-d H:i" }}</time>
+          <span class="mono-meta">{{ topic.reply_count }} 条回复</span>
+          {% if topic_feed_count %}<span class="mono-meta icon-inline-badge">{% icon "thumbs-up" 12 %}<span>{{ topic_feed_count }}</span></span>{% endif %}
+          <a class="meta-text" href="{% if can_reply %}#reply-form-heading{% else %}#replies-heading{% endif %}">跳至回复</a>
+        </span>
       </div>
     </header>
-    {{ topic.body_md|discussion_markdown }}
-    {% for image in topic_images %}
-      <p><a href="{% url 'attachment-image' image.asset_id %}">查看附件 {{ forloop.counter }}</a></p>
-    {% endfor %}
+    {% if lottery %}
+      <section class="lottery-card{% if lottery.status == 'DRAWN' %} is-drawn{% elif lottery.status == 'CANCELLED' %} is-cancelled{% endif %}" aria-label="幸运抽奖活动">
+        <div class="lottery-card-head">
+          <div>
+            <span class="badge badge-lottery icon-inline-badge">{% if lottery.status == "OPEN" %}{% icon "gift" 12 %}<span>抽奖进行中</span>{% elif lottery.status == "DRAWN" %}{% icon "trophy" 12 %}<span>已开奖公示</span>{% else %}<span>已取消</span>{% endif %}</span>
+            <h2 class="lottery-card-title">{{ lottery.prize_title }}</h2>
+          </div>
+          {% if can_manage_lottery %}
+            <a class="btn-link btn-secondary btn-sm" href="{% url 'lottery-manage-detail' lottery.pk %}">开奖 / 兑奖管理</a>
+          {% endif %}
+        </div>
+        {% if lottery.prize_description %}
+          <p class="lottery-card-desc">{{ lottery.prize_description }}</p>
+        {% endif %}
+        <div class="lottery-meta-grid mono-meta">
+          <div><span>中奖名额</span><strong>{{ lottery.winner_count }} 份</strong></div>
+          <div><span>有效参与</span><strong>{{ lottery_entry_count }} 人</strong></div>
+          <div><span>参与方式</span><strong>{% if lottery.entry_mode == "KEYWORD" %}回帖含口令「{{ lottery.entry_keyword }}」{% else %}评论即参与{% endif %}</strong></div>
+          <div><span>门槛要求</span><strong>{% if lottery.min_level %}Lv.{{ lottery.min_level }}+{% else %}不限等级{% endif %}{% if lottery.deduplicate_user %} · 单人限 1 签{% endif %}</strong></div>
+          <div><span>开奖时间</span><strong>{{ lottery.draw_at|date:"Y-m-d H:i" }}</strong></div>
+        </div>
+        {% if lottery.status == "OPEN" %}
+          <div class="lottery-card-foot">
+            {% if request.user.is_authenticated %}
+              {% if user_lottery_entry %}
+                <span class="status-pill is-qualified icon-inline-badge">{% icon "check" 13 %}<span>您已成功参与（#{{ user_lottery_entry.floor_no }} 楼有效签）</span></span>
+              {% elif request.user.pk == lottery.host_id and lottery.exclude_host %}
+                <span class="meta-text">您是本场抽奖发起人（不参与抽签），可前往管理台手动或等待自动开奖。</span>
+              {% elif can_reply %}
+                {% if lottery.entry_mode == "KEYWORD" %}
+                  <button type="button" class="btn-sm" data-lottery-fill="{{ lottery.entry_keyword }}">一键填入参与口令并回复</button>
+                {% else %}
+                  <a class="btn-link btn-sm" href="#reply-form-heading">发表评论即参与抽奖</a>
+                {% endif %}
+              {% endif %}
+            {% else %}
+              <a class="btn-link btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">登录后评论参与抽奖</a>
+            {% endif %}
+          </div>
+        {% elif lottery.status == "DRAWN" %}
+          <div class="lottery-winners-box">
+            <h3 class="icon-inline-badge">{% icon "trophy" 14 %}<span>中奖名单（{{ lottery_winners|length }} 位）</span></h3>
+            {% if lottery_winners %}
+              <ul class="lottery-winner-list">
+                {% for winner in lottery_winners %}
+                  <li class="lottery-winner-item{% if winner.claim_status == 'FORFEITED' %} is-forfeited{% endif %}">
+                    <span class="mono-meta">#{{ winner.rank }}</span>
+                    {% include "web/partials/user_avatar.html" with author=winner.user size="sm" %}
+                    <a href="{% url 'member-profile' winner.user_id %}">{{ winner.user.username }}</a>
+                    <a class="floor-badge" href="#reply-{{ winner.reply_id }}">#{{ winner.floor_no }} 楼</a>
+                    <span class="badge {% if winner.claim_status == 'FULFILLED' %}badge-solved{% elif winner.claim_status == 'FORFEITED' %}badge-done{% else %}badge-progress{% endif %}">{{ winner.get_claim_status_display }}</span>
+                    {% if winner.fulfillment_note %}<span class="meta-text">{{ winner.fulfillment_note }}</span>{% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <p class="meta-text">本场抽奖开奖时无符合条件的有效参与楼层。</p>
+            {% endif %}
+            {% if lottery.draw_seed %}
+              <p class="meta-text mono-meta">开奖随机种子（256-bit）：<code>{{ lottery.draw_seed }}</code></p>
+            {% endif %}
+          </div>
+        {% endif %}
+      </section>
+    {% endif %}
+    {% if is_trade %}
+      <section class="trade-spec-card" aria-label="交易要素与担保入口">
+        <div class="trade-spec-head">
+          <div class="trade-spec-badges">
+            {% if trade_listing %}
+              <span class="badge {% if trade_listing.trade_mode == 'MANDATORY_ESCROW' %}badge-warn{% elif trade_listing.trade_mode == 'OPTIONAL_ESCROW' %}badge-open{% else %}badge-tech{% endif %} icon-inline-badge">
+                {% icon "shield-check" 12 %}<span>{{ trade_listing.get_trade_mode_display }}</span>
+              </span>
+              <span class="badge badge-tech">{{ trade_listing.get_delivery_type_display }}</span>
+            {% else %}
+              <span class="badge badge-open icon-inline-badge">{% icon "shield-check" 12 %}<span>支持站内担保</span></span>
+            {% endif %}
+          </div>
+          {% if trade_listing %}
+            <strong class="trade-spec-price mono-meta">{{ trade_listing.price_display }}</strong>
+          {% endif %}
+        </div>
+        {% if trade_listing and trade_listing.escrow_required_reason %}
+          <p class="meta-text">{{ trade_listing.escrow_required_reason }}</p>
+        {% endif %}
+        {% if escrow_feedback %}
+          <p class="status-banner {% if escrow_feedback.ok %}is-success{% else %}is-error{% endif %}" role="status">{{ escrow_feedback.message }}</p>
+        {% endif %}
+        <div class="trade-spec-actions">
+          {% if active_escrow %}
+            <a class="btn-link btn-sm icon-inline-btn" href="{% url 'escrow-detail' active_escrow.pk %}">{% icon "shield-check" 13 %}<span>查看担保订单（{{ active_escrow.get_status_display }}）</span></a>
+          {% elif has_active_escrow %}
+            <span class="meta-text">该主题当前已有正在进行中的担保订单。</span>
+          {% elif can_create_escrow %}
+            <details class="escrow-create-details">
+              <summary class="btn-secondary btn-sm icon-inline-btn">{% icon "shield-check" 13 %}<span>发起站内担保交易</span></summary>
+              <form method="post" action="{% url 'escrow-create' topic.pk %}" class="escrow-create-form">
+                {% csrf_token %}
+                <div class="compose-grid-3">
+                  <p>
+                    <label for="id_escrow_amount">交易金额 (¥)</label>
+                    <input id="id_escrow_amount" type="number" name="amount_yuan" min="1" max="1000000" step="0.01" required placeholder="输入协商成交金额">
+                  </p>
+                  <p>
+                    <label for="id_escrow_payer">手续费承担方</label>
+                    <select id="id_escrow_payer" name="fee_payer">
+                      <option value="BUYER">买家承担</option>
+                      <option value="SELLER">卖家承担</option>
+                      <option value="SPLIT">双方各担 50%</option>
+                    </select>
+                  </p>
+                  <p>
+                    <label for="id_escrow_hours">验机周期（小时）</label>
+                    <input id="id_escrow_hours" type="number" name="inspection_hours" min="1" max="168" value="24" required>
+                  </p>
+                </div>
+                {% if viewer_drumsticks >= 50 %}
+                  <p class="checkbox-inline">
+                    <label><input type="checkbox" name="use_drumsticks" value="1"> 消耗 50 鸡腿抵扣 ¥5 担保手续费（当前余额 {{ viewer_drumsticks }}）</label>
+                  </p>
+                {% endif %}
+                <div class="form-actions">
+                  <button type="submit" class="btn-sm">确认提交担保订单</button>
+                  <a class="meta-text" href="{% url 'escrow-hub' %}" target="_blank" rel="noopener">查看阶梯费率说明</a>
+                </div>
+              </form>
+            </details>
+          {% elif not escrow_custody_enabled %}
+            <span class="meta-text">实际资金托管功能待合规确认后开放 · <a href="{% url 'escrow-hub' %}">查看担保费率与等级规则</a></span>
+          {% elif not request.user.is_authenticated %}
+            <a class="btn-link btn-secondary btn-sm icon-inline-btn" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">{% icon "shield-check" 13 %}<span>登录后发起站内担保</span></a>
+          {% endif %}
+        </div>
+      </section>
+    {% endif %}
+    {% if can_view_content %}
+      <div class="topic-body">
+        {{ topic.body_md|discussion_markdown }}
+      </div>
+      {% for image in topic_images %}
+        <p><a href="{% url 'attachment-image' image.asset_id %}">查看附件 {{ forloop.counter }}</a></p>
+      {% endfor %}
+    {% else %}
+      <section class="permission-gate-box" role="status" aria-label="查看权限限制">
+        {% if topic.read_permission == "LOGIN" %}
+          <p class="permission-gate-title">{% icon "lock" 15 %}<span>此主题仅限已登录社区成员查看正文</span></p>
+          <p class="meta-text">登录后即可阅读完整讨论与附件（支持密码或邮箱动态验证码）。</p>
+          <div class="form-actions">
+            <a class="btn-link btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">登录查看内容</a>
+          </div>
+        {% elif topic.read_permission == "REPLY" %}
+          <p class="permission-gate-title">{% icon "message-square" 15 %}<span>此主题已开启「回复后可见」</span></p>
+          <p class="meta-text">{% if request.user.is_authenticated %}在本帖下方发表至少一条有效回复后，即可解锁查看完整正文与附件。{% else %}请先登录并在下方发表回复后解锁查看。{% endif %}</p>
+          <div class="form-actions">
+            {% if request.user.is_authenticated %}
+              <a class="btn-link btn-sm" href="#reply-form-heading">前往发表回复</a>
+            {% else %}
+              <a class="btn-link btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">登录后回复解锁</a>
+            {% endif %}
+          </div>
+        {% elif topic.read_permission == "LEVEL" %}
+          <p class="permission-gate-title">{% icon "award" 15 %}<span>此主题需达到 Lv.{{ topic.min_read_level }}+ 社区等级才可查看</span></p>
+          <p class="meta-text">每日签到、发表主题、参与有效回复与收获免费投喂均可累积经验升级。</p>
+          <div class="form-actions">
+            {% if request.user.is_authenticated %}
+              <a class="btn-link btn-sm" href="{% url 'checkin-hub' %}">前往签到中心提升等级</a>
+            {% else %}
+              <a class="btn-link btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">登录后查看等级</a>
+            {% endif %}
+          </div>
+        {% endif %}
+      </section>
+    {% endif %}
+    {% if can_update_resolution and resolution_choices %}
+      <section class="resolution-bar" aria-label="状态流转">
+        <span class="meta-text mono-meta">状态流转</span>
+        <form method="post" action="{% url 'update-topic-resolution' topic.pk %}" class="resolution-form">
+          {% csrf_token %}
+          {% for value, label in resolution_choices %}
+            <button type="submit" name="resolution_status" value="{{ value }}"
+                    class="btn-sm {% if topic.resolution_status == value %}is-current{% else %}btn-secondary{% endif %}"
+                    {% if topic.resolution_status == value %}aria-pressed="true"{% endif %}>{{ label }}</button>
+          {% endfor %}
+        </form>
+      </section>
+    {% endif %}
     {% if can_edit_topic %}
       <div class="form-actions">
-        <a class="btn-link btn-secondary" href="{% url 'edit-topic' topic.pk %}">编辑主题</a>
+        <a class="btn-link btn-secondary btn-sm icon-inline-btn" href="{% url 'edit-topic' topic.pk %}">{% icon "pencil" 13 %}<span>编辑主题</span></a>
       </div>
       {% url 'upload-topic-attachment' topic.pk as attachment_url %}
       {% include 'web/attachment_form.html' %}
     {% endif %}
   </article>
-  {% if topic.is_locked %}<p class="status-banner">此主题已锁定。</p>{% endif %}
+  {% if topic.is_locked %}<p class="status-banner">此主题已锁定，当前不可继续回复或变更状态。</p>{% endif %}
   {% if request.user.is_authenticated or can_view_topic_revisions %}
     <div class="action-bar">
       {% if request.user.is_authenticated %}
@@ -39,6 +247,12 @@
           {% include "web/partials/follow_topic_button.html" %}
           {% include "web/partials/bookmark_button.html" %}
         {% endwith %}
+        {% if request.user.pk != topic.author_id and can_view_content %}
+          <form method="post" action="{% url 'feed-post' 'TOPIC' topic.pk %}" class="inline-action">
+            {% csrf_token %}
+            <button type="submit" class="btn-secondary btn-sm icon-inline-btn">{% icon "thumbs-up" 13 %}<span>免费投喂{% if topic_feed_count %} ({{ topic_feed_count }}){% endif %}</span></button>
+          </form>
+        {% endif %}
         <a class="meta-text" href="{% url 'report-topic' topic.pk %}">举报主题</a>
       {% endif %}
       {% if can_view_topic_revisions %}
@@ -47,63 +261,115 @@
     </div>
   {% endif %}
   {% if can_moderate_topic %}
-    <section aria-label="版主操作">
+    <section class="mod-box" aria-label="版主操作">
       <form method="post" action="{% url 'moderate-topic' topic.pk %}">
         {% csrf_token %}
         <label>处置理由 <input name="reason" required maxlength="1000"></label>
         <div class="form-actions">
           {% if topic.is_locked %}
-            <button name="action" value="UNLOCK_TOPIC" class="btn-secondary">解锁主题</button>
+            <button name="action" value="UNLOCK_TOPIC" class="btn-secondary btn-sm">解锁主题</button>
           {% else %}
-            <button name="action" value="LOCK_TOPIC" class="btn-secondary">锁定主题</button>
+            <button name="action" value="LOCK_TOPIC" class="btn-secondary btn-sm">锁定主题</button>
           {% endif %}
           {% if topic.is_pinned %}
-            <button name="action" value="UNPIN_TOPIC" class="btn-secondary">取消置顶</button>
+            <button name="action" value="UNPIN_TOPIC" class="btn-secondary btn-sm">取消置顶</button>
           {% else %}
-            <button name="action" value="PIN_TOPIC" class="btn-secondary">置顶主题</button>
+            <button name="action" value="PIN_TOPIC" class="btn-secondary btn-sm">置顶主题</button>
           {% endif %}
         </div>
       </form>
     </section>
   {% endif %}
-  <section aria-labelledby="replies-heading">
-    <h2 id="replies-heading">回复（{{ topic.reply_count }}）</h2>
-    {% for reply in page %}
-      <article id="reply-{{ reply.pk }}" class="reply-card prose">
+  <section class="replies-section" aria-labelledby="replies-heading">
+    <div class="replies-section-head">
+      <h2 id="replies-heading">全部回复 <span class="mono-meta">({{ topic.reply_count }})</span></h2>
+      <div class="reply-filter-actions">
+        {% if author_only %}
+          <a class="btn-link btn-sm" href="{% url 'topic-detail' topic.pk %}#replies-heading">查看全部回复</a>
+        {% else %}
+          <a class="btn-link btn-secondary btn-sm" href="{% url 'topic-detail' topic.pk %}?author_only=1#replies-heading">只看楼主</a>
+        {% endif %}
+      </div>
+    </div>
+    {% if hot_reply %}
+      <article class="reply-card prose is-hot-reply" aria-label="热门回复">
         <div class="reply-header">
-          <span>
-            <span class="pill-muted">{{ reply.floor_no }} 楼</span>
-            {% if reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' reply.author_id %}">{{ reply.author.username }}</a>{% endif %}
-            · {{ reply.created_at|date:"Y-m-d H:i" }}
-            {% if reply.edited_at %} · 已编辑{% endif %}
+          <span class="reply-author-group">
+            {% include "web/partials/user_avatar.html" with author=hot_reply.author size="sm" %}
+            {% if hot_reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' hot_reply.author_id %}">{{ hot_reply.author.username }}</a> {% include "web/partials/role_badges.html" with user=hot_reply.author is_admin=hot_reply.author_is_admin is_mod=hot_reply.author_is_mod is_node_mod=hot_reply.author_is_node_mod %}{% if hot_reply.author_id == topic.author_id %} <span class="badge badge-role-op">楼主</span>{% endif %}{% endif %}
+            <span aria-hidden="true">·</span>
+            <time class="mono-meta" datetime="{{ hot_reply.created_at|date:'c' }}">{{ hot_reply.created_at|relative_zh }}</time>
           </span>
-          <a class="meta-text" href="#reply-{{ reply.pk }}">#{{ reply.floor_no }}</a>
+          <span class="reply-top-right">
+            <span class="badge-hot-ribbon">HOT</span>
+            <a class="floor-link mono-meta" href="#reply-{{ hot_reply.pk }}">#{{ hot_reply.floor_no }}</a>
+          </span>
+        </div>
+        <div class="reply-body">
+          {{ hot_reply.body_md|discussion_markdown }}
+        </div>
+        <div class="reply-actions reply-actions-bar">
+          <span class="reply-action-stat mono-meta">{% icon "thumbs-up" 13 %}<span>{{ hot_reply_feed_count }}</span></span>
+          <a class="reply-action-item" href="#reply-{{ hot_reply.pk }}">{% icon "eye" 13 %}<span>定位原楼层</span></a>
+        </div>
+      </article>
+    {% endif %}
+    {% for reply in page %}
+      <article id="reply-{{ reply.pk }}" class="reply-card prose{% if reply.author_id == topic.author_id %} is-op{% endif %}{% if reply.pk in winner_reply_ids %} is-lottery-winner{% endif %}">
+        <div class="reply-header">
+          <span class="reply-author-group">
+            {% include "web/partials/user_avatar.html" with author=reply.author size="sm" %}
+            {% if reply.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' reply.author_id %}">{{ reply.author.username }}</a> {% include "web/partials/role_badges.html" with user=reply.author is_admin=reply.author_is_admin is_mod=reply.author_is_mod is_node_mod=reply.author_is_node_mod %}{% if reply.author_id == topic.author_id %} <span class="badge badge-role-op">楼主</span>{% endif %}{% endif %}
+            {% if reply.pk in winner_reply_ids %}<span class="badge badge-lottery icon-inline-badge">{% icon "trophy" 12 %}<span>中奖楼层</span></span>{% endif %}
+            <span aria-hidden="true">·</span>
+            <time class="mono-meta" datetime="{{ reply.created_at|date:'c' }}">{{ reply.created_at|relative_zh }}</time>
+            {% if reply.edited_at %}<span class="meta-text">· 已编辑</span>{% endif %}
+          </span>
+          <span class="reply-top-right">
+            <a class="floor-link mono-meta" href="#reply-{{ reply.pk }}">#{{ reply.floor_no }}</a>
+          </span>
         </div>
         {% if reply.reply_to_id %}
           <div class="reply-quote-ref">
             {% if reply.reply_to.status == "PUBLISHED" %}
-              引用 <a href="#reply-{{ reply.reply_to_id }}">#{{ reply.reply_to.floor_no }} 楼</a> · {% if reply.reply_to.author.status == "CLOSED" %}已注销用户{% else %}{{ reply.reply_to.author.username }}{% endif %}
+              <div class="reply-quote-head">
+                <span class="mono-meta">↳</span>
+                <span>引用 <a href="#reply-{{ reply.reply_to_id }}" data-jump-reply="reply-{{ reply.reply_to_id }}">#{{ reply.reply_to.floor_no }} 楼</a> · {% if reply.reply_to.author.status == "CLOSED" %}已注销用户{% else %}{{ reply.reply_to.author.username }}{% endif %}</span>
+              </div>
+              <p class="reply-quote-snippet">{{ reply.reply_to.body_md|plain_excerpt:85 }}</p>
             {% else %}
-              引用 #{{ reply.reply_to.floor_no }} 楼（原回复已不可见）
+              <span class="mono-meta">↳</span> 引用 #{{ reply.reply_to.floor_no }} 楼（原回复已不可见）
             {% endif %}
           </div>
         {% endif %}
-        {{ reply.body_md|discussion_markdown }}
+        <div class="reply-body">
+          {{ reply.body_md|discussion_markdown }}
+        </div>
         {% for image in reply.visible_images %}
           <p><a href="{% url 'attachment-image' image.asset_id %}">查看附件 {{ forloop.counter }}</a></p>
         {% endfor %}
-        <div class="reply-actions">
+        <div class="reply-actions reply-actions-bar">
+          {% with r_feed=reply_feed_counts|dict_get:reply.pk %}
+            {% if request.user.is_authenticated and request.user.pk != reply.author_id and can_view_content %}
+              <form method="post" action="{% url 'feed-post' 'REPLY' reply.pk %}" class="inline-action">
+                {% csrf_token %}
+                <button type="submit" class="reply-action-item">{% icon "thumbs-up" 13 %}<span>{{ r_feed|default:0 }}</span></button>
+              </form>
+            {% elif r_feed %}
+              <span class="reply-action-stat mono-meta">{% icon "thumbs-up" 13 %}<span>{{ r_feed }}</span></span>
+            {% endif %}
+          {% endwith %}
           {% if can_reply %}
-            <button type="button" class="btn-secondary btn-sm" data-reply-to-id="{{ reply.pk }}" data-reply-floor="{{ reply.floor_no }}">回复此楼</button>
+            <button type="button" class="reply-action-item" data-reply-to-id="{{ reply.pk }}" data-reply-floor="{{ reply.floor_no }}">{% icon "quote" 13 %}<span>回复</span></button>
           {% endif %}
           {% if request.user.is_authenticated %}
-            <a class="meta-text" href="{% url 'report-reply' topic.pk reply.pk %}">举报回复</a>
+            <a class="reply-action-item" href="{% url 'report-reply' topic.pk reply.pk %}">{% icon "flag" 13 %}<span>举报</span></a>
           {% endif %}
           {% if reply.can_edit %}
-            <a class="meta-text" href="{% url 'edit-reply' topic.pk reply.pk %}">编辑回复</a>
+            <a class="reply-action-item" href="{% url 'edit-reply' topic.pk reply.pk %}">{% icon "pencil" 13 %}<span>编辑</span></a>
           {% endif %}
           {% if reply.can_view_revisions %}
-            <a class="meta-text" href="{% url 'reply-revisions' topic.pk reply.pk %}">修订历史</a>
+            <a class="reply-action-item" href="{% url 'reply-revisions' topic.pk reply.pk %}">修订</a>
           {% endif %}
         </div>
         {% if reply.can_edit %}
@@ -116,18 +382,32 @@
     {% endfor %}
     {% if page.has_previous or page.has_next %}
       <nav class="pagination" aria-label="分页">
-        {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">上一页</a>{% endif %}
-        {% if page.has_next %}<a href="?page={{ page.next_page_number }}">下一页</a>{% endif %}
+        {% if page.has_previous %}<a href="?{% if author_only %}author_only=1&{% endif %}page={{ page.previous_page_number }}#replies-heading">上一页</a>{% endif %}
+        <span class="meta-text mono-meta">第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
+        {% if page.has_next %}<a href="?{% if author_only %}author_only=1&{% endif %}page={{ page.next_page_number }}#replies-heading">下一页</a>{% endif %}
       </nav>
     {% endif %}
     {% if can_reply %}
-      <section aria-labelledby="reply-form-heading">
-        <h3 id="reply-form-heading">发表回复</h3>
+      <section class="reply-composer" aria-labelledby="reply-form-heading">
+        <div class="composer-head">
+          <div class="composer-identity">
+            {% include "web/partials/user_avatar.html" with author=request.user size="sm" %}
+            <h3 id="reply-form-heading">发表回复</h3>
+          </div>
+          <span class="meta-text mono-meta">有效回复每天前 5 条获 +2 鸡腿</span>
+        </div>
         <div id="reply-quote-banner" class="reply-quote-banner" hidden>
           <span id="reply-quote-label"></span>
           <button type="button" class="btn-secondary btn-sm" data-clear-reply-quote>取消引用</button>
         </div>
-        <form method="post" action="{% url 'topic-detail' topic.pk %}">
+        <div class="md-toolbar" data-md-toolbar hidden>
+          <button type="button" class="btn-secondary btn-sm" data-md-wrap="**" data-md-placeholder="加粗文本">粗体</button>
+          <button type="button" class="btn-secondary btn-sm" data-md-wrap="`" data-md-placeholder="command">行内代码</button>
+          <button type="button" class="btn-secondary btn-sm" data-md-block="bash">代码块</button>
+          <button type="button" class="btn-secondary btn-sm" data-md-prefix="> ">引用</button>
+          <span class="meta-text mono-meta md-shortcut-hint">Ctrl+Enter 发送</span>
+        </div>
+        <form method="post" action="{% url 'topic-detail' topic.pk %}" data-composer-form>
           {% csrf_token %}
           {{ form.as_p }}
           <div class="form-actions">
@@ -137,6 +417,69 @@
           <div id="reply-markdown-preview" class="markdown-preview-pane prose" hidden></div>
         </form>
       </section>
+    {% elif not request.user.is_authenticated and not topic.is_locked %}
+      <section class="reply-guest-cta" aria-label="登录参与讨论">
+        <div class="reply-guest-copy">
+          <strong>登录后即可参与讨论或解锁回复可见内容</strong>
+          <p class="meta-text">支持账号密码或 6 位邮箱动态验证码登录，登录后自动返回本帖。</p>
+        </div>
+        <div class="reply-guest-actions">
+          <a class="btn-link btn-sm" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">登录参与讨论</a>
+        </div>
+      </section>
     {% endif %}
   </section>
+{% endblock %}
+{% block sidebar %}
+  <aside class="right-rail" aria-label="主题档案与作者信息">
+    <section class="sidebar-panel">
+      <h2 class="sidebar-subhead">作者档案</h2>
+      <div class="detail-author-card">
+        {% include "web/partials/user_avatar.html" with author=topic.author size="md" %}
+        <div class="detail-author-meta">
+          {% if topic.author.status == "CLOSED" %}
+            <span class="detail-author-name">账户已关闭</span>
+          {% else %}
+            <a class="detail-author-name" href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a>
+            <div class="detail-author-badges">
+              {% include "web/partials/role_badges.html" with user=topic.author is_admin=topic.author_is_admin is_mod=topic.author_is_mod is_node_mod=topic.author_is_node_mod %}
+            </div>
+          {% endif %}
+        </div>
+      </div>
+      {% if topic.author.status != "CLOSED" %}
+        <a class="btn-link btn-secondary btn-sm btn-full" href="{% url 'member-profile' topic.author_id %}">查看主页与发帖记录</a>
+      {% endif %}
+    </section>
+
+    {% if is_trade %}
+      <section class="sidebar-panel trade-safety-card" aria-label="交易安全提示与卖家信用">
+        <h2 class="sidebar-subhead">{% icon "shield-alert" 14 %}<span>卖家交易信用快照</span></h2>
+        {% if seller_credit %}
+          <dl class="seller-credit-grid mono-meta">
+            <div><dt>注册时长</dt><dd>{{ seller_credit.joined_days }} 天</dd></div>
+            <div><dt>当前等级</dt><dd>Lv.{{ seller_credit.level }}</dd></div>
+            <div><dt>完成担保</dt><dd>{{ seller_credit.completed_escrows }} 笔</dd></div>
+            <div><dt>近90天违约</dt><dd>{{ seller_credit.recent_violations }} 次</dd></div>
+          </dl>
+        {% endif %}
+        <ul>
+          <li>请优先核实对方注册时长、历史成交与节点信用，勿盲信低价诱导。</li>
+          <li>涉及原邮/Push/改密交易，务必通过站内担保托管留存全程状态凭据。</li>
+          <li>担保费率与等级权限规则详见 <a href="{% url 'escrow-hub' %}">站内担保交易中心</a>。</li>
+        </ul>
+      </section>
+    {% endif %}
+
+    <section class="sidebar-panel">
+      <h2 class="sidebar-subhead">所属节点</h2>
+      <p class="meta-text">{{ topic.node.group.name }} / <a href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a></p>
+      {% if topic.node.description %}
+        <p class="meta-text">{{ topic.node.description }}</p>
+      {% endif %}
+      {% if request.user.is_authenticated and topic.node.status == "ACTIVE" %}
+        <a class="btn-link btn-secondary btn-sm btn-full" href="{% url 'new-topic' topic.node.slug %}">在此节点发帖</a>
+      {% endif %}
+    </section>
+  </aside>
 {% endblock %}

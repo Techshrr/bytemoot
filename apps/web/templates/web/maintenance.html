@@ -1,9 +1,20 @@
 {% extends "web/base.html" %}
 {% block title %}站点维护 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block topbar %}{% endblock %}
-{% block shell_class %} layout-narrow{% endblock %}
+{% block shell_class %} layout-auth{% endblock %}
+{% block main_class %} auth-card{% endblock %}
 {% block content %}
   <h1>站点暂时不可用</h1>
-  <p class="meta-text">站点正在进行计划维护，请稍后再试。</p>
+  <p class="meta-text">站点正在进行计划维护，当前仅保留只读健康检查与受控恢复通道，请稍后再试。</p>
+  {% if can_recover_console %}
+    <div class="form-actions">
+      <a class="btn-link" href="{% url 'console:dashboard' %}">进入超级管理后台恢复站点</a>
+    </div>
+  {% elif request.user.is_authenticated %}
+    <form method="post" action="{% url 'logout' %}" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="btn-secondary">退出当前账号</button>
+    </form>
+  {% endif %}
 {% endblock %}
 {% block footer %}{% endblock %}

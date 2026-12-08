@@ -1,0 +1,98 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}系统状态{% endblock %}
+{% block breadcrumb %}系统状态{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>系统运行状态</h1>
+      <p class="c-page-sub">查看主数据库、缓存服务、邮件队列、容灾备份开关及安全密钥配置情况；底层版本升级与备份恢复请通过服务器运维脚本执行。</p>
+    </div>
+  </div>
+
+  <section class="c-kpi-grid">
+    <div class="c-kpi-card">
+      <span class="c-kpi-title">主数据库服务</span>
+      <strong class="c-kpi-value">{{ health.db_ok|yesno:"运行正常,连接异常" }}</strong>
+      <span class="c-kpi-foot">{{ health.db_role_info.is_hardened|yesno:"已开启四角色最小权限隔离,标准运行模式" }}</span>
+    </div>
+    <div class="c-kpi-card">
+      <span class="c-kpi-title">缓存与限流服务</span>
+      <strong class="c-kpi-value">{{ health.redis_ok|yesno:"运行正常,暂不可用" }}</strong>
+      <span class="c-kpi-foot">用于配置加速缓存与请求频率保护</span>
+    </div>
+    <div class="c-kpi-card">
+      <span class="c-kpi-title">邮件发送队列</span>
+      <strong class="c-kpi-value mono">{{ health.outbox_pending }} / {{ health.outbox_failed }}</strong>
+      <span class="c-kpi-foot">等待发送 / 发送失败</span>
+    </div>
+    <div class="c-kpi-card">
+      <span class="c-kpi-title">系统当前版本</span>
+      <strong class="c-kpi-value mono">{{ health.app_version|truncatechars:18 }}</strong>
+      <span class="c-kpi-foot">{{ health.debug_mode|yesno:"调试模式（仅限本地测试）,线上安全运行模式" }}</span>
+    </div>
+  </section>
+
+  <div class="c-grid-2">
+    <section class="c-card">
+      <div class="c-card-head"><h2>核心能力与运维开关</h2></div>
+      <div class="c-table-wrap">
+        <table class="c-table">
+          <tbody>
+            <tr><th>文件存储方式</th><td>{{ health.storage_backend|storage_backend_label }}</td></tr>
+            <tr><th>全站搜索方式</th><td>{{ health.search_provider|search_provider_label }}</td></tr>
+            <tr><th>异地加密备份状态</th><td>异地存储端：{{ health.backup_endpoint_ready|yesno:"已配置,尚未配置" }} · 持续归档容灾：{{ health.pitr_enabled|yesno:"已开启,尚未开启" }}</td></tr>
+            <tr><th>数据库权限边界</th><td><span class="c-badge is-{% if health.db_role_info.is_hardened %}success{% else %}warn{% endif %}">{{ health.db_role_info.is_hardened|yesno:"已开启四角色权限隔离,未隔离（开发/待加固）" }}</span></td></tr>
+            <tr><th>实际资金托管功能</th><td><span class="c-badge is-{% if health.escrow_custody_enabled %}success{% else %}warn{% endif %}">{{ health.escrow_custody_enabled|yesno:"已开放,尚未开放（等待合规确认）" }}</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      {% if health.outbox_failed %}
+        <form method="post" action="{% url 'console:system' %}" class="c-actions">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="retry_failed_outbox">
+          {% if not console_reauth_valid %}
+            <input type="password" name="current_password" required placeholder="输入管理员密码">
+          {% endif %}
+          <button type="submit" class="c-btn c-btn-sm" data-confirm="确认重新发送队列中全部失败的邮件任务吗？">重新发送失败邮件</button>
+        </form>
+      {% endif %}
+
+      <details class="c-tech-details">
+        <summary>技术详情</summary>
+        <ul>
+          <li>应用版本号：<code>{{ health.app_version }}</code>（Python <code>{{ health.python_version }}</code> / Django <code>{{ health.django_version }}</code> / DEBUG=<code>{{ health.debug_mode }}</code>）</li>
+          <li>数据库引擎：<code>{{ health.pg_version }}</code> · 已执行迁移数：<code>{{ health.migration_count }}</code></li>
+          <li>当前 Web 会话数据库账号：<code>{{ health.db_role_info.session_user }}</code>（超管：<code>{{ health.db_role_info.is_superuser }}</code> · 审计表所有者：<code>{{ health.db_role_info.table_owner }}</code>）</li>
+          <li>存储驱动：<code>{{ health.storage_backend }}</code> · 检索驱动：<code>{{ health.search_provider }}</code></li>
+        </ul>
+      </details>
+    </section>
+
+    <section class="c-card">
+      <div class="c-card-head"><h2>核心安全密钥状态（只读）</h2></div>
+      <div class="c-table-wrap">
+        <table class="c-table">
+          <thead><tr><th>密钥项目</th><th>状态</th><th>保管方式</th></tr></thead>
+          <tbody>
+            {% for s in secrets_bundle.core %}
+              <tr>
+                <td><strong>{{ s.key_name|secret_friendly_name }}</strong></td>
+                <td><span class="c-badge is-{% if s.present %}success{% else %}danger{% endif %}">{{ s.present|yesno:"已配置,缺失" }}</span></td>
+                <td>{{ s.source_label }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <details class="c-tech-details">
+        <summary>技术详情（环境变量对照）</summary>
+        <ul>
+          {% for s in secrets_bundle.core %}
+            <li><code>{{ s.key_name }}</code> → {{ s.label }}（来源：<code>{{ s.source }}</code>）</li>
+          {% endfor %}
+        </ul>
+      </details>
+    </section>
+  </div>
+{% endblock %}

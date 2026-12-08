@@ -40,8 +40,8 @@ services:
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_NAME: ${POSTGRES_DB:-bytemoot}
-      DB_USER: ${POSTGRES_USER:-bytemoot}
-      DB_PASSWORD_FILE: /run/secrets/db_password
+      DB_USER: ${DB_APP_USER:-${POSTGRES_USER:-bytemoot}}
+      DB_PASSWORD_FILE: /run/secrets/db_app_password
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
       REDIS_URL: redis://redis:6379/0
       REDIS_PASSWORD_FILE: /run/secrets/redis_password
@@ -49,7 +49,7 @@ services:
       INVITATION_EMAIL_KEY_FILE: /run/secrets/invitation_email_key
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost}
       DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
-    secrets: [db_password, django_secret_key, redis_password, invitation_code_key, invitation_email_key]
+    secrets: [db_app_password, django_secret_key, redis_password, invitation_code_key, invitation_email_key]
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -64,11 +64,11 @@ services:
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_NAME: ${POSTGRES_DB:-bytemoot}
-      DB_USER: ${POSTGRES_USER:-bytemoot}
-      DB_PASSWORD_FILE: /run/secrets/db_password
+      DB_USER: ${DB_APP_USER:-${POSTGRES_USER:-bytemoot}}
+      DB_PASSWORD_FILE: /run/secrets/db_app_password
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost}
-    secrets: [db_password, django_secret_key]
+    secrets: [db_app_password, django_secret_key]
     depends_on:
       postgres: {condition: service_healthy}
     networks: [internal]
@@ -88,5 +88,7 @@ secrets:
     file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/redis_password
   db_password:
     file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/db_password
+  db_app_password:
+    file: ${BYTEMOOT_DB_APP_PASSWORD_FILE:-${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/db_password}
   django_secret_key:
     file: ${BYTEMOOT_SECRETS_DIR:-./deploy/secrets}/django_secret_key

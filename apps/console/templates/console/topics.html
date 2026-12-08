@@ -1,0 +1,90 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}主题管理与修订{% endblock %}
+{% block breadcrumb %}主题管理与修订{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>主题管理与内容修订</h1>
+      <p class="c-page-sub">支持按关键字、类型、状态和版块检索主题，并批量置顶、锁定、隐藏恢复或移动所属版块；所有操作均会通知作者并记录日志。</p>
+    </div>
+  </div>
+
+  <section class="c-card">
+    <form method="get" class="c-filter-bar">
+      <input type="search" name="q" value="{{ q }}" placeholder="搜索主题标题或作者用户名">
+      <select name="kind" aria-label="按主题类型筛选">
+        <option value="">全部类型</option>
+        {% for val, label in kinds %}<option value="{{ val }}"{% if kind_f == val %} selected{% endif %}>{{ val|topic_kind_label }}</option>{% endfor %}
+      </select>
+      <select name="status" aria-label="按主题状态筛选">
+        <option value="">全部状态</option>
+        {% for val, label in statuses %}<option value="{{ val }}"{% if status_f == val %} selected{% endif %}>{{ val|status_label }}</option>{% endfor %}
+      </select>
+      <select name="node" aria-label="按版块筛选">
+        <option value="">全部版块</option>
+        {% for n in nodes %}<option value="{{ n.pk }}"{% if node_f == n.pk|stringformat:"s" %} selected{% endif %}>{{ n.name }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="c-btn">筛选主题</button>
+    </form>
+
+    <form method="post" action="{% url 'console:topics' %}" class="c-form">
+      {% csrf_token %}
+      <div class="c-filter-bar">
+        <select name="action" aria-label="选择批量处理操作">
+          <option value="PIN_TOPIC">批量置顶</option>
+          <option value="UNPIN_TOPIC">批量取消置顶</option>
+          <option value="LOCK_TOPIC">批量锁定（禁止新回复）</option>
+          <option value="UNLOCK_TOPIC">批量解除锁定</option>
+          <option value="hide">批量隐藏（同步向作者发通知）</option>
+          <option value="restore">批量恢复公开发布</option>
+          <option value="move_node">批量移动到指定版块</option>
+        </select>
+        <select name="target_node_id" aria-label="目标版块（仅移动版块时使用）">
+          {% for n in nodes %}<option value="{{ n.pk }}">移动到：{{ n.name }}</option>{% endfor %}
+        </select>
+        <input type="text" name="reason" maxlength="500" required placeholder="必填：处理原因（例如：版块归类调整或违规隐藏）">
+        {% if not console_reauth_valid %}
+          <input type="password" name="current_password" required placeholder="管理员密码">
+        {% endif %}
+        <button type="submit" class="c-btn c-btn-sm" data-confirm="确认对勾选的主题执行所选管理操作？">应用到已选主题</button>
+      </div>
+
+      <div class="c-table-wrap">
+        <table class="c-table">
+          <thead>
+            <tr>
+              <th><input type="checkbox" data-select-all aria-label="全选当前页主题"></th>
+              <th>编号</th><th>主题标题</th><th>版块与类型</th><th>作者</th><th>发布状态</th><th>查看限制与标记</th><th>修订记录</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in page %}
+              <tr>
+                <td><input type="checkbox" name="topic_ids" value="{{ t.pk }}" data-row-check aria-label="勾选主题 {{ t.pk }}"></td>
+                <td class="mono">#{{ t.pk }}</td>
+                <td><a href="{% url 'topic-detail' t.pk %}"><strong>{{ t.title|truncatechars:45 }}</strong></a></td>
+                <td>{{ t.node.name }} · {{ t.kind|topic_kind_label }}</td>
+                <td>{{ t.author.username }}</td>
+                <td><span class="c-badge is-{{ t.status|status_tone }}">{{ t.status|status_label }}</span></td>
+                <td>{{ t.read_permission|read_perm_label }}{% if t.is_pinned %} · 已置顶{% endif %}{% if t.is_locked %} · 已锁定{% endif %}</td>
+                <td><a class="c-btn c-btn-sec c-btn-sm" href="{% url 'topic-revisions' t.pk %}">查看修订</a></td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="8" class="c-empty">未找到符合条件的主题记录。</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </form>
+    {% if page.paginator.num_pages > 1 %}
+      <div class="c-pagination">
+        <span>第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
+        <div class="c-actions">
+          {% if page.has_previous %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.previous_page_number }}&amp;q={{ q|urlencode }}&amp;kind={{ kind_f|urlencode }}&amp;status={{ status_f|urlencode }}&amp;node={{ node_f|urlencode }}">上一页</a>{% endif %}
+          {% if page.has_next %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.next_page_number }}&amp;q={{ q|urlencode }}&amp;kind={{ kind_f|urlencode }}&amp;status={{ status_f|urlencode }}&amp;node={{ node_f|urlencode }}">下一页</a>{% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

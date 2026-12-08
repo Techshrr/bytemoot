@@ -1,0 +1,3 @@
+{% extends "emails/base.txt" %}
+{% block email_text %}你在 {{ site_name }} 发布的某条{{ kind_label }}经社区审核处理后已设为隐藏状态。如有疑问，请通过社区合规渠道联系站点管理员。{% endblock %}
+{% block security_text %}请共同遵守社区《服务条款》与内容规范。{% endblock %}

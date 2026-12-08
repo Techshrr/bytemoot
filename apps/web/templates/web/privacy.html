@@ -1,0 +1,178 @@
+{% extends "web/base.html" %}
+{% load discussion_text %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="隐私与安全准则 · ByteMoot" page_description="ByteMoot 最小必要收集、数据保留周期、Cookie 清单、OAuth 隔离原则与账户权利行权说明。" %}{% endblock %}
+{% block title %}隐私与安全准则 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <div>
+      <h1>隐私与安全准则</h1>
+      <p class="meta-text">依据系统实际实现公开数据采集清单、加密留存期限、Cookie 范围与你的数据支配权利。</p>
+    </div>
+    <a class="btn-link btn-secondary btn-sm" href="{% url 'home' %}">返回讨论流</a>
+  </div>
+
+  <div class="doc-shell">
+    {% include "web/partials/doc_nav.html" with active_doc="privacy" %}
+    <div class="doc-main">
+      <article class="doc-article" aria-label="隐私与安全准则正文">
+        <div class="doc-header-band">
+          <div class="doc-meta-badges">
+            <span class="badge badge-tech mono-meta">版本 {{ site.legal_version|default:"v1.0-draft" }}</span>
+            <span class="badge badge-solved">源码行为核对一致</span>
+          </div>
+          <span class="meta-text">关联准则：<a href="{% url 'terms' %}">服务条款</a> · <a href="{% url 'security-activity' %}">安全中心</a></span>
+        </div>
+
+        <div class="doc-callout" role="note">
+          <span class="doc-callout-icon">{% icon "alert-triangle" 16 %}</span>
+          <div>
+            <strong>合规声明（非最终正式生效文本）</strong>：本页面所有技术安全参数（留存天数、IP 掩码规则、Cookie 名称）均严格对应 ByteMoot 当前实际源代码逻辑；涉及数据控制者法定主体及隐私专员专属联络渠道的部分以 <span class="doc-owner-mark">【待运营主体确认】</span> 标出，待运营方正式签发后生效。
+          </div>
+        </div>
+
+        <section id="privacy-1" class="doc-section">
+          <h2>一、适用范围与核心安全原则</h2>
+          <p>{{ site.site_name|default:"ByteMoot" }} 坚持“最小必要收集、不跨渠道静默关联、明文密钥零接触、全端权限隔离”的工程原则。除维持站点注册登录、内容互动、风控反滥用及交易审核所需的最小数据外，不采集设备指纹、广告画像或第三方营销追踪数据。</p>
+        </section>
+
+        <section id="privacy-2" class="doc-section">
+          <h2>二、信息收集范围与实际保留期限表</h2>
+          <p>下表严格列出系统当前各数据表的真实存储字段与源码级清理周期：</p>
+          <div class="escrow-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>数据类型</th><th>收集目的与可见范围</th><th>脱敏/隔离策略</th><th>源码实装保留周期</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>账号核心资料（用户名、邮箱、哈希密码）</td>
+                  <td>身份认证、邮件投递；邮箱仅管理员审计可见，不向公开页面暴露</td>
+                  <td>密码采用 Django PBKDF2 单向加盐哈希</td>
+                  <td>账号存续期内保存；主动关闭后置为 <code>CLOSED</code> 冻结登录并在公开展示层匿名</td>
+                </tr>
+                <tr>
+                  <td>安全审计事件（<code>accounts_security_event</code>）</td>
+                  <td>登录成功、改密、OAuth 绑定/解绑与全设备下线防盗号溯源</td>
+                  <td>IPv4 按 <code>/24</code>、IPv6 按 <code>/48</code> 掩码截断，不存完整原始 IP</td>
+                  <td class="mono-meta">90 天自动过期清理</td>
+                </tr>
+                <tr>
+                  <td>一次性邮箱验证码（<code>accounts_login_code</code>）</td>
+                  <td>无密码邮箱验证码快捷登录校验</td>
+                  <td>仅保存单向校验摘要，限尝试次数</td>
+                  <td class="mono-meta">10 分钟有效，过期失效</td>
+                </tr>
+                <tr>
+                  <td>密码重置令牌（Django Token）</td>
+                  <td>找回密码邮件确认重置链接有效性</td>
+                  <td>URL 经 <code>#</code> 锚点传递，强制 <code>Referrer-Policy: no-referrer</code></td>
+                  <td class="mono-meta">1800 秒（30 分钟）有效</td>
+                </tr>
+                <tr>
+                  <td>未激活待验证注册账号</td>
+                  <td>防止过期占位账号长期占用用户名与邮箱资源</td>
+                  <td>状态保持 <code>PENDING_VERIFICATION</code> 且无法登录</td>
+                  <td>通过定期清理命令按部署周期清理 <span class="doc-owner-mark">【待运营主体确认：具体清理天数】</span></td>
+                </tr>
+                <tr>
+                  <td>公开主题、回复与修订记录</td>
+                  <td>社区技术分享、争议取证与楼层连贯性展示</td>
+                  <td>严格按主题可见性策略做服务端访问控制</td>
+                  <td>长期保留；账号注销后署名变更为「已注销用户」</td>
+                </tr>
+                <tr>
+                  <td>管理员操作与担保流水</td>
+                  <td>确保权限变更、封禁、担保放款/退款裁决不可抵赖</td>
+                  <td><code>ChangeLog</code> 与 <code>EscrowEvent</code> 仅追加写入，严禁写入明文密钥</td>
+                  <td>长期审计留存 <span class="doc-owner-mark">【待运营主体确认：审计归档年限】</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="privacy-3" class="doc-section">
+          <h2>三、Cookie 与浏览器本地存储清单</h2>
+          <p>本站不加载第三方广告联盟或行为分析 SDK，仅使用以下必要状态凭证：</p>
+          <div class="escrow-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>存储键名</th><th>类型 / 作用域</th><th>核心用途与安全属性</th><th>失效时间</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="mono-meta">sessionid</td>
+                  <td>HttpOnly Cookie</td>
+                  <td>维持已登录用户会话，启用 <code>HttpOnly</code>、<code>SameSite=Lax</code>，生产启用 <code>Secure</code></td>
+                  <td>随会话过期或退出/改密/全端下线立即吊销</td>
+                </tr>
+                <tr>
+                  <td class="mono-meta">csrftoken</td>
+                  <td>HttpOnly Cookie</td>
+                  <td>防范跨站请求伪造（CSRF），随所有状态变更表单核验</td>
+                  <td>随会话周期更新</td>
+                </tr>
+                <tr>
+                  <td class="mono-meta">bm-theme</td>
+                  <td>localStorage</td>
+                  <td>记住你在前台及管理台选择的浅色 / 深色 / 跟随系统视觉模式偏好</td>
+                  <td>本地持久存储，可随时切换或清除</td>
+                </tr>
+                <tr>
+                  <td class="mono-meta">bm-ann-seen</td>
+                  <td>localStorage</td>
+                  <td>记录已关闭的全站公告版本键（<code>id:version</code>），新版本发布前不重复自动弹窗</td>
+                  <td>本地持久存储</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="privacy-4" class="doc-section">
+          <h2>四、第三方身份授权（OAuth）与零合号隔离</h2>
+          <ul>
+            <li>如果你选择使用 Google OIDC 或 GitHub OAuth 登录/绑定，本站通过带签名 State（含 Google Nonce 与 PKCE 校验）换取对方平台返回的稳定不可变身份标识（Google <code>sub</code> / GitHub <code>id</code>），并核对已验证主邮箱。</li>
+            <li><strong>绝不以同邮箱自动合并账户</strong>：第三方回调即使返回与已有账号相同的邮箱，也不会自动登录或合并到老账号；绑定或解绑已有账号只能在用户主动登录并验证密码后完成，且解绑时主动重置会话版本使他端下线。</li>
+            <li><code>SOCIALACCOUNT_STORE_TOKENS</code> 保持关闭，本站<strong>不持久化保存第三方平台的 Access Token 或 Refresh Token</strong>。</li>
+          </ul>
+        </section>
+
+        <section id="privacy-5" class="doc-section">
+          <h2>五、人机安全验证与反滥用防线</h2>
+          <p>当管理员启用 Cloudflare Turnstile 人机验证时，仅登录、验证码发送、注册、找回密码及低等级交易帖发布路由会在前端按最小 CSP 策略（无 <code>'unsafe-inline'</code>）加载 <code>https://challenges.cloudflare.com</code> 验证组件，向其传递单次人机令牌与访问来源 IP 以完成服务端 <code>siteverify</code> 核验；社区其余公开阅读页保持完全严苛的 <code>default-src 'self'</code> 隔离，不向外部脚本暴露任何数据。</p>
+        </section>
+
+        <section id="privacy-6" class="doc-section">
+          <h2>六、权限分级与私有内容防泄漏控制</h2>
+          <p>对于作者设定为「仅登录可见」「回复后可见」或「Lv.2 / Lv.4 以上可见」的帖文，权限校验在服务器端统一执行：未获权限的访客或普通账户在详情正文、自动摘要、站内全文检索结果、关联附件下载以及公开 RSS / 站点地图（仅收录 <code>PUBLIC</code> 主题）中均无法获取受保护正文。</p>
+        </section>
+
+        <section id="privacy-7" class="doc-section">
+          <h2>七、传输安全、加密存储与容灾备份</h2>
+          <ul>
+            <li><strong>传输与响应头安全</strong>：生产环境强制全站 HTTPS 与 HSTS（1 年），全站部署严格内容安全策略（CSP）、<code>X-Frame-Options: DENY</code> 及防 MIME 嗅探头。</li>
+            <li><strong>对象存储与异地备份</strong>：私有上传头像与帖子附件经服务端签名校验与类型检查后存放在本地私有目录或配置好的 Cloudflare R2 私有桶；PostgreSQL 持久化数据与 WAL 日志支持 <code>BMENC1</code> AES-256-GCM 端到端加密归档与时间点恢复（PITR）。</li>
+            <li><strong>备份留存边界</strong>：备份归档仅用于整库灾备与灾难恢复，保留期及销毁机制依据 <span class="doc-owner-mark">【待运营主体确认：运维备份保存周期】</span> 执行。</li>
+          </ul>
+        </section>
+
+        <section id="privacy-8" class="doc-section">
+          <h2>八、你的数据控制权与账号注销行权</h2>
+          <p>你登录后可随时自主行权，无须经过人工审批延迟：</p>
+          <ul>
+            <li><strong>修改资料与偏好</strong>：访问<a href="{% url 'edit-profile' %}">个人设置</a>随时更新昵称、个人简介、头像及个人网站。</li>
+            <li><strong>核查事件与一键下线</strong>：访问<a href="{% url 'security-activity' %}">安全中心</a>检查近期安全记录，或输入密码一键强制退出其他全部设备。</li>
+            <li><strong>导出个人数据</strong>：在个人设置/导出入口提交生成属于你自己的 <code>.jsonl</code>（NDJSON）数据文件，涵盖账号基础信息、个人资料、发布主题与回复、收藏、节点订阅与主题关注记录（不含安全审计事件表）。</li>
+            <li><strong>主动关闭注销账号</strong>：通过账号关闭流程（<code>close_own_account</code>）立即将状态变更为 <code>CLOSED</code>（<code>is_active=False</code>）、设置不可用密码、吊销所有活跃会话，并在公开页面中将历史署名展示为匿名「已注销用户」；后台数据库历史归档字段的物理清理将配合 <span class="doc-owner-mark">【待运营主体确认：注销后历史记录彻底清理/脱敏执行周期】</span> 与运维命令执行。</li>
+          </ul>
+        </section>
+
+        <section id="privacy-9" class="doc-section">
+          <h2>九、未成年人保护与安全漏洞联络</h2>
+          <p>本站不面向未满法定年龄人群提供交易或数据收集服务。如你发现疑似账户泄露、隐私缺陷或安全漏洞，请通过以下确认后的渠道第一时间联络站点负责人：<span class="doc-owner-mark">【待运营主体确认：安全应急与隐私保护邮箱】</span>，亦可查看<a href="{% url 'about' %}">关于本站</a>与<a href="{% url 'moderation-log' %}">公开管理记录</a>了解站点治理规则。</p>
+        </section>
+      </article>
+    </div>
+  </div>
+{% endblock %}

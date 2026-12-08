@@ -1,7 +1,15 @@
 {% extends "web/base.html" %}
 {% block title %}第三方登录 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
-{% block shell_class %} layout-narrow{% endblock %}
+{% block topbar %}{% endblock %}
+{% block shell_class %} layout-auth{% endblock %}
+{% block main_class %} auth-card{% endblock %}
 {% block content %}
+  <div class="auth-card-head auth-card-head-centered">
+    <a class="brand" href="{% url 'home' %}">
+      {% include "web/partials/brand_mark.html" %}
+      <span>{{ site.site_name|default:"ByteMoot" }}</span>
+    </a>
+  </div>
   <h1>第三方登录</h1>
   {% if failed %}
     {% if unavailable %}
@@ -11,7 +19,7 @@
     {% else %}
       <p class="status-banner is-error" role="alert">无法完成第三方授权。请重新发起授权。</p>
     {% endif %}
-    <p><a class="btn-link" href="{{ retry_url }}">重新发起授权</a></p>
+    <p><a class="btn-link btn-full" href="{{ retry_url }}">重新发起授权</a></p>
   {% else %}
     <form method="post">
       {% csrf_token %}
@@ -22,10 +30,14 @@
         <p><label>用户名 <input name="username" maxlength="24"></label></p>
         <p><label>邀请码 <input name="invite_code" maxlength="49" autocomplete="off"></label></p>
       {% endif %}
-      <button type="submit">继续使用 {% if provider == "google" %}Google{% else %}GitHub{% endif %}</button>
+      <div class="form-actions">
+        <button type="submit" class="btn-full">继续使用 {% if provider == "google" %}Google{% else %}GitHub{% endif %}</button>
+      </div>
     </form>
   {% endif %}
   <div class="auth-footer-links">
     <a href="{% url 'login' %}">返回登录</a>
+    <a href="{% url 'home' %}">返回首页</a>
   </div>
 {% endblock %}
+{% block footer %}{% include "web/partials/auth_footer.html" %}{% endblock %}

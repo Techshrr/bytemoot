@@ -1,0 +1,7 @@
+[{{ site_name }}] {{ heading }}
+
+{% block email_text %}{% endblock %}
+
+---
+{% block security_text %}如果这不是你本人的操作，请直接忽略此邮件，你的账户状态不会被修改。{% endblock %}
+本邮件由 {{ site_name }} 系统自动发出，请勿直接回复。

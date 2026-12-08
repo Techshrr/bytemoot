@@ -1,14 +1,15 @@
 # ByteMoot `v1.0.0-rc.4` 发布就绪度评估报告（`RELEASE-READINESS-RC4`）
 
-- **评估对象**：分支 `fix/rc4-audit-remediation`（Draft PR [#7](https://github.com/Techshrr/bytemoot/pull/7)，代码验证基线 Commit `f6ad216`，基于冻结基线 `v1.0.0-rc.3` @ `b386ceb96bf53dd16e0bc8bb5d9deafd286eca9c`）
-- **评估日期**：`2026-12-02`
+- **评估对象**：分支 `feat/ui-vercel-geek`（Draft PR [#8](https://github.com/Techshrr/bytemoot/pull/8)，基于 `fix/rc4-audit-remediation` Draft PR [#7](https://github.com/Techshrr/bytemoot/pull/7)；代码与双机实测基线 Commit `c8995d3`，原始冻结基线 `v1.0.0-rc.3` @ `b386ceb96bf53dd16e0bc8bb5d9deafd286eca9c`）
+- **评估日期**：`2026-12-06`
 - **当前候选结论**：
 
-> ## **HOLD — 已通过全部自动化代码/安全/CI/三引擎 E2E 门禁；等待独立 Diff 审计与实机/第三方复测，当前【不宣称】P6 正式生产上线就绪**
+> ## **HOLD — 自动化 CI 与双机核心灾备/低流量 RPO/R2 媒体重建已实测 `PASS`；仅余 2 项受第三方条件阻断项（`OPS-001` 域名 OAuth/SMTPS、`OPS-006` 公开 GHCR 与 `v1.0.0-rc.4` Tag 升级回滚），待补齐后方可签字进入 P6**
 >
 > **判定依据**：
-> 1. RC.3 独立审计的全部 **6 项上线阻断项（`F-01`–`F-06`）**、**12 项上线前修复项（`F-07`–`F-09`, `F-11`–`F-19`）**、**5 项关联项（`F-20`, `F-23`–`F-26`）** 及 2 项限定子项（`F-10`、`F-22`）均已完成最小聚焦修复，并在 PR #7 的真实 PostgreSQL 18 + Redis 7.4 + Chromium/Firefox/WebKit GitHub Actions CI 中全部绿灯通过（**4/4 Jobs PASS，252 passed / 4 skipped，0 可修复漏洞，0 密钥泄露**）。
-> 2. 然而，因既有两台临时测试 VPS 已由所有者销毁，且本分支尚未合入 `main`、尚未构建发布 `v1.0.0-rc.4` 不可变 GHCR 镜像，**5 项实机/跨机/第三方联调用例（`OPS-001`、`OPS-005`、`OPS-006`、`OPS-012`、`STORE-002`）与 2 项可选大规模压测（`OPS-007`、`SRCH-001`）尚未在 RC.4 代码上重新实测**。按严格诚实原则，绝不沿用 RC.3 的实机 PASS 结论，也不得提前宣称具备 P6 直接生产上线条件。
+> 1. 审计修复（`F-01`–`F-26`）+ Vercel `DESIGN.md` 极客社区 UI（阶段一/二/三 + 零授权纯系统原生字体 + ADR-025）已通过 PR #8 最新 CI（Runs `47678271755`、`47678271775`、`47678271751`，含三引擎 Playwright E2E 与 18 张截图）。
+> 2. 在两台全新临时 Ubuntu 24.04.5 主机（源站 `202.182.108.7` + 干净灾备机 `45.76.194.175`）与 Cloudflare R2（`bytemoot-backups`）上已完成 **`OPS-005`（真实低流量 WAL RPO=`89s`、跨机 AEAD PITR RTO=`34s`）**、**`OPS-012`（`scheduled-backup.sh` 9s PASS、篡改/重放负测拒止、空机 DR RTO=`23s`）**、**`STORE-002`（删对象检出与 R2 重建字节 100% 一致）** 与 **`OPS-011`（跨机伪造 `X-Forwarded-For` 第 31 次精确 `429`）**，并在实战中定位修复了 3 个真实运维脚本缺陷（`a30ae2d`、`d7057a6`、`c8995d3`）。
+> 3. **诚实剩余边界**：`quality/TEST-REGISTER.csv` 当前为 **72 PASS / 2 BLOCKED / 2 NOT_RUN / 0 FAIL**——`OPS-001` 仍待绑定公网测试域名以触发真实 Google/GitHub OAuth 回调与 SMTPS；`OPS-006` 因 GHCR Package 当前为 Private（VPS #2 匿名拉取 `unauthorized`）且 `v1.0.0-rc.4` Tag 尚未打标而待复测；本轮测试媒体与备份临时共用 `bytemoot-backups` 桶，P6 正式上线必须保持媒体桶与备份桶跨账号物理分离。
 
 ---
 
@@ -20,10 +21,10 @@
 | **G2. 应用抗 DoS 与多维限流** | FAIL（阻断） | **PASS（CI 已验）** | `F-02`/`F-03`/`F-04`/`F-16` 全部修复并由真实 Redis 7.4 验证（IPv6 `/64` + 账号/邮箱多维桶、`reset_password` 零行锁争用、代理配置强校验）。 |
 | **G3. 业务闭环与会话安全** | FAIL | **PASS（CI 已验）** | `F-07`/`F-14`/`F-15`/`F-17`/`F-24`/`F-25` 全部修复并通过 252 项 pytest（含搜索 SQL 回归上限与 `close_own_account` 登出修复）。 |
 | **G4. `BMENC1` 认证加密** | CONDITIONAL PASS | **PASS（CI + 本地已验）** | `F-11`/`F-23` 全部修复，新增 17 组加密/边界/WAL 绑定/64 GiB 界/CLI 测试全绿，且保持对 RC.3 既有 `BMENC1` 归档完全向后兼容。 |
-| **G5. 生产持续灾备与 PITR** | FAIL（阻断） | **CONDITIONAL（代码/CI PASS，实机 BLOCKED）** | `compose.pitr.yaml`（`archive_timeout=180` + 非 root `wal-archiver`）、`scheduled-backup.sh`、`backup.rules.yaml`、`restore.sh --restore-media-to-r2` 与 `upgrade.sh` 已落地并通过 CI 隔离恢复（`6.86s`）/PITR（`0.36s`）/`promtool`/单测；**需在新测试主机实测真实跨机 R2 恢复与低流量连续 WAL RPO（`OPS-005`/`OPS-006`/`OPS-012`）**。 |
-| **G6. 不可变发布与供应链安全** | FAIL（阻断） | **CONDITIONAL（PR CI PASS，发版流待打 Tag 实测）** | `uv`/`postgres`/`redis`/`nginx` 已全锁定 `@sha256`；清理基础镜像冗余 `pip`/`setuptools`/`ensurepip` 后 Trivy `os,library` Python 库 0 HIGH/0 CRITICAL、OS 0 可修复 HIGH；`gitleaks dir+git` 0 leaks；`release-image.yml` 已加 `main` 祖先与 CI 绿灯强门禁（待合并并打 `v1.0.0-rc.4` 时实测）。 |
-| **G7. 公开 URL 与规范一致性** | FAIL（阻断） | **PASS（CI 已验）** | `F-05` 严格按方案 A 恢复 `/nodes`、`/go/<slug>`、`/t/<id>`、`/u/<id>` 与权限感知 301 重定向；`F-20` 补齐 4 索引 + 默认值 + ADR-022/023/024，25 表 / 207 字段校验全绿。 |
-| **G8. 测试证据链与浏览器回归** | FAIL | **PASS（自动化 CI） / BLOCKED（实机联调）** | 入库 3 引擎 Playwright E2E（Run `46958671410` Chromium/Firefox/WebKit 全绿，暗黑对比度 `8.3:1`、Skip-link、全局登出、320px 零溢出、JS/无 JS 全通）；`TEST-REGISTER.csv` 如实更新为 **69 PASS / 5 BLOCKED / 2 NOT_RUN / 0 FAIL**。 |
+| **G5. 生产持续灾备与 PITR** | FAIL（阻断） | **PASS（双机实机已验）** | `202.182.108.7 -> 45.76.194.175` 实测低流量真实持续 WAL RPO=`89s`（<=300s，零手动切换）、`scheduled-backup.sh` 9s 通过、`BMENC1` 篡改/重放负测拒止、跨机 AEAD PITR RTO=`34s`（`LIVE-PITR-KEEP=1`, `LIVE-PITR-MISTAKE=0`）、空机全量+R2 重建 DR RTO=`23s`；并已修复 `a30ae2d`/`d7057a6`/`c8995d3` 三处实机脚本 Bug。 |
+| **G6. 不可变发布与供应链安全** | FAIL（阻断） | **CONDITIONAL（PR CI PASS，GHCR `OPS-006` 待公开/打 Tag 实测）** | `uv`/`postgres`/`redis`/`nginx` 已全锁定 `@sha256`；清理基础镜像冗余 `pip`/`setuptools`/`ensurepip` 后 Trivy `os,library` 0 HIGH/0 CRITICAL；`gitleaks` 0 leaks；待合入 `main`、将 GHCR Package 改为 Public 或配只读 PAT、打 `v1.0.0-rc.4` Tag 时执行 `OPS-006` 真实镜像升级/回滚。 |
+| **G7. 公开 URL 与规范一致性** | FAIL（阻断） | **PASS（CI + 实机已验）** | `F-05` 严格按方案 A 恢复 `/nodes`、`/go/<slug>`、`/t/<id>`、`/u/<id>` 与权限感知 301 重定向；`F-20` + `ADR-025`（25 表 / 209 字段）全绿；已在 `202.182.108.7` 实机验证 200/301/404 与安全头。 |
+| **G8. 测试证据链与浏览器回归** | FAIL | **PASS（CI + 双机实测 72/76）** | 入库 3 引擎 Playwright E2E + 18 张最新视觉截图全绿；`TEST-REGISTER.csv` 如实更新为 **72 PASS / 2 BLOCKED / 2 NOT_RUN / 0 FAIL**。 |
 
 ---
 
@@ -31,10 +32,9 @@
 
 | 类别 | 对应测试 ID | 当前状态 | 原因与解除条件 |
 |---|---|---|---|
-| 真实公网 HTTPS / Cookie / Cloudflare 反代链 / Google OIDC & GitHub OAuth / SMTPS 联调 | `OPS-001` | **`BLOCKED`** | 旧 Staging VPS 已销毁；需在新临时测试主机部署 `v1.0.0-rc.4` 后执行完整公网与第三方回调实测。 |
-| 真实新主机连续 WAL 归档（`compose.pitr.yaml` `archive_timeout=180`）与低流量 RPO + 跨机 R2 PITR 实测 | `OPS-005` | **`BLOCKED`** | 需在真实主机持续观察低流量写入经 `wal-archiver` 加密入 R2 的完整端到端 RPO（验证 ≤ 300s），并在第二台空机恢复验证。 |
-| 不可变 GHCR 镜像升级、`upgrade.sh` 强加密前备、迁移快照校验与回滚实测 | `OPS-006` | **`BLOCKED`** | 需合入 `main` 并触发 `release-image.yml` 生成 `v1.0.0-rc.4` 不可变摘要后，在真实主机执行升级与 `--rollback` 复测。 |
-| 独立空 VPS 跨机灾难恢复（含主库 + R2 媒体重建 `--restore-media-to-r2` + 定时全量备份 + `prune` 校验） | `OPS-012`, `STORE-002` | **`BLOCKED`** | 旧 VPS #1/#2 已销毁；需新准备两台临时测试 VPS 与独立测试 R2 桶执行端到端跨机灾备与真实 RTO/RPO 测量。 |
+| 真实公网域名 + Cloudflare 边缘链 + Google OIDC / GitHub OAuth 真实回调 + SMTPS 真发信 | `OPS-001` | **`BLOCKED`（自签 HTTPS/安全头/Cookie/XFF 限流已 PASS）** | `202.182.108.7` 上 HTTPS/安全头/Cookie/301/404 与跨机伪造 `X-Forwarded-For` 第 31 次精确 `429` 已实测 PASS；余下需绑定公网测试域名与第三方 OAuth/SMTPS 凭据即可全过。 |
+| 不可变 GHCR 镜像 `upgrade.sh` 升级、迁移快照校验与 `--rollback` 实测 | `OPS-006` | **`BLOCKED`** | GHCR Package 当前为 Private（VPS #2 匿名拉取报 `unauthorized`）且未打 `v1.0.0-rc.4` Tag；公开 Package（或提供 `read:packages` PAT）并在合入 `main` 打 Tag 后一键验证（本次空机恢复演练暂用同提交本地编译 `bytemoot:rc4-ui` 镜像）。 |
+| R2 媒体桶与异地备份桶跨账号物理隔离 | `STORE-002` 附注 | **`PASS（附条件披露）** | 本轮临时测试因仅持 `bytemoot-backups` 访问密钥，媒体与备份暂共用 `bytemoot-backups` 桶（前缀与路径隔离，删单对象后 `copy_media_objects --apply` 字节 100% 重建）；P6 正式上线前必须在 Cloudflare R2 建立跨账号独立媒体桶与备份桶。 |
 | 10k / 100k 主题 Opt-in 性能压测（`BYTEMOOT_COMMUNITY_BENCH=1`、`BYTEMOOT_SEARCH_BENCH=1`） | `OPS-007`, `SRCH-001` | **`NOT_RUN`** | 常规 CI 已通过 SQL 查询数上限回归测试；大规模压测在后续实机或独立大内存 CI 跑批中复核。 |
 | `release-image.yml` 实际触发发版验证 | `F-06` 实跑 | **`NOT_RUN`** | 严格遵守授权边界：本阶段不合入 `main`、不打 `v1.0.0-rc.4` Tag、不推 GHCR。 |
 

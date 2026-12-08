@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     'allauth.socialaccount.providers.google', 'allauth.socialaccount.providers.github',
     'apps.siteconfig', 'apps.invitations', 'apps.notifications',
     'apps.nodes', 'apps.discussions', 'apps.interactions', 'apps.moderation', 'apps.media',
+    'apps.economy', 'apps.lotteries', 'apps.escrow', 'apps.console',
 ]
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -147,11 +148,15 @@ EMAIL_HOST_PASSWORD = (
 EMAIL_USE_SSL = EMAIL_PORT == 465 or os.environ.get('SMTP_USE_SSL') == '1'
 EMAIL_USE_TLS = not EMAIL_USE_SSL
 EMAIL_TIMEOUT = 30
+SMTP_ALLOWED_HOSTS = tuple(h.lower() for h in env_list('SMTP_ALLOWED_HOSTS'))
+ESCROW_CUSTODY_ENABLED = (
+    os.environ.get('BYTEMOOT_ESCROW_CUSTODY_ENABLED', '').strip().lower() in ('1', 'true', 'yes')
+)
 PASSWORD_RESET_TIMEOUT = 1800
 SEARCH_PROVIDER = 'apps.search.providers.PostgreSQLSearchProvider'
 ALLOW_ROBOTS_INDEXING = False
 CHECK_SITE_MAINTENANCE = True
-DEFAULT_FROM_EMAIL = os.environ.get('SMTP_FROM_EMAIL', 'webmaster@localhost')
+DEFAULT_FROM_EMAIL = os.environ.get('SMTP_FROM_EMAIL', 'ByteMoot <noreply@bytemoot.local>')
 ACCOUNT_LOGIN_METHODS = {'email'}
 ACCOUNT_SIGNUP_FIELDS = ['username*', 'email*', 'password1*', 'password2*']
 ACCOUNT_UNIQUE_EMAIL = True
@@ -178,3 +183,22 @@ if os.environ.get('INVITATION_CODE_KEY') or os.environ.get('INVITATION_CODE_KEY_
     INVITATION_CODE_KEYS[1] = secret('INVITATION_CODE_KEY')
 if os.environ.get('INVITATION_EMAIL_KEY') or os.environ.get('INVITATION_EMAIL_KEY_FILE'):
     INVITATION_EMAIL_KEYS[1] = secret('INVITATION_EMAIL_KEY')
+
+TURNSTILE_SITE_KEY = os.environ.get('TURNSTILE_SITE_KEY', '').strip()
+TURNSTILE_SECRET_KEY = (
+    secret('TURNSTILE_SECRET_KEY')
+    if (os.environ.get('TURNSTILE_SECRET_KEY') or os.environ.get('TURNSTILE_SECRET_KEY_FILE'))
+    else ''
+)
+TURNSTILE_HOSTNAMES = tuple(env_list('TURNSTILE_HOSTNAMES'))
+TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
+TURNSTILE_TIMEOUT_SECONDS = 8
+_raw_turnstile_enabled = os.environ.get('TURNSTILE_ENABLED', '').strip().lower()
+if _raw_turnstile_enabled in ('0', 'false', 'no', 'off'):
+    TURNSTILE_ENABLED = False
+elif _raw_turnstile_enabled in ('1', 'true', 'yes', 'on'):
+    TURNSTILE_ENABLED = True
+elif TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY:
+    TURNSTILE_ENABLED = True
+else:
+    TURNSTILE_ENABLED = None

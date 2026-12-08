@@ -136,7 +136,7 @@ restore_previous() {
 
 if [[ "$ROLLBACK" -eq 0 ]]; then
   echo "Applying database migrations with ${TARGET_IMAGE}..."
-  if ! docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" run --rm web python manage.py migrate --noinput; then
+  if ! bytemoot_run_migrate "$ENV_FILE"; then
     echo "ERROR: database migration failed before service switch." >&2
     after_migrations="$(docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" run --rm web python manage.py showmigrations --plan 2>/dev/null | grep '\[X\]' || true)"
     if [[ "$before_migrations" != "$after_migrations" ]]; then

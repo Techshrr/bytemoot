@@ -96,6 +96,20 @@ bytemoot_build_compose_args() {
     BYTEMOOT_COMPOSE_ARGS+=(-f compose.pitr.yaml)
     BYTEMOOT_SERVICES+=(wal-archiver)
   fi
+  if [[ "$(bytemoot_env_get "$env_file" BYTEMOOT_DB_ROLES_HARDENED "0")" == "1" ]]; then
+    BYTEMOOT_COMPOSE_ARGS+=(-f compose.db-roles.yaml)
+  fi
+}
+
+bytemoot_run_migrate() {
+  local env_file="$1"
+  if [[ "$(bytemoot_env_get "$env_file" BYTEMOOT_DB_ROLES_HARDENED "0")" == "1" ]]; then
+    bash deploy/pg-harden-roles.sh --env-file "$env_file"
+    docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" run --rm migrator python manage.py migrate --noinput
+    bash deploy/pg-harden-roles.sh --env-file "$env_file"
+  else
+    docker compose "${BYTEMOOT_COMPOSE_ARGS[@]}" run --rm web python manage.py migrate --noinput
+  fi
 }
 
 bytemoot_wait_db_redis() {

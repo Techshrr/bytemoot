@@ -78,3 +78,140 @@
 `AddIndexConcurrently`（`apps/discussions/migrations/0004_public_feed_index.py`）新增条件部分索引
 `idx_topics_public_feed(-is_pinned, -last_activity_at, -id) WHERE status = 'PUBLISHED'`。
 该迁移无锁表阻塞，反向迁移直接删除索引不影响业务数据。
+
+## ADR-025：主题分类与状态流转字段（`discussions_topic.kind` / `resolution_status`）
+
+为支撑高密度极客与交易社区对帖子类型的即时筛选与生命周期管理，在 `discussions_topic` 新增两个非空列：
+- `kind VARCHAR(16) NOT NULL DEFAULT 'DISCUSSION'`：枚举覆盖 `DISCUSSION` / `BENCHMARK` / `ROUTE` / `GUIDE` / `HELP` / `TRADE_SELL` / `TRADE_BUY` / `TRADE_GROUP`，并设数据库 `CHECK(kind IN (...))` 约束。
+- `resolution_status VARCHAR(16) NOT NULL DEFAULT 'OPEN'`：枚举覆盖 `OPEN` / `IN_PROGRESS` / `COMPLETED` / `SOLVED`，并设数据库 `CHECK(resolution_status IN (...))` 约束。
+
+`apps/discussions/migrations/0006_topic_kind_and_resolution.py` 使用 Django `db_default` 在 PostgreSQL 18 上实现无重写表的瞬间加列；`0007_topic_kind_index.py` 使用 `AddIndexConcurrently` 创建条件部分索引 `idx_topics_kind_feed(kind, -is_pinned, -last_activity_at, -id) WHERE status = 'PUBLISHED'`，确保按类型筛选与排序不发生全表扫或锁表阻塞。仅主题作者或当前节点有权限的版主可通过 `update_topic_resolution` 在事务行锁内推进状态（已锁定或非 `PUBLISHED` 主题禁止修改）。反向迁移先删除部分索引、再移除两列及约束，不影响其余主题与回复数据。
+
+---
+
+## ADR-026：社区成长体系、每日随机签到、鸡腿账本与等级权益（2026-12-06）
+
+- **状态**：已批准。
+- **背景**：纯讨论列表缺少日常活跃激励、等级成长感与高信誉成员贡献回馈机制。原 `docs/01` §1.2 与 `docs/11` 将积分商城与排行榜列为后续以独立 ADR 审批的功能。
+- **决策**：
+  1. **独立有界模块 `apps.economy`**：全部持久化状态保存于 PostgreSQL 主库三张表：
+     - `economy_wallet`：用户鸡腿余额（`drumsticks >= 0`）、累计成长经验（`experience >= 0`）、自动计算的等级 `level (0..6)`、连续签到天数 `checkin_streak`、累计签到次数 `total_checkins` 与 `last_checkin_date`。
+     - `economy_ledger`：不可变收支流水账本（`CHECKIN`、`CHECKIN_STREAK_BONUS`、`TOPIC_REWARD`、`REPLY_REWARD`、`FREE_FEED_RECEIVED`、`INVITE_REDEEM`、`ADMIN_ADJUST`），通过唯一 `idempotency_key` 严格防止并发双领。
+     - `economy_free_feed`：每日免费投喂记录（不扣减投喂者自有余额，额度按用户等级每日刷新），强制 `UNIQUE(giver_id, target_kind, target_id)` 与 `CHECK(giver_id <> recipient_id)` 防刷。
+  2. **核心规则与权益**：
+     - **每日签到**：使用密码学随机 `3–10` 鸡腿与等量经验；连续每满 7 天额外奖励 `+5` 鸡腿与 `+5` 经验；事务内 `select_for_update()` 行锁保护，100 并发同一用户仅允许成功一次。
+     - **日常创作激励**：每日最多奖励 2 篇公开主题（每次 `+5` 🍗/`+5` 经验）与 5 条有效回复（每次 `+2` 🍗/`+2` 经验；回复自己的主题不奖励）。
+     - **等级体系 `Lv.0 ~ Lv.6`**：按累计 `experience` 自动计算（0/50/150/400/1000/2500/6000），消费鸡腿不会降低等级；高等级解锁每日更多免费投喂额度（1..8 次/日）、发帖设置查看权限等级（`Lv.1+` 可设登录/回复可见；`Lv.N` 最高可设为 `Lv.N` 可见）及 `Lv.3+` 兑换邀请码（消耗 150 🍗，在 `INVITE_ONLY` 模式下每 30 天最多兑换 2 枚单次邀请码，仍经由统一 `Invitation` 与 `ChangeLog` 审计写入）。
+  3. **Redis 边界**：签到、发帖奖励、免费投喂与邀请码兑换真值全部落 PostgreSQL 事务，Redis 仅用于 HTTP 防刷限流。
+
+---
+
+## ADR-027：主题服务端阅读权限控制（2026-12-06）
+
+- **状态**：已批准。
+- **背景**：社区教程、资源或交易讨论贴往往需要针对访客、未回复用户或低等级成员设置合理的阅读门槛。
+- **决策**：
+  1. 在 `discussions_topic` 增加两列（使用 `db_default` 零锁表加列）：`read_permission`（`PUBLIC`、`LOGIN`、`REPLY`、`LEVEL`，默认 `PUBLIC`）与 `min_read_level`（`0..6`，默认 `0`），数据库 `CHECK` 约束保证仅当 `read_permission = 'LEVEL'` 时 `min_read_level BETWEEN 1 AND 6`，其余模式必须为 `0`。
+  2. 全链路服务端对象级授权（`can_view_topic_content`）：作者本人、超级管理员与所属节点版主始终可看；普通访客/成员必须严格满足模式条件（`LOGIN` 需已激活登录，`REPLY` 需已在该主题下发表至少一条 `PUBLISHED` 回复，`LEVEL` 需满足 `wallet.level >= min_read_level`）。
+  3. **防侧信道与信息泄露**：受限制主题在未满足条件时，服务端不渲染主题正文、不放行附件下载（返回 `404`）、不暴露修订历史、不生成首页列表摘要与 `<meta name="description">`，且公开搜索对其仅匹配标题而不检索 `body_md`。
+
+---
+
+## ADR-028：已激活账号邮箱动态验证码免密登录（2026-12-06）
+
+- **状态**：已批准。
+- **背景**：完善交易型极客社区账户邮件体系，允许已注册且激活的成员使用 6 位一次性邮箱动态验证码快速登录，同时避免依赖不可信外部服务。
+- **决策**：
+  1. 新增 `accounts_login_code` 表存储 `salted_hmac` 哈希后的 6 位 CSPRNG 验证码（10 分钟有效、最多 5 次尝试、单次消费后立即作废）。
+  2. **S0 注册策略绝对边界**：仅对库中已存在且 `status = 'ACTIVE' AND is_active = TRUE` 的用户发送与校验登录码；未注册邮箱返回统一中性提示（防枚举）且**绝不创建任何用户记录**。
+  3. 验证码投递复用 PostgreSQL 事务性 Outbox（`account.login_code_requested.v1`，payload 采用短时签名封装并在 `mail-worker` 经统一 `MailService` 发出）。
+
+---
+
+## ADR-029：评论区幸运抽奖与完整开奖发奖管理体系（2026-12-07）
+
+- **状态**：已批准。
+- **背景**：极客与 VPS 交易社区高频举办评测赠送、算力/域名/周边抽奖活动；此前系统仅有静态讨论流，缺少抽奖规则配置、评论区参与识别、公平可验证开奖、弃权顺延补抽及开奖管理后台完整闭环。
+- **决策**：
+  1. **新增有界模块 `apps.lotteries`**：
+     - `lotteries_lottery`：一对一绑定 `discussions_topic`，支持「评论即参与（`COMMENT`）」或「含指定口令参与（`KEYWORD`）」、最低等级门槛（`Lv.0–Lv.6`）、按用户去重（`deduplicate_user`）、排除楼主（`exclude_host`）、中奖名额（`1..50`）、预定自动开奖时间（`draw_at`）以及公开随机种子公示（`draw_seed`）。
+     - `lotteries_winner`：记录中奖用户、中奖楼层与 `Reply` 外键、名次 `rank`、发奖状态（`PENDING` / `FULFILLED` / `FORFEITED`）及发奖备注，通过 `UNIQUE(lottery_id, user_id)` 防止同一活动重复中奖。
+  2. **并发与公平性**：开奖在 `@transaction.atomic` + `select_for_update()` 行锁内完成，生成 256-bit CSPRNG 种子打乱按楼层排序的唯一有效池，立即向中奖者生成站内通知（`lottery.won`）并写入 `siteconfig_change_log` 审计。
+  3. **全周期管理闭环**：提供 `/lotteries/` 抽奖大厅与 `/lotteries/<id>/manage/` 管理台（支持发起人/版主/超管提前一键开奖、到期由 `notification-worker` 自动开奖、标记已发奖、弃权顺延补抽与合规取消）。
+
+---
+
+## ADR-030：零外链 SVG 矢量卡通头像与社区目录配置（2026-12-07）
+
+- **状态**：已批准。
+- **背景**：纯首字母色块头像辨识度不足，而引入第三方头像 CDN 会违背严格 CSP（`default-src 'self'`）与零外部隐私泄漏原则；此外社区三栏架构需要持久化的友站链接、合作商家与推广条目配置。
+- **决策**：
+  1. **服务端矢量卡通头像**：在 `accounts_profile` 新增 `avatar_seed`（`db_default=0`），通过 `/avatars/generated/<user_id>.svg` 纯 Python 生成无脚本 SVG 卡通极客头像（多色背景、肤色、发型/帽饰、表情、眼镜与服饰组合），并在个人设置页提供「随机换一套卡通头像」与自定义 PNG 上传双路径。
+  2. **社区目录配置表**：在 `apps.siteconfig` 新增 `siteconfig_directory_item`，统一管理友站链接（`FRIEND_LINK`）、合作商家（`PARTNER`）与推广展示（`PROMO`），经 `/partners/`、`/links/`、五栏页脚与超管 `/manage/directory/` 安全维护。
+
+---
+
+## ADR-031：站内公告条与版本记忆公告弹窗（2026-12-07）
+
+- **状态**：已批准。
+- **背景**：社区在活动期、版本升级或维护期间需要向来访成员及时传递说明，既不能每次刷新页面强行弹窗扰民，也不能缺少首次必达提醒。
+- **决策**：
+  1. 在 `apps.siteconfig` 新增 `siteconfig_announcement`，支持 Markdown 正文、级别分类（`INFO` / `EVENT` / `WARNING`）、顶部公告条开关（`show_banner`）、首次自动弹窗开关（`show_modal`）与递增版本号 `version`。
+  2. 前端以原生 `<dialog>` 渲染公告弹窗并使用 `localStorage` 记录已读键 `id:version`；管理员未发布新版本前不重复弹窗，同时用户可随时点击首页顶部公告条再次打开查看。
+  3. 仅超管可通过 `/manage/announcements/` 创建、启停或刷新公告版本，所有操作记录进 `siteconfig_change_log`。
+
+---
+
+## ADR-032：Cloudflare Turnstile 人机校验与按路由最小 CSP 放宽（2026-12-07）
+
+- **状态**：已批准。
+- **背景**：登录、邮箱动态验证码发送、账号注册、找回密码及低等级交易帖发布属于高频抗自动化滥用入口，同时系统必须延续零外部脚本泄漏与严格 `Content-Security-Policy` 基线。
+- **决策**：
+  1. **环境开关与配置隔离**：通过 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY`（支持 `*_FILE`）、`TURNSTILE_HOSTNAMES` 控制是否启用；未配置时不向前端注入外链脚本并维持严格 `default-src 'self'` CSP，生产开启后严禁在允许主机清单包含 `localhost`/`127.0.0.1`。
+  2. **按路由最小 CSP 放宽**：仅当 Turnstile 启用且命中受保护视图（`login`、`login-code`、`signup`、`recover-account`、`resend-verification`、`new-topic`）时，仅放宽 `script-src`、`frame-src` 与 `connect-src` 到 `https://challenges.cloudflare.com`，严禁 `'unsafe-inline'`；前端通过外置 `static/web/turnstile.js` 显式渲染并在失败/重发时重置一次性 Token。
+  3. **Canonical 服务端 Siteverify 与 S0 事务锁红线**：`apps/accounts/turnstile.py` 强制校验响应 `success === True`、`action` 一致且 `hostname` 命中允许清单，任何超时、非 2xx 或解析异常均 fail-closed 拒绝；所有 `siteverify` 外部 HTTP 校验**必须在进入 `RegistrationService` 或邀请码行锁事务之前完成**，禁止持锁等待外部网络。
+  4. **等级分层交易校验**：认证入口全量防护；主题发布页仅针对未达 Lv.2（`Lv.0–Lv.1`）且非超管成员发布交易帖时附加 Turnstile 校验。
+
+---
+
+## ADR-033：等级分层交易门禁与站内担保交易体系（`apps.escrow`）（2026-12-07）
+
+- **状态**：已批准。
+- **背景**：VPS/闲置资源与拼车交易具有较高信任门槛，仅靠免责文字提示无法防范零成本小号欺诈，且缺少结构化交易要素、托管流程追踪、费率标准与违约惩罚闭环。
+- **决策**：
+  1. **新增有界领域模块 `apps.escrow`（三张持久化表）**：
+     - `escrow_trade_listing`：1:1 关联 `discussions_topic`，存储结构化交易模式（`DIRECT` / `MANDATORY_ESCROW` / `OPTIONAL_ESCROW`）、标价分与币种、交付方式（带原邮/Push/改密过户/拼车位/其他）与强制担保依据。
+     - `escrow_order`：担保托管工单，覆盖完整状态机（`PENDING_ACCEPT` → `AWAITING_DEPOSIT` → `FUNDED` → `DELIVERED` → `COMPLETED` / `DISPUTED` → `REFUNDED` / `CANCELLED`）、`version` 乐观锁、验机倒计时、费率拆分、以及违约方 `violator_id` 标记。
+     - `escrow_event`：不可变全流程状态变迁与审核日志，同步驱动站内通知及 `OutboxEvent`（`escrow.status_changed.v1`）。
+  2. **等级分层发布门禁（服务端唯一裁判）**：
+     - **Lv.0（见习）**：禁止发布 `TRADE_SELL` 与 `TRADE_GROUP`，允许发布受担保求购（`TRADE_BUY` + `MANDATORY_ESCROW`）。
+     - **Lv.1–Lv.2（萌新/正式）**或近 90 天存在仲裁违约记录成员：允许发布全部分类交易帖，但服务端强制锁定为 `MANDATORY_ESCROW`（活跃进行中交易帖上限 2 篇）。
+     - **Lv.3+（活跃及以上）**且无近 90 天违约记录：允许自选直接交易（`DIRECT`）或站内担保（`OPTIONAL_ESCROW` / `MANDATORY_ESCROW`），单笔 ≥ ¥500 强烈提示优先走担保。
+  3. **四档阶梯费率与经济体系联动**：
+     - 按交易金额分级（¥1–199.99 固定 ¥5；¥200–1,999.99 按 2.5% 范围 ¥6–¥50；¥2,000–9,999.99 按 2.0% 范围 ¥50–¥180；≥ ¥10,000 按 1.5% 封顶 ¥300）。
+     - 会员折扣：Lv.3–4 享 9 折、Lv.5–6 享 8 折；在 `economy_ledger.kind` 新增 `ESCROW_FEE_DISCOUNT`，允许消耗 50 鸡腿抵扣 ¥5 手续费（仅扣鸡腿不扣经验；`FUNDED` 前取消订单原路幂等退还）。
+
+---
+
+## ADR-034：分层运行配置、受控超级后台 (`apps.console`) 与版本化担保规则（2026-12-07）
+
+- **状态**：已批准。
+- **背景**：生产社区运营需要一个完备、统一且具有独立交互秩序的超级管理后台，覆盖全站品牌与 SEO、Turnstile、第三方 OAuth、SMTP 发信、用户与权限、节点与内容治理、社区经济、担保仲裁、媒体与审计等核心域，同时严守 `ADR-012`（数据库不存密钥）、`ADR-032`（Turnstile 与严格 CSP）与 S0 注册门禁。
+- **决策**：
+  1. **自研独立超级管理后台 `apps/console`（Django 原生架构）**：
+     - 挂载于 `/console/*`，采用独立设计体系（左侧分组导航、顶部状态与重认证计时、高密度筛选表格、统一反馈态与二次确认弹窗），零引入 React/Vue/django-unfold 等额外重型框架。
+     - 所有后台视图强制服务端超级管理员权限校验与严格安全头（无 `'unsafe-inline'` CSP、`private, no-store`、`noindex, nofollow`、`Referrer-Policy: no-referrer`）；高危配置变更与敏感动作须通过 `/console/reauth/` 近期密码重认证、密码校验、Redis 限流、CSRF 防护、二次确认及 `ChangeLog` 脱敏审计，且严禁停用或撤销最后一个有效超级管理员。
+     - 保留既有 `/manage/*` 路径并同步施加相同权限与安全基线，同时修复 `MaintenanceMiddleware` 以便超级管理员在维护模式下仍能登录并操作 `/console/*`。
+  2. **分层配置与优先级仲裁（严守 `ADR-012`）**：
+     - 严格遵循 `部署层显式强制配置及 SecretProvider > PostgreSQL 持久化非敏感配置 > 代码默认值` 三层模型。
+     - 核心安全密钥（`DJANGO_SECRET_KEY`、`DB_PASSWORD`、`REDIS_PASSWORD`、`INVITATION_*_KEY`）与敏感集成凭证（Turnstile Secret、OAuth Client Secret、SMTP Password、R2 Access/Secret Key）禁止入库、禁止回显、禁止写入审计或日志；后台仅通过只读 `SecretProvider` 展示就绪状态、来源（`ENV`/`FILE`/`UNSET`）、文件时间戳与受控诊断结果。
+     - 新增 `siteconfig_integration_config` 持久化非敏感运行配置，PostgreSQL 为事实来源、Redis 仅作短期快照缓存，事务提交即失效缓存以保证 Web 多 Worker 与独立邮件 Worker 一致；配置读取故障区分 `UNCONFIGURED` / `DISABLED` / `MISCONFIGURED` / `READY` / `UNAVAILABLE`，故障时不得静默降级关闭已启用的安全防线；配置回滚基于 `ChangeLog` 历史快照并强制重跑全量权限与合法性校验。
+  3. **SSRF  hardened 受控诊断与版本化担保规则**：
+     - SMTP 测试发信、OAuth 校验、Turnstile 连通性与 R2/存储检测均执行目标端口白名单、DNS 全解析 IP 检查（阻断回环/私网/链路本地 `169.254.169.254`/保留地址与 DNS Rebinding）、TLS 校验、`<= 5s` 超时与频率限制。
+     - 新增版本化担保策略表 `escrow_policy_version`，费率、折扣、活跃单上限与默认验机期变更生成新版本；已成立担保单绑定其创建时适用规则，不受后续调价或费率变动追溯篡改。
+  4. **审计留存与不可篡改边界**：
+     - `siteconfig_change_log` 与 `escrow_event` 在应用层仅允许追加写入（无删除与修改视图/服务）；所有写操作及失败/越权敏感操作分别落入 `ChangeLog`（脱敏）与 `SecurityEvent`（90 天定期清理）。
+
+
+
+

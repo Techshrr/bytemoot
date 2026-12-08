@@ -19,7 +19,7 @@
       <li class="feed-item">
         <strong>{% if account.provider == "google" %}Google{% else %}GitHub{% endif %}</strong>
         {% if has_password %}
-          <form class="inline-action" method="post">
+          <form class="inline-action-form" method="post">
             {% csrf_token %}
             <input type="hidden" name="account_id" value="{{ account.pk }}">
             <label>当前密码 <input name="password" type="password" required></label>

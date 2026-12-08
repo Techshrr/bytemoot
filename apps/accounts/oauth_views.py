@@ -22,6 +22,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from redis.exceptions import RedisError
 from requests import RequestException
 
+from apps.siteconfig.runtime import effective_oauth_providers, inflight_oauth_provider_config
 from common.client_address import client_address
 from common.rate_limit import auth_budget as _auth_budget
 
@@ -62,9 +63,14 @@ def _open_invite(value):
         raise RegistrationError("INVALID_INVITE_STATE") from None
 
 
-def _configured(provider):
-    if provider not in ADAPTERS or provider not in settings.SOCIALACCOUNT_PROVIDERS:
+def _configured(provider, *, allow_inflight=False):
+    if provider not in ADAPTERS:
         raise Http404()
+    if provider in effective_oauth_providers():
+        return
+    if allow_inflight and inflight_oauth_provider_config(provider) is not None:
+        return
+    raise Http404()
 
 
 @require_http_methods(["GET", "HEAD", "POST"])
@@ -121,7 +127,7 @@ def start(request, provider, connect=False):
 @never_cache
 @sensitive_variables()
 def callback(request, provider):
-    _configured(provider)
+    _configured(provider, allow_inflight=True)
     try:
         if not _auth_budget(request, "oauth-callback", limit=20):
             return _failure(request, provider, status=429)
@@ -249,7 +255,7 @@ def connections(request):
         "web/social_connections.html",
         {
             "accounts": SocialAccount.objects.filter(user=request.user).order_by("provider", "pk"),
-            "providers": settings.SOCIALACCOUNT_PROVIDERS,
+            "providers": effective_oauth_providers(),
             "message": message,
             "has_password": request.user.has_usable_password(),
         },

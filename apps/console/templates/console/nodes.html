@@ -1,0 +1,104 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}版块与分组管理{% endblock %}
+{% block breadcrumb %}版块与分组管理{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>讨论版块与分组管理</h1>
+      <p class="c-page-sub">管理社区大类分组与各具体讨论版块的名称、简介、展示排序及启停状态，所有变更均自动写入管理日志。</p>
+    </div>
+  </div>
+
+  <div class="c-grid-2">
+    <section class="c-card">
+      <div class="c-card-head"><h2>新增或更新版块分组</h2></div>
+      <form method="post" action="{% url 'console:nodes' %}" class="c-form">
+        {% csrf_token %}
+        <input type="hidden" name="kind" value="group">
+        <div class="c-form-grid">
+          <div class="c-field">
+            <label for="id_grp_slug">分组英文短名（用于唯一标识）</label>
+            <input id="id_grp_slug" type="text" name="slug" required placeholder="例如：tech">
+            <span class="c-field-help">仅限小写字母、数字和短横线；填已有短名可更新该分组。</span>
+          </div>
+          <div class="c-field"><label for="id_grp_name">分组名称</label><input id="id_grp_name" type="text" name="name" required placeholder="例如：技术交流"></div>
+        </div>
+        <div class="c-form-grid">
+          <div class="c-field">
+            <label for="id_grp_st">开放状态</label>
+            <select id="id_grp_st" name="status">
+              {% for v, l in group_statuses %}<option value="{{ v }}">{{ v|status_label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="c-field"><label for="id_grp_ord">展示排序（数字越小越靠前）</label><input id="id_grp_ord" type="number" name="sort_order" value="0"></div>
+        </div>
+        <div class="c-field"><label for="id_grp_reason">修改说明（必填）</label><input id="id_grp_reason" type="text" name="reason" required placeholder="例如：新增社区版块大类"></div>
+        {% if not console_reauth_valid %}
+          <div class="c-field"><label for="id_grp_pwd">管理员密码</label><input id="id_grp_pwd" type="password" name="current_password" required></div>
+        {% endif %}
+        <button type="submit" class="c-btn">保存分组设置</button>
+      </form>
+    </section>
+
+    <section class="c-card">
+      <div class="c-card-head"><h2>新增或更新讨论版块</h2></div>
+      <form method="post" action="{% url 'console:nodes' %}" class="c-form">
+        {% csrf_token %}
+        <input type="hidden" name="kind" value="node">
+        <div class="c-form-grid">
+          <div class="c-field">
+            <label for="id_nd_slug">版块网址代号（创建后作为链接路径）</label>
+            <input id="id_nd_slug" type="text" name="slug" required placeholder="例如：vps-bench">
+            <span class="c-field-help">对应前台 /go/代号 路径，填写已有代号则直接更新该版块信息。</span>
+          </div>
+          <div class="c-field"><label for="id_nd_name">版块显示名称</label><input id="id_nd_name" type="text" name="name" required placeholder="例如：VPS / 测评"></div>
+        </div>
+        <div class="c-form-grid-3">
+          <div class="c-field">
+            <label for="id_nd_grp">所属大类分组</label>
+            <select id="id_nd_grp" name="group_id">
+              {% for g in groups %}<option value="{{ g.pk }}">{{ g.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="c-field">
+            <label for="id_nd_st">开放状态</label>
+            <select id="id_nd_st" name="status">
+              {% for v, l in node_statuses %}<option value="{{ v }}">{{ v|status_label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="c-field"><label for="id_nd_ord">展示排序</label><input id="id_nd_ord" type="number" name="sort_order" value="0"></div>
+        </div>
+        <div class="c-field"><label for="id_nd_desc">版块简介</label><input id="id_nd_desc" type="text" name="description" placeholder="简明介绍该版块适合发布哪些内容"></div>
+        <div class="c-field"><label for="id_nd_reason">修改说明（必填）</label><input id="id_nd_reason" type="text" name="reason" required placeholder="例如：新增服务器测评版块"></div>
+        {% if not console_reauth_valid %}
+          <div class="c-field"><label for="id_nd_pwd">管理员密码</label><input id="id_nd_pwd" type="password" name="current_password" required></div>
+        {% endif %}
+        <button type="submit" class="c-btn">保存版块设置</button>
+      </form>
+    </section>
+  </div>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>已有讨论版块列表</h2></div>
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>网址代号</th><th>版块名称</th><th>所属分组</th><th>状态</th><th>排序</th><th>版块简介</th></tr></thead>
+        <tbody>
+          {% for n in nodes %}
+            <tr>
+              <td class="mono"><a href="{% url 'node-detail' n.slug %}">{{ n.slug }}</a></td>
+              <td><strong>{{ n.name }}</strong></td>
+              <td>{{ n.group.name }}</td>
+              <td><span class="c-badge is-{{ n.status|status_tone }}">{{ n.status|status_label }}</span></td>
+              <td class="mono">{{ n.sort_order }}</td>
+              <td>{{ n.description|truncatechars:60|default:"-" }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="c-empty">还没有创建任何讨论版块。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

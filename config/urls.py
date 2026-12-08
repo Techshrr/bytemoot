@@ -1,13 +1,17 @@
-from django.urls import path
+from django.urls import include, path
 
 from apps.accounts import oauth_views
-from apps.web import seo, views
+from apps.escrow import views as escrow_views
+from apps.web import community_views, seo, views
 
 urlpatterns = [
     path('', views.home, name='home'),
+    path('console/', include('apps.console.urls')),
     path('robots.txt', views.robots, name='robots'),
     path('sitemap.xml', seo.sitemap_index, name='sitemap-index'),
     path('sitemap-<slug:section>.xml', seo.sitemap_section, name='sitemap-section'),
+    path('llms.txt', seo.llms_txt, name='llms-txt'),
+    path('llms-full.txt', seo.llms_full_txt, name='llms-full-txt'),
     path('manage/registration/', views.manage_registration, name='manage-registration'),
     path('manage/invitations/', views.manage_invitations, name='manage-invitations'),
     path('search/', views.search, name='search'),
@@ -31,6 +35,8 @@ urlpatterns = [
     path('accounts/nodes/', views.followed_nodes, name='followed-nodes'),
     path('nodes/<slug:slug>/new/', views.new_topic, name='new-topic'),
     path('topics/<int:topic_id>/moderate/', views.moderate_topic, name='moderate-topic'),
+    path('topics/<int:topic_id>/resolution/', views.update_topic_resolution_view,
+         name='update-topic-resolution'),
     path('topics/<int:topic_id>/report/', views.report_post, name='report-topic'),
     path('topics/<int:topic_id>/replies/<int:reply_id>/report/',
          views.report_post, name='report-reply'),
@@ -62,6 +68,11 @@ urlpatterns = [
     path('markdown/preview/', views.markdown_preview, name='markdown-preview'),
     path('accounts/signup/', views.signup, name='signup'),
     path('accounts/login/', views.sign_in, name='login'),
+    path('accounts/login/code/', views.sign_in_code, name='login-code'),
+    path('checkin/', views.checkin_hub, name='checkin-hub'),
+    path('checkin/claim/', views.claim_checkin, name='checkin-claim'),
+    path('checkin/redeem-invite/', views.redeem_invite_view, name='checkin-redeem-invite'),
+    path('economy/feed/<str:target_kind>/<int:target_id>/', views.feed_post, name='feed-post'),
     path('accounts/oauth/<str:provider>/', oauth_views.start, name='oauth-start'),
     path('accounts/connections/', oauth_views.connections, name='social-connections'),
     path('accounts/connections/<str:provider>/', oauth_views.start,
@@ -76,6 +87,59 @@ urlpatterns = [
          {'resend': True}, name='resend-verification'),
     path('accounts/reset/<int:user_id>/', views.reset_account, name='reset-password'),
     path('accounts/verify-email/', views.verify_email, name='verify-email'),
+    # SVG cartoon avatars, community hubs, RSS feed, static pages, and lotteries.
+    path(
+        'avatars/generated/<int:user_id>.svg',
+        community_views.generated_avatar_svg,
+        name='generated-avatar',
+    ),
+    path('accounts/profile/avatar/reroll/', community_views.reroll_avatar, name='reroll-avatar'),
+    path('featured/', community_views.featured_topics, name='featured-topics'),
+    path('moderation/log/', community_views.public_moderation_log, name='moderation-log'),
+    path('invites/', community_views.invites_hub, name='invites-hub'),
+    path('partners/', community_views.partners_directory, name='partners-directory'),
+    path('links/', community_views.friend_links_directory, name='links-directory'),
+    path('manage/directory/', community_views.manage_directory, name='manage-directory'),
+    path(
+        'manage/announcements/',
+        community_views.manage_announcements,
+        name='manage-announcements',
+    ),
+    path('about/', community_views.static_about, name='about'),
+    path('terms/', community_views.static_terms, name='terms'),
+    path('privacy/', community_views.static_privacy, name='privacy'),
+    path('escrow/', escrow_views.escrow_hub, name='escrow-hub'),
+    path('topics/<int:topic_id>/escrow/create/', escrow_views.escrow_create, name='escrow-create'),
+    path('escrow/orders/<int:order_id>/', escrow_views.escrow_detail, name='escrow-detail'),
+    path('escrow/orders/<int:order_id>/action/', escrow_views.escrow_action, name='escrow-action'),
+    path('feed.xml', community_views.rss_feed, name='rss-feed'),
+    path('lotteries/', community_views.lottery_hub, name='lottery-hub'),
+    path('lotteries/manage/', community_views.lottery_manage_list, name='lottery-manage-list'),
+    path(
+        'lotteries/<int:lottery_id>/manage/',
+        community_views.lottery_manage_detail,
+        name='lottery-manage-detail',
+    ),
+    path(
+        'lotteries/<int:lottery_id>/draw/',
+        community_views.lottery_draw_action,
+        name='lottery-draw',
+    ),
+    path(
+        'lotteries/<int:lottery_id>/winners/<int:winner_id>/update/',
+        community_views.lottery_winner_update,
+        name='lottery-winner-update',
+    ),
+    path(
+        'lotteries/<int:lottery_id>/winners/<int:winner_id>/redraw/',
+        community_views.lottery_winner_redraw,
+        name='lottery-winner-redraw',
+    ),
+    path(
+        'lotteries/<int:lottery_id>/cancel/',
+        community_views.lottery_cancel_action,
+        name='lottery-cancel',
+    ),
     path('healthz', views.live, name='health-live'),
     path('readyz', views.ready, name='health-ready'),
 ]

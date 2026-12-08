@@ -9,7 +9,7 @@
     {% for bookmark in page %}
       <li id="bookmark-row-{{ bookmark.topic_id }}" class="feed-item">
         <a href="{% url 'topic-detail' bookmark.topic_id %}">{{ bookmark.topic.title }}</a>
-        <form class="inline-action" method="post" action="{% url 'bookmark-topic' bookmark.topic_id %}" data-hx-target="bookmark-row-{{ bookmark.topic_id }}" data-hx-swap="remove">
+        <form class="inline-action-form" method="post" action="{% url 'bookmark-topic' bookmark.topic_id %}" data-hx-target="bookmark-row-{{ bookmark.topic_id }}" data-hx-swap="remove">
           {% csrf_token %}
           <button type="submit" name="action" value="remove" class="btn-secondary btn-sm">取消收藏</button>
         </form>

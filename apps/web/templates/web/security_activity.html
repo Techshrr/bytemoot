@@ -38,9 +38,9 @@
             {% elif event.kind == "SOCIAL_UNLINKED" %}已解绑第三方账号
             {% elif event.kind == "SESSIONS_REVOKED" %}已退出其他全部设备
             {% else %}{{ event.kind }}{% endif %}
-            {% if event.ip_net_masked %} · {{ event.ip_net_masked }}{% endif %}
+            {% if event.ip_net_masked %} · <span class="mono-meta">{{ event.ip_net_masked }}</span>{% endif %}
           </span>
-          <span class="meta-text">{{ event.created_at|date:"Y-m-d H:i" }}</span>
+          <span class="meta-text mono-meta">{{ event.created_at|date:"Y-m-d H:i" }}</span>
         </li>
       {% empty %}
         <li class="meta-text">暂无记录。</li>

@@ -1,0 +1,59 @@
+{% extends "web/base.html" %}
+{% load discussion_text %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="幸运抽奖 · ByteMoot" page_description="参与 ByteMoot 社区公开透明的极客福利抽奖活动，查看 256-bit 随机种子开奖公示。" %}{% endblock %}
+{% block title %}幸运抽奖 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <div>
+      <h1 class="icon-heading">{% icon "gift" 18 %}<span>社区幸运抽奖大厅</span></h1>
+      <p class="meta-text">评论区回帖或输入口令即可参与抽奖；开奖公开 256-bit 随机种子并自动发送站内中奖通知。</p>
+    </div>
+    <div class="form-actions">
+      {% if request.user.is_authenticated %}
+        <a class="btn-link btn-secondary btn-sm" href="{% url 'lottery-manage-list' %}">我管理的抽奖</a>
+        {% if default_node %}
+          <a class="btn-link btn-sm icon-inline-btn" href="{% url 'new-topic' default_node.slug %}">{% icon "plus" 14 %}<span>发起抽奖</span></a>
+        {% endif %}
+      {% endif %}
+    </div>
+  </div>
+  <nav class="feed-tabs hub-tabs" aria-label="抽奖状态筛选">
+    <a class="feed-tab{% if active_tab == 'all' %} is-active{% endif %}" href="{% url 'lottery-hub' %}">全部活动</a>
+    <a class="feed-tab{% if active_tab == 'open' %} is-active{% endif %}" href="{% url 'lottery-hub' %}?status=open">进行中</a>
+    <a class="feed-tab{% if active_tab == 'drawn' %} is-active{% endif %}" href="{% url 'lottery-hub' %}?status=drawn">已开奖</a>
+    {% if request.user.is_authenticated %}
+      <a class="feed-tab{% if active_tab == 'mine' %} is-active{% endif %}" href="{% url 'lottery-hub' %}?status=mine">与我相关</a>
+    {% endif %}
+  </nav>
+  <div class="hub-card-grid">
+    {% for lot in page %}
+      <article class="hub-card{% if lot.status == 'DRAWN' %} is-muted-card{% endif %}">
+        <div class="hub-card-head">
+          <span class="badge {% if lot.status == 'OPEN' %}badge-lottery{% elif lot.status == 'DRAWN' %}badge-solved{% else %}badge-done{% endif %}">{{ lot.get_status_display }}</span>
+          <a class="node-tag" href="{% url 'node-detail' lot.topic.node.slug %}">{{ lot.topic.node.name }}</a>
+        </div>
+        <h2 class="hub-card-title"><a href="{% url 'topic-detail' lot.topic_id %}">{{ lot.prize_title }}</a></h2>
+        <p class="meta-text">所属主题：<a href="{% url 'topic-detail' lot.topic_id %}">{{ lot.topic.title }}</a></p>
+        <div class="hub-card-meta mono-meta">
+          <span>发起人：@{{ lot.host.username }}</span>
+          <span>· 名额 {{ lot.winner_count }}</span>
+          <span>· {% if lot.entry_mode == "KEYWORD" %}口令「{{ lot.entry_keyword }}」{% else %}评论参与{% endif %}</span>
+          <span>· 门槛 {% if lot.min_level %}Lv.{{ lot.min_level }}+{% else %}不限{% endif %}</span>
+        </div>
+        <div class="hub-card-foot">
+          <span class="meta-text mono-meta">{% if lot.status == "OPEN" %}预计开奖：{{ lot.draw_at|date:"Y-m-d H:i" }}{% else %}开奖时间：{{ lot.drawn_at|default:lot.draw_at|date:"Y-m-d H:i" }}{% endif %}</span>
+          <a class="btn-link btn-secondary btn-sm" href="{% url 'topic-detail' lot.topic_id %}">前往参与 / 查看</a>
+        </div>
+      </article>
+    {% empty %}
+      <p class="meta-text">当前筛选条件下暂无抽奖活动。</p>
+    {% endfor %}
+  </div>
+  {% if page.has_previous or page.has_next %}
+    <nav class="pagination" aria-label="分页">
+      {% if page.has_previous %}<a href="?status={{ active_tab }}&amp;page={{ page.previous_page_number }}">上一页</a>{% endif %}
+      <span class="meta-text mono-meta">第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
+      {% if page.has_next %}<a href="?status={{ active_tab }}&amp;page={{ page.next_page_number }}">下一页</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endblock %}

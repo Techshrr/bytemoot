@@ -1,0 +1,10 @@
+{% extends "emails/base.txt" %}
+{% block email_text %}你在 {{ site_name }} 参与的担保交易订单状态已更新：
+- 担保单号：{{ order_no }}
+- 关联主题：{{ topic_title }}
+- 交易金额：{{ amount_display }}
+- 当前状态：{{ status_label }}{% if note %}
+- 备注说明：{{ note }}{% endif %}{% if detail_url %}
+
+查看详情：{{ detail_url }}{% endif %}{% endblock %}
+{% block security_text %}请务必通过 {{ site_name }} 担保订单工作台核验状态，勿轻信站外私聊。{% endblock %}

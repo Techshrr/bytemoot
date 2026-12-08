@@ -1,0 +1,145 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}邮件服务与发送队列{% endblock %}
+{% block breadcrumb %}邮件服务与发送队列{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>邮件服务与发送队列</h1>
+      <p class="c-page-sub">当前发信状态：<span class="c-badge is-{{ smtp_cfg.status|status_tone }}">{{ smtp_cfg.status|status_label }}</span> · {{ smtp_cfg.reason }} · 发信密码：{{ smtp_cfg.password_ready|yesno:"已配置,尚未配置" }}</p>
+    </div>
+  </div>
+
+  <div class="c-grid-2">
+    <section class="c-card">
+      <div class="c-card-head"><h2>SMTP 邮件服务器设置</h2></div>
+      <form method="post" action="{% url 'console:email' %}" class="c-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="save">
+        <input type="hidden" name="version" value="{{ integ.version }}">
+        <label class="c-check-row"><input type="checkbox" name="smtp_enabled"{% if integ.smtp_enabled %} checked{% endif %}><span>使用管理后台设置的 SMTP 邮件服务器</span></label>
+        <div class="c-form-grid">
+          <div class="c-field">
+            <label for="id_smtp_host">邮件服务器地址</label>
+            <input id="id_smtp_host" type="text" name="smtp_host" maxlength="255" value="{{ integ.smtp_host }}" placeholder="例如：smtp.example.com">
+          </div>
+          <div class="c-field">
+            <label for="id_smtp_port">端口号</label>
+            <input id="id_smtp_port" type="number" name="smtp_port" min="1" max="65535" value="{{ integ.smtp_port }}">
+            <span class="c-field-help">常用安全端口：587（STARTTLS）或 465（SSL）。</span>
+          </div>
+        </div>
+        <div class="c-form-grid">
+          <div class="c-field"><label for="id_smtp_user">发信账号（用户名）</label><input id="id_smtp_user" type="text" name="smtp_user" maxlength="255" value="{{ integ.smtp_user }}" placeholder="例如：noreply@example.com"></div>
+          <div class="c-field"><label for="id_smtp_from">显示发件人与邮箱</label><input id="id_smtp_from" type="text" name="smtp_from_email" maxlength="254" value="{{ integ.smtp_from_email }}" placeholder="例如：ByteMoot <noreply@example.com>"></div>
+        </div>
+        <div class="c-form-grid">
+          <label class="c-check-row"><input type="checkbox" name="smtp_use_tls"{% if integ.smtp_use_tls %} checked{% endif %}><span>使用 STARTTLS 加密（587 端口常用）</span></label>
+          <label class="c-check-row"><input type="checkbox" name="smtp_use_ssl"{% if integ.smtp_use_ssl %} checked{% endif %}><span>使用 SSL 直连加密（465 端口常用，不可与 STARTTLS 同开）</span></label>
+        </div>
+        <div class="c-field"><label for="id_smtp_reason">修改原因（必填）</label><input id="id_smtp_reason" type="text" name="reason" maxlength="500" required placeholder="例如：切换新的事务邮件服务商"></div>
+        {% if not console_reauth_valid %}
+          <div class="c-field"><label for="id_smtp_pwd">管理员密码</label><input id="id_smtp_pwd" type="password" name="current_password" required></div>
+        {% endif %}
+        <div class="c-actions">
+          <button type="submit" class="c-btn">保存邮件设置</button>
+        </div>
+      </form>
+      <form method="post" action="{% url 'console:email' %}" class="c-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="test_smtp">
+        {% if not console_reauth_valid %}
+          <div class="c-field"><label for="id_test_pwd">管理员密码（用于确认发送测试）</label><input id="id_test_pwd" type="password" name="current_password" required></div>
+        {% endif %}
+        <button type="submit" class="c-btn c-btn-sec c-btn-sm">发送测试邮件到我的管理员邮箱</button>
+      </form>
+      <details class="c-tech-details">
+        <summary>技术详情</summary>
+        <ul>
+          <li>发信密码由服务器安全配置（<code>SMTP_PASSWORD</code>）保管，且仅向服务器允许的邮件主机名单（<code>SMTP_ALLOWED_HOSTS</code>）发送凭据。</li>
+          <li>后台配置与测试请求均受内网地址拦截、安全端口校验与证书域名核验保护。</li>
+        </ul>
+      </details>
+    </section>
+
+    <section class="c-card">
+      <div class="c-card-head"><h2>系统邮件模板预览</h2></div>
+      <div class="c-actions">
+        {% for key, label, _ in templates %}
+          <a class="c-btn c-btn-sec c-btn-sm" href="?preview={{ key }}">{{ label }}</a>
+        {% endfor %}
+      </div>
+      <p class="c-page-sub">当前正在预览：<strong>{{ preview_label }}</strong>（实际发送时将同时包含精美网页样式与纯文本内容）</p>
+      <pre class="c-pre">{{ preview_txt }}</pre>
+    </section>
+  </div>
+
+  <section class="c-card">
+    <div class="c-card-head">
+      <div>
+        <h2>邮件发送队列</h2>
+        <p class="c-page-sub">等待发送 {{ outbox_stats.pending }} · 已发送 {{ outbox_stats.done }} · 发送失败 {{ outbox_stats.failed }} · 站内通知共 {{ notif_stats.total }} 条（未读 {{ notif_stats.unread }} 条）</p>
+      </div>
+      {% if outbox_stats.failed %}
+        <form method="post" action="{% url 'console:email' %}" class="c-actions">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="retry_outbox">
+          {% if not console_reauth_valid %}
+            <input type="password" name="current_password" maxlength="256" required placeholder="输入管理员密码">
+          {% endif %}
+          <button type="submit" class="c-btn c-btn-sm" data-confirm="确认重新发送全部失败状态的邮件任务吗？">重新发送全部失败邮件</button>
+        </form>
+      {% endif %}
+    </div>
+    <form method="get" class="c-filter-bar">
+      <input type="hidden" name="preview" value="{{ preview_key }}">
+      <select name="outbox_status" aria-label="按发送状态筛选">
+        <option value="">全部发送状态</option>
+        {% for val, label in outbox_statuses %}
+          <option value="{{ val }}"{% if outbox_status == val %} selected{% endif %}>{{ val|status_label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="c-btn c-btn-sec">筛选记录</button>
+    </form>
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>任务编号</th><th>邮件类型</th><th>发送状态</th><th>尝试次数</th><th>创建时间</th><th>操作</th></tr></thead>
+        <tbody>
+          {% for ev in outbox_events %}
+            <tr>
+              <td class="mono">#{{ ev.pk }}</td>
+              <td>{{ ev.event_type|event_type_label }}</td>
+              <td><span class="c-badge is-{{ ev.status|status_tone }}">{{ ev.status|status_label }}</span></td>
+              <td class="mono">{{ ev.attempts }}</td>
+              <td class="mono">{{ ev.created_at|date:"Y-m-d H:i" }}</td>
+              <td>
+                {% if ev.status == 'FAILED' %}
+                  <form method="post" action="{% url 'console:email' %}" class="c-actions">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="retry_outbox">
+                    <input type="hidden" name="event_id" value="{{ ev.pk }}">
+                    {% if not console_reauth_valid %}
+                      <input type="password" name="current_password" maxlength="256" required placeholder="输入密码">
+                    {% endif %}
+                    <button type="submit" class="c-btn c-btn-sec c-btn-sm">重新发送</button>
+                  </form>
+                {% else %}-{% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="c-empty">当前筛选条件下没有邮件发送记录。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if outbox_page.paginator.num_pages > 1 %}
+      <div class="c-pagination">
+        <span>第 {{ outbox_page.number }} / {{ outbox_page.paginator.num_pages }} 页</span>
+        <div class="c-actions">
+          {% if outbox_page.has_previous %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ outbox_page.previous_page_number }}&amp;preview={{ preview_key|urlencode }}&amp;outbox_status={{ outbox_status|urlencode }}">上一页</a>{% endif %}
+          {% if outbox_page.has_next %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ outbox_page.next_page_number }}&amp;preview={{ preview_key|urlencode }}&amp;outbox_status={{ outbox_status|urlencode }}">下一页</a>{% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

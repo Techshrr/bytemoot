@@ -82,7 +82,15 @@ def test_worker_command_retries_and_delivers_after_local_smtp_recovers(registere
     assert event.status == OutboxEvent.Status.DONE and event.attempts == 2
     assert type(registered_user).objects.count() == 1
     assert OutboxEvent.objects.count() == 1
-    link = urlsplit(decoded.get_content().splitlines()[1])
+    plain_part = decoded.get_body(preferencelist=("plain",))
+    html_part = decoded.get_body(preferencelist=("html",))
+    assert plain_part is not None and html_part is not None
+    link_line = next(
+        line.strip()
+        for line in plain_part.get_content().splitlines()
+        if line.startswith(ORIGIN)
+    )
+    link = urlsplit(link_line)
     assert f"{link.scheme}://{link.netloc}" == ORIGIN
     assert link.path == "/accounts/verify-email/" and not link.query
     token = parse_qs(link.fragment)["token"][0]
@@ -122,7 +130,8 @@ def test_smtp_connection_loss_preserves_event_and_registration(registered_user, 
     assert event.status == OutboxEvent.Status.DONE and event.attempts == 2
     message, = mail.outbox
     assert message.to == [registered_user.email]
-    token = parse_qs(urlsplit(message.body.splitlines()[1]).fragment)["token"][0]
+    link_line = next(line.strip() for line in message.body.splitlines() if line.startswith(ORIGIN))
+    token = parse_qs(urlsplit(link_line).fragment)["token"][0]
     assert confirm_email_verification(token).pk == registered_user.pk
 
 

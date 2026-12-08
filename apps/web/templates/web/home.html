@@ -1,61 +1,209 @@
 {% extends "web/base.html" %}
+{% load discussion_text %}
 {% block head_meta %}
   {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
+  {% if page.has_previous %}<link rel="prev" href="?page={{ page.previous_page_number }}">{% endif %}
+  {% if page.has_next %}<link rel="next" href="?page={{ page.next_page_number }}">{% endif %}
   <meta name="description" content="{{ site.site_description }}">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{ site.site_name|default:'ByteMoot' }}">
+  <meta property="og:description" content="{{ site.site_description }}">
+  {% if canonical_url %}<meta property="og:url" content="{{ canonical_url }}">{% endif %}
+  <meta name="twitter:title" content="{{ site.site_name|default:'ByteMoot' }}">
+  <meta name="twitter:description" content="{{ site.site_description }}">
+  {% json_ld json_ld_data %}
 {% endblock %}
 {% block title %}{{ site.site_name }}{% endblock %}
-{% block shell_class %} layout-with-sidebar{% endblock %}
+{% block shell_class %} layout-three-col{% endblock %}
+{% block left_rail %}
+  <nav class="left-dock" aria-label="讨论分类筛选">
+    <a class="dock-link{% if active_filter == 'all' %} is-active{% endif %}" href="{% url 'home' %}">
+      {% icon "layout-grid" 15 %}
+      <span>全部</span>
+    </a>
+    <a class="dock-link{% if active_filter == 'tech' %} is-active{% endif %}" href="{% url 'home' %}?filter=tech">
+      {% icon "code-2" 15 %}
+      <span>技术</span>
+    </a>
+    <a class="dock-link{% if active_filter == 'bench' %} is-active{% endif %}" href="{% url 'home' %}?filter=bench">
+      {% icon "bar-chart-3" 15 %}
+      <span>测评</span>
+    </a>
+    <a class="dock-link{% if active_filter == 'trade' %} is-active{% endif %}" href="{% url 'home' %}?filter=trade">
+      {% icon "arrow-left-right" 15 %}
+      <span>交易</span>
+    </a>
+    <a class="dock-link{% if active_filter == 'promo' %} is-active{% endif %}" href="{% url 'home' %}?filter=promo">
+      {% icon "megaphone" 15 %}
+      <span>推广</span>
+    </a>
+    <a class="dock-link{% if active_filter == 'lottery' %} is-active{% endif %}" href="{% url 'home' %}?filter=lottery">
+      {% icon "gift" 15 %}
+      <span>抽奖帖</span>
+    </a>
+    <a class="dock-link{% if active_filter == 'help' %} is-active{% endif %}" href="{% url 'home' %}?filter=help">
+      {% icon "help-circle" 15 %}
+      <span>求助</span>
+    </a>
+  </nav>
+{% endblock %}
 {% block content %}
-  <div class="panel-header">
-    <h1 id="recent-topics">最近讨论</h1>
-    <a class="meta-text" href="{% url 'node-directory' %}">全部节点</a>
+  <h1 class="sr-only">{{ site.site_name|default:"ByteMoot" }} · {{ site.site_description }}</h1>
+  {% if active_announcement %}
+    {% if active_announcement.show_banner %}
+      <div class="announcement-bar is-{{ active_announcement.level|lower }}" role="region" aria-label="社区公告" data-announcement-bar data-announcement-key="{{ active_announcement.pk }}:{{ active_announcement.version }}">
+        <span class="announcement-bar-icon">{% icon "megaphone" 14 %}</span>
+        <span class="badge {% if active_announcement.level == 'WARNING' %}badge-progress{% elif active_announcement.level == 'EVENT' %}badge-lottery{% else %}badge-tech{% endif %}">{{ active_announcement.get_level_display }}</span>
+        <span class="announcement-bar-title">{{ active_announcement.title }}</span>
+        <button type="button" class="btn-secondary btn-sm announcement-open-btn" data-open-announcement>查看详情</button>
+        <button type="button" class="icon-btn announcement-bar-close" data-dismiss-announcement aria-label="收起公告栏" title="收起此公告">{% icon "x" 14 %}</button>
+      </div>
+    {% endif %}
+    <dialog id="site-announcement-dialog" class="announcement-dialog bm-dialog" aria-labelledby="announcement-dialog-title" data-announcement-key="{{ active_announcement.pk }}:{{ active_announcement.version }}" data-announcement-auto="{% if active_announcement.show_modal %}1{% else %}0{% endif %}">
+      <div class="announcement-dialog-head">
+        <div class="announcement-dialog-title-wrap">
+          <span class="badge {% if active_announcement.level == 'WARNING' %}badge-progress{% elif active_announcement.level == 'EVENT' %}badge-lottery{% else %}badge-tech{% endif %}">{{ active_announcement.get_level_display }}</span>
+          <h2 id="announcement-dialog-title">{{ active_announcement.title }}</h2>
+        </div>
+        <button type="button" class="icon-btn" data-close-announcement aria-label="关闭公告弹窗">{% icon "x" 16 %}</button>
+      </div>
+      <div class="announcement-dialog-body prose">
+        {{ active_announcement.body_md|discussion_markdown }}
+      </div>
+      <div class="announcement-dialog-foot">
+        <span class="meta-text mono-meta">更新于 {{ active_announcement.updated_at|date:"Y-m-d H:i" }} · v{{ active_announcement.version }}</span>
+        <button type="button" class="btn-sm" data-dismiss-announcement>我知道了（不再提醒）</button>
+      </div>
+    </dialog>
+  {% endif %}
+  <div class="feed-head-bar">
+    {% include "web/partials/feed_toolbar.html" with hide_tabs=True %}
+    {% if page.paginator.num_pages > 1 %}
+      <nav class="pagination pagination-compact" aria-label="顶部分页">
+        {% if page.has_previous %}
+          <a href="?page={{ page.previous_page_number }}{% if active_filter != 'all' %}&amp;filter={{ active_filter }}{% endif %}{% if active_sort != 'active' %}&amp;sort={{ active_sort }}{% endif %}{% if hide_done %}&amp;hide_done=1{% endif %}" aria-label="上一页">{% icon "chevron-left" 14 %}</a>
+        {% endif %}
+        <span class="mono-meta">{{ page.number }} / {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}
+          <a href="?page={{ page.next_page_number }}{% if active_filter != 'all' %}&amp;filter={{ active_filter }}{% endif %}{% if active_sort != 'active' %}&amp;sort={{ active_sort }}{% endif %}{% if hide_done %}&amp;hide_done=1{% endif %}" aria-label="下一页">{% icon "chevron-right" 14 %}</a>
+        {% endif %}
+      </nav>
+    {% endif %}
   </div>
   <ul class="topic-feed">
     {% for topic in page %}
-      <li>
-        <div>
-          <div class="topic-row-title">
-            {% if topic.is_pinned %}<span class="pill-badge">置顶</span> {% endif %}
-            <a href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
-          </div>
-          <div class="topic-row-meta">
-            <a class="node-tag" href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a>
-            <span>·</span>
-            <span>{% if topic.author.status == "CLOSED" %}已注销用户{% else %}<a href="{% url 'member-profile' topic.author_id %}">{{ topic.author.username }}</a>{% endif %}</span>
-            <span>·</span>
-            <span>{{ topic.last_activity_at|date:"Y-m-d H:i" }}</span>
-          </div>
-        </div>
-        <a class="reply-count" href="{% url 'topic-detail' topic.pk %}" aria-label="{{ topic.reply_count }} 条回复">{{ topic.reply_count }}</a>
-      </li>
+      {% include "web/partials/topic_row.html" with show_node=True %}
     {% empty %}
-      <li class="meta-text">暂无公开讨论。</li>
+      <li class="feed-empty meta-text">
+        <p>当前筛选条件下暂无公开讨论。</p>
+        {% if active_filter != 'all' or active_sort != 'active' or hide_done %}
+          <div class="feed-empty-actions">
+            <a class="btn-link btn-secondary btn-sm" href="{% url 'home' %}">查看全部讨论</a>
+          </div>
+        {% endif %}
+      </li>
     {% endfor %}
   </ul>
   {% if page.has_previous or page.has_next %}
-    <nav class="pagination" aria-label="分页">
-      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">上一页</a>{% endif %}
-      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">下一页</a>{% endif %}
+    <nav class="pagination" aria-label="底部分页">
+      {% if page.has_previous %}
+        <a href="?page={{ page.previous_page_number }}{% if active_filter != 'all' %}&amp;filter={{ active_filter }}{% endif %}{% if active_sort != 'active' %}&amp;sort={{ active_sort }}{% endif %}{% if hide_done %}&amp;hide_done=1{% endif %}">上一页</a>
+      {% endif %}
+      <span class="meta-text mono-meta">第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
+      {% if page.has_next %}
+        <a href="?page={{ page.next_page_number }}{% if active_filter != 'all' %}&amp;filter={{ active_filter }}{% endif %}{% if active_sort != 'active' %}&amp;sort={{ active_sort }}{% endif %}{% if hide_done %}&amp;hide_done=1{% endif %}">下一页</a>
+      {% endif %}
     </nav>
   {% endif %}
 {% endblock %}
 {% block sidebar %}
-  <aside aria-label="社区信息">
-    <section class="sidebar-panel">
-      <h2>{{ site.site_name }}</h2>
-      <p class="meta-text">{{ site.site_description }}</p>
+  <aside class="right-rail" aria-label="社区信息与快捷入口">
+    <section class="sidebar-panel member-card">
       {% if not request.user.is_authenticated %}
-        <div class="form-actions">
-          <a class="btn-link" href="{% url 'login' %}">登录</a>
-          <a class="btn-link btn-secondary" href="{% url 'signup' %}">注册</a>
+        <div class="guest-card-head">
+          <h2>{{ site.site_name }}</h2>
+          <p class="meta-text">{{ site.site_description }}</p>
+        </div>
+        <div class="member-card-actions">
+          <a class="btn-link btn-full" href="{% url 'login' %}">登录社区</a>
+          {% if site.reg_mode != "CLOSED" %}
+            <a class="btn-link btn-secondary btn-sm btn-full" href="{% url 'signup' %}">注册新账号</a>
+          {% else %}
+            <p class="meta-text guest-closed-hint">当前未开放公开注册，支持密码或邮箱验证码登录。</p>
+          {% endif %}
         </div>
       {% else %}
-        <p class="meta-text">当前登录：<strong>{{ request.user.username }}</strong></p>
+        <div class="member-card-top">
+          <a href="{% url 'member-profile' request.user.pk %}" class="member-card-avatar">
+            {% include "web/partials/user_avatar.html" with author=request.user size="md" %}
+          </a>
+          <div class="member-card-id">
+            <a class="member-card-handle" href="{% url 'member-profile' request.user.pk %}">{{ request.user.username }}</a>
+            <div class="member-card-icons">
+              <a href="{% url 'member-profile' request.user.pk %}" title="个人主页">{% icon "user" 13 %}<span>主页</span></a>
+              <a href="{% url 'bookmarks' %}" title="我的收藏">{% icon "bookmark" 13 %}<span>收藏 ({{ user_card_stats.bookmarks }})</span></a>
+            </div>
+          </div>
+        </div>
+        <div class="member-stats-matrix mono-meta">
+          <div class="stat-cell"><span>等级</span><strong>Lv.{{ economy_summary.progress.level }} {{ economy_summary.progress.title }}</strong></div>
+          <div class="stat-cell" title="每日签到与发帖回帖激励积分"><span>鸡腿</span><strong>{{ economy_summary.progress.drumsticks }}</strong></div>
+          <div class="stat-cell" title="每日领取随机 3-10 鸡腿，满 7 天额外奖励"><span>今日签到</span><strong>{% if economy_summary.checked_in %}+{{ economy_summary.today_checkin_drumsticks }}{% else %}待领{% endif %}</strong></div>
+          <div class="stat-cell" title="系统每日赠送免费打赏额度，不扣个人鸡腿余额"><span>免费投喂</span><strong>{{ economy_summary.today_feed_remaining }}/{{ economy_summary.today_feed_quota }}</strong></div>
+        </div>
+        <progress class="exp-progress" value="{{ economy_summary.progress.progress_percent }}" max="100" aria-label="等级升级进度"></progress>
+        <div class="sidebar-progress-meta mono-meta">
+          <span>EXP {{ economy_summary.progress.experience }} · 主题 {{ user_card_stats.topics }}</span>
+          {% if economy_summary.progress.next_level %}
+            <span>距 Lv.{{ economy_summary.progress.next_level }} 差 {{ economy_summary.progress.needed_experience }}</span>
+          {% else %}
+            <span>已满级</span>
+          {% endif %}
+        </div>
+        <div class="member-card-actions">
+          {% if sidebar_nodes %}
+            <a class="btn-link btn-publish btn-full icon-inline-btn" href="{% url 'new-topic' sidebar_nodes.0.slug %}">{% icon "plus" 15 %}<span>发帖 / 发起抽奖</span></a>
+          {% endif %}
+          {% if economy_summary.checked_in %}
+            <a class="btn-link btn-secondary btn-sm btn-full" href="{% url 'checkin-hub' %}">今日已签 (+{{ economy_summary.today_checkin_drumsticks }}) · 签到榜</a>
+          {% else %}
+            <form method="post" action="{% url 'checkin-claim' %}" class="inline-action-full">
+              {% csrf_token %}
+              <button type="submit" class="btn-secondary btn-sm btn-full">每日签到领鸡腿</button>
+            </form>
+          {% endif %}
+        </div>
       {% endif %}
     </section>
+
+    <section class="sidebar-panel quick-hub-panel" aria-label="快捷功能区">
+      <h2 class="sidebar-subhead">快捷功能区</h2>
+      <ul class="quick-hub-list">
+        <li><a href="{% url 'escrow-hub' %}"><span class="hub-link-label">{% icon "scale" 14 %}<span>担保交易</span></span><span class="mono-meta">保障</span></a></li>
+        <li><a href="{% url 'featured-topics' %}"><span class="hub-link-label">{% icon "sparkles" 14 %}<span>推荐阅读</span></span><span class="mono-meta">精选</span></a></li>
+        <li><a href="{% url 'moderation-log' %}"><span class="hub-link-label">{% icon "shield-check" 14 %}<span>管理记录</span></span><span class="mono-meta">公示</span></a></li>
+        <li><a href="{% url 'lottery-hub' %}"><span class="hub-link-label">{% icon "gift" 14 %}<span>幸运抽奖</span></span><span class="mono-meta">活动</span></a></li>
+        <li><a href="{% url 'invites-hub' %}"><span class="hub-link-label">{% icon "user-plus" 14 %}<span>邀请好友</span></span><span class="mono-meta">兑换</span></a></li>
+        <li><a href="{% url 'partners-directory' %}"><span class="hub-link-label">{% icon "store" 14 %}<span>合作商家</span></span><span class="mono-meta">推荐</span></a></li>
+        <li><a href="{% url 'links-directory' %}"><span class="hub-link-label">{% icon "link-2" 14 %}<span>友站链接</span></span><span class="mono-meta">导航</span></a></li>
+      </ul>
+    </section>
+
+    <section class="sidebar-panel community-stats-panel" aria-label="社区成员与欢迎墙">
+      <h2 class="sidebar-subhead">社区成员 · <span class="mono-meta">{{ total_member_count }}</span> 位</h2>
+      <div class="welcome-avatar-grid">
+        {% for member in newest_members %}
+          <a class="welcome-member-card" href="{% url 'member-profile' member.pk %}" title="{{ member.username }}">
+            {% include "web/partials/user_avatar.html" with author=member size="md" %}
+            <span>{{ member.username|truncatechars:10 }}</span>
+          </a>
+        {% endfor %}
+      </div>
+    </section>
+
     {% if sidebar_nodes %}
       <section class="sidebar-panel">
-        <h2>常用节点</h2>
+        <h2 class="sidebar-subhead">常用节点</h2>
         <div class="node-cloud">
           {% for node in sidebar_nodes %}
             <a class="node-tag" href="{% url 'node-detail' node.slug %}">{{ node.name }}</a>

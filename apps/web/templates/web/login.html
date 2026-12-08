@@ -1,24 +1,59 @@
 {% extends "web/base.html" %}
+{% load static %}
 {% block title %}登录 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block topbar %}{% endblock %}
-{% block shell_class %} layout-narrow{% endblock %}
+{% block shell_class %} layout-auth{% endblock %}
+{% block main_class %} auth-card{% endblock %}
 {% block content %}
-  <h1>登录 · {{ site.site_name|default:"ByteMoot" }}</h1>
+  <div class="auth-card-head auth-card-head-centered">
+    <a class="brand" href="{% url 'home' %}">
+      {% include "web/partials/brand_mark.html" %}
+      <span>{{ site.site_name|default:"ByteMoot" }}</span>
+    </a>
+  </div>
+  <div class="auth-mode-tabs" role="tablist" aria-label="登录方式">
+    <a class="auth-mode-tab is-active" href="{% url 'login' %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}" role="tab" aria-selected="true" aria-current="page">密码登录</a>
+    <a class="auth-mode-tab" href="{% url 'login-code' %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}" role="tab" aria-selected="false">验证码登录</a>
+  </div>
+  <h1>账号登录</h1>
   {% if message %}<p class="status-banner is-error" role="status">{{ message }}</p>{% endif %}
+  {{ form.non_field_errors }}
   <form method="post" action="{% url 'login' %}">
     {% csrf_token %}
-    {{ form.as_p }}
+    {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+    <p>
+      <label for="id_email">邮箱</label>
+      <input id="id_email" name="email" type="email" value="{{ form.email.value|default:'' }}" required maxlength="254" autocomplete="username" placeholder="you@example.com">
+      {{ form.email.errors }}
+    </p>
+    <p>
+      <label for="id_password">密码</label>
+      <input id="id_password" name="password" type="password" required maxlength="256" autocomplete="current-password" placeholder="输入账号密码">
+      {{ form.password.errors }}
+    </p>
+    {% include "web/partials/turnstile_widget.html" with turnstile_action="login" %}
     <div class="form-actions">
-      <button type="submit">登录</button>
+      <button type="submit" class="btn-full">登录</button>
     </div>
+    <p class="auth-legal-note meta-text">继续登录即表示你已阅读并同意<a href="{% url 'terms' %}" target="_blank" rel="noopener">《服务条款》</a>与<a href="{% url 'privacy' %}" target="_blank" rel="noopener">《隐私与安全准则》</a>。</p>
   </form>
+  {% if 'google' in providers or 'github' in providers %}
+    <div class="auth-oauth-row">
+      {% if 'google' in providers %}<a class="btn-link btn-secondary" href="{% url 'oauth-start' 'google' %}">使用 Google 登录</a>{% endif %}
+      {% if 'github' in providers %}<a class="btn-link btn-secondary" href="{% url 'oauth-start' 'github' %}">使用 GitHub 登录</a>{% endif %}
+    </div>
+  {% endif %}
   <div class="auth-footer-links">
     <a href="{% url 'recover-account' %}">忘记密码</a>
     <a href="{% url 'resend-verification' %}">补发确认邮件</a>
-    {% if 'google' in providers %}<a href="{% url 'oauth-start' 'google' %}">使用 Google</a>{% endif %}
-    {% if 'github' in providers %}<a href="{% url 'oauth-start' 'github' %}">使用 GitHub</a>{% endif %}
-    <a href="{% url 'signup' %}">注册</a>
+    {% if site.reg_mode != "CLOSED" %}<a href="{% url 'signup' %}">注册新账号</a>{% endif %}
     <a href="{% url 'home' %}">返回首页</a>
   </div>
 {% endblock %}
-{% block footer %}{% endblock %}
+{% block footer %}{% include "web/partials/auth_footer.html" %}{% endblock %}
+{% block extra_scripts %}
+  {% if turnstile_site_key %}
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+    <script src="{% static 'web/turnstile.js' %}" defer></script>
+  {% endif %}
+{% endblock %}

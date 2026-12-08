@@ -1,0 +1,145 @@
+{% load console_tags discussion_text static %}<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block console_title %}管理后台{% endblock %} · {{ site.site_name|default:"ByteMoot" }} 管理后台</title>
+  <link rel="stylesheet" href="{% static 'console/console.css' %}">
+</head>
+<body class="console-body">
+  <div class="c-shell">
+    <aside id="console-sidebar" class="c-sidebar" aria-label="超级管理后台导航">
+      <div class="c-brand-row">
+        <a class="c-brand" href="{% url 'console:dashboard' %}">
+          {% include "web/partials/brand_mark.html" %}
+          <span>{{ site.site_name|default:"ByteMoot" }} 管理后台</span>
+        </a>
+      </div>
+
+      <nav class="c-nav-group" aria-label="总览与基础设置">
+        <div class="c-nav-label">总览与设置</div>
+        <a class="c-nav-link{% if nav == 'dashboard' %} is-active{% endif %}" href="{% url 'console:dashboard' %}">
+          <span class="c-nav-link-main">{% icon "layout-grid" 15 %}<span>控制台仪表盘</span></span>
+        </a>
+        <a class="c-nav-link{% if nav == 'settings' %} is-active{% endif %}" href="{% url 'console:settings' %}">
+          <span class="c-nav-link-main">{% icon "settings" 15 %}<span>全站与搜索设置</span></span>
+        </a>
+        <a class="c-nav-link{% if nav == 'security' %} is-active{% endif %}" href="{% url 'console:security' %}">
+          <span class="c-nav-link-main">{% icon "shield" 15 %}<span>注册与安全验证</span></span>
+        </a>
+        <a class="c-nav-link{% if nav == 'oauth' %} is-active{% endif %}" href="{% url 'console:oauth' %}">
+          <span class="c-nav-link-main">{% icon "key" 15 %}<span>第三方登录设置</span></span>
+        </a>
+        <a class="c-nav-link{% if nav == 'email' %} is-active{% endif %}" href="{% url 'console:email' %}">
+          <span class="c-nav-link-main">{% icon "mail" 15 %}<span>邮件服务与队列</span></span>
+          {% if console_counts.failed_outbox %}<span class="c-nav-count">{{ console_counts.failed_outbox }}</span>{% endif %}
+        </a>
+      </nav>
+
+      <nav class="c-nav-group" aria-label="社区与内容管理">
+        <div class="c-nav-label">社区与治理</div>
+        <a class="c-nav-link{% if nav == 'users' %} is-active{% endif %}" href="{% url 'console:users' %}">
+          <span class="c-nav-link-main">{% icon "users" 15 %}<span>成员与权限管理</span></span>
+        </a>
+        <a class="c-nav-link{% if nav == 'economy' %} is-active{% endif %}" href="{% url 'console:economy' %}">
+          <span class="c-nav-link-main">{% icon "coins" 15 %}<span>鸡腿与等级制度</span></span>
+        </a>
+        <a class="c-nav-link{% if nav == 'nodes' %} is-active{% endif %}" href="{% url 'console:nodes' %}">
+          <span class="c-nav-link-main">{% icon "network" 15 %}<span>版块与分组管理</span></span>
+        </a>
+        <a class="c-nav-link{% if nav == 'topics' %} is-active{% endif %}" href="{% url 'console:topics' %}">
+          <span class="c-nav-link-main">{% icon "file-text" 15 %}<span>主题管理与修订</span></span>
+        </a>
+        <a class="c-nav-link{% if nav == 'replies' %} is-active{% endif %}" href="{% url 'console:replies' %}">
+          <span class="c-nav-link-main">{% icon "message-square" 15 %}<span>回复管理与修订</span></span>
+        </a>
+        <a class="c-nav-link{% if nav == 'reports' %} is-active{% endif %}" href="{% url 'console:reports' %}">
+          <span class="c-nav-link-main">{% icon "flag" 15 %}<span>举报审核队列</span></span>
+          {% if console_counts.open_reports %}<span class="c-nav-count">{{ console_counts.open_reports }}</span>{% endif %}
+        </a>
+      </nav>
+
+      <nav class="c-nav-group" aria-label="交易与站点运营">
+        <div class="c-nav-label">交易、媒体与运营</div>
+        <a class="c-nav-link{% if nav == 'escrow' %} is-active{% endif %}" href="{% url 'console:escrow' %}">
+          <span class="c-nav-link-main">{% icon "scale" 15 %}<span>担保交易与费率规则</span></span>
+          {% if console_counts.disputed_escrows %}<span class="c-nav-count">{{ console_counts.disputed_escrows }}</span>{% endif %}
+        </a>
+        <a class="c-nav-link{% if nav == 'lotteries' %} is-active{% endif %}" href="{% url 'console:lotteries' %}">
+          <span class="c-nav-link-main">{% icon "gift" 15 %}<span>抽奖活动监管</span></span>
+        </a>
+        <a class="c-nav-link{% if nav == 'media' %} is-active{% endif %}" href="{% url 'console:media' %}">
+          <span class="c-nav-link-main">{% icon "image" 15 %}<span>媒体文件与存储</span></span>
+        </a>
+        <a class="c-nav-link{% if nav == 'announcements' %} is-active{% endif %}" href="{% url 'console:announcements' %}">
+          <span class="c-nav-link-main">{% icon "megaphone" 15 %}<span>全站公告管理</span></span>
+        </a>
+        <a class="c-nav-link{% if nav == 'directory' %} is-active{% endif %}" href="{% url 'console:directory' %}">
+          <span class="c-nav-link-main">{% icon "store" 15 %}<span>合作商家与友站</span></span>
+        </a>
+      </nav>
+
+      <nav class="c-nav-group" aria-label="日志与系统">
+        <div class="c-nav-label">日志与系统</div>
+        <a class="c-nav-link{% if nav == 'audit' %} is-active{% endif %}" href="{% url 'console:audit' %}">
+          <span class="c-nav-link-main">{% icon "shield-check" 15 %}<span>全局操作日志</span></span>
+        </a>
+        <a class="c-nav-link{% if nav == 'system' %} is-active{% endif %}" href="{% url 'console:system' %}">
+          <span class="c-nav-link-main">{% icon "server" 15 %}<span>系统状态</span></span>
+        </a>
+      </nav>
+    </aside>
+
+    <div class="c-main-wrap">
+      <header class="c-topbar">
+        <div class="c-topbar-left">
+          <button type="button" class="c-icon-btn c-menu-btn" data-console-menu aria-controls="console-sidebar" aria-expanded="false" aria-label="展开管理菜单">
+            {% icon "menu" 16 %}
+          </button>
+          <div class="c-breadcrumb">
+            <a href="{% url 'console:dashboard' %}">管理后台</a>
+            <span>/</span>
+            <strong>{% block breadcrumb %}仪表盘{% endblock %}</strong>
+          </div>
+          {% if site.maintenance_mode %}
+            <span class="c-badge is-warn">维护模式开启中</span>
+          {% endif %}
+        </div>
+        <div class="c-topbar-right">
+          {% if console_reauth_valid %}
+            <span class="c-badge is-success">安全验证有效</span>
+          {% else %}
+            <a class="c-badge is-warn" href="{% url 'console:reauth' %}?next={{ request.path|urlencode }}">待验证密码（点击解锁重要设置）</a>
+          {% endif %}
+          <button type="button" class="c-icon-btn" data-console-theme aria-label="切换主题" title="切换主题">
+            {% icon "monitor" 15 %}
+          </button>
+          <a class="c-btn c-btn-sec c-btn-sm" href="{% url 'home' %}">{% icon "external-link" 13 %}<span>返回社区首页</span></a>
+          <form method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="c-btn c-btn-sec c-btn-sm">{% icon "log-out" 13 %}<span>退出登录</span></button>
+          </form>
+        </div>
+      </header>
+
+      <main class="c-content">
+        {% if feedback %}
+          <div class="c-banner {% if feedback.ok %}is-success{% else %}is-danger{% endif %}" role="status">
+            <div>
+              {% if feedback.level_label %}
+                <span class="c-badge is-{{ feedback.level|status_tone }}">{{ feedback.level_label }}</span>
+              {% endif %}
+              <span>{{ feedback.message }}</span>
+              {% if feedback.limitation %}
+                <p class="c-page-sub">{{ feedback.limitation }}</p>
+              {% endif %}
+            </div>
+          </div>
+        {% endif %}
+        {% block console_content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  <script src="{% static 'console/console.js' %}" defer></script>
+</body>
+</html>

@@ -8,6 +8,11 @@
 #     Cloudflare R2 upload, and transient retry margin.
 services:
   postgres:
+    entrypoint:
+      - sh
+      - -ec
+      - install -d -m 0750 -o 999 -g 999 /var/lib/bytemoot-wal-spool /var/lib/bytemoot-wal-spool/pending /var/lib/bytemoot-wal-spool/staging /var/lib/bytemoot-wal-spool/encrypted && exec docker-entrypoint.sh "$@"
+      - --
     command:
       - postgres
       - -c
@@ -17,21 +22,10 @@ services:
       - -c
       - archive_timeout=180
       - -c
-      - >-
-        archive_command=sh -ec '
-        umask 077;
-        mkdir -p /var/lib/bytemoot-wal-spool/pending /var/lib/bytemoot-wal-spool/staging /var/lib/bytemoot-wal-spool/encrypted;
-        free_pct=$(df -P /var/lib/bytemoot-wal-spool | awk "NR==2 {gsub(/%/, \"\", \$5); print 100 - \$5}");
-        [ "${free_pct:-0}" -ge 10 ] || { echo "WAL spool disk headroom below 10%" >&2; exit 1; };
-        dst="/var/lib/bytemoot-wal-spool/pending/$1";
-        tmp="/var/lib/bytemoot-wal-spool/staging/$1.$$";
-        if [ -f "$dst" ]; then
-          cmp -s "$2" "$dst" && exit 0 || exit 1;
-        fi;
-        cp "$2" "$tmp" && mv -f "$tmp" "$dst"
-        ' -- "%f" "%p"
+      - archive_command=/usr/local/bin/bytemoot-pg-archive-wal.sh "%f" "%p"
     volumes:
       - wal_spool:/var/lib/bytemoot-wal-spool
+      - ./deploy/pg-archive-wal.sh:/usr/local/bin/bytemoot-pg-archive-wal.sh:ro
 
   wal-archiver:
     image: ${BYTEMOOT_IMAGE:?Set BYTEMOOT_IMAGE to an immutable GHCR digest}

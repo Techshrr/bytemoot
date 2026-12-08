@@ -1,0 +1,95 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}第三方登录设置{% endblock %}
+{% block breadcrumb %}第三方登录设置{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>第三方登录设置</h1>
+      <p class="c-page-sub">管理 Google 与 GitHub 一键登录开关及应用编号。平台密钥由服务器统一保管，调整设置不会影响成员已绑定的账号关系。</p>
+    </div>
+  </div>
+
+  <div class="c-grid-2">
+    <section class="c-card">
+      <div class="c-card-head">
+        <h2>Google 登录</h2>
+        <span class="c-badge is-{{ google_st.status|status_tone }}">{{ google_st.status|status_label }}</span>
+      </div>
+      <p class="c-page-sub">已绑定成员数：<strong class="mono">{{ linked_stats.google }}</strong> · 密钥保管：{{ google_st.secret_status.source_label }}</p>
+      <p class="c-page-sub">平台回调地址：<code class="mono">{{ google_st.callback_url }}</code></p>
+      <form method="post" action="{% url 'console:oauth' %}" class="c-actions">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="test_google">
+        {% if not console_reauth_valid %}
+          <input type="password" name="current_password" maxlength="256" required placeholder="输入管理员密码">
+        {% endif %}
+        <button type="submit" class="c-btn c-btn-sec c-btn-sm">测试 Google 登录连接</button>
+      </form>
+    </section>
+
+    <section class="c-card">
+      <div class="c-card-head">
+        <h2>GitHub 登录</h2>
+        <span class="c-badge is-{{ github_st.status|status_tone }}">{{ github_st.status|status_label }}</span>
+      </div>
+      <p class="c-page-sub">已绑定成员数：<strong class="mono">{{ linked_stats.github }}</strong> · 密钥保管：{{ github_st.secret_status.source_label }}</p>
+      <p class="c-page-sub">平台回调地址：<code class="mono">{{ github_st.callback_url }}</code></p>
+      <form method="post" action="{% url 'console:oauth' %}" class="c-actions">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="test_github">
+        {% if not console_reauth_valid %}
+          <input type="password" name="current_password" maxlength="256" required placeholder="输入管理员密码">
+        {% endif %}
+        <button type="submit" class="c-btn c-btn-sec c-btn-sm">测试 GitHub 登录连接</button>
+      </form>
+    </section>
+  </div>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>更新第三方登录开关与应用编号</h2></div>
+    <form method="post" action="{% url 'console:oauth' %}" class="c-form">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="save">
+      <input type="hidden" name="version" value="{{ integ.version }}">
+      <div class="c-form-grid">
+        <div class="c-field">
+          <label class="c-check-row"><input type="checkbox" name="google_oauth_enabled"{% if integ.google_oauth_enabled %} checked{% endif %}><span>允许通过 Google 登录社区</span></label>
+          <label for="id_g_cid">Google 应用编号（公开标识）</label>
+          <input id="id_g_cid" type="text" name="google_client_id" maxlength="200" value="{{ integ.google_client_id }}" placeholder="例如：xxxx.apps.googleusercontent.com">
+          <span class="c-field-help">对应 Google Cloud 控制台中的 Client ID；应用密钥需在服务器安全配置中填写。</span>
+        </div>
+        <div class="c-field">
+          <label class="c-check-row"><input type="checkbox" name="github_oauth_enabled"{% if integ.github_oauth_enabled %} checked{% endif %}><span>允许通过 GitHub 登录社区</span></label>
+          <label for="id_gh_cid">GitHub 应用编号（公开标识）</label>
+          <input id="id_gh_cid" type="text" name="github_client_id" maxlength="200" value="{{ integ.github_client_id }}" placeholder="例如：Ov23li...">
+          <span class="c-field-help">对应 GitHub OAuth App 的 Client ID；应用密钥需在服务器安全配置中填写。</span>
+        </div>
+      </div>
+      <div class="c-form-grid">
+        <div class="c-field"><label for="id_oa_reason">修改原因（必填）</label><input id="id_oa_reason" type="text" name="reason" maxlength="500" required placeholder="例如：启用 GitHub 第三方登录"></div>
+        {% if not console_reauth_valid %}
+          <div class="c-field"><label for="id_oa_pwd">管理员密码</label><input id="id_oa_pwd" type="password" name="current_password" required></div>
+        {% endif %}
+      </div>
+      <div class="c-actions"><button type="submit" class="c-btn">保存第三方登录设置</button></div>
+    </form>
+  </section>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>账号安全隔离保护</h2></div>
+    <ul>
+      <li>禁止未授权自动创建账号（需遵循注册规则并校验邀请码）：<span class="c-badge is-{% if invariants.auto_signup_off %}success{% else %}danger{% endif %}">{{ invariants.auto_signup_off|yesno:"已开启保护,存在异常" }}</span></li>
+      <li>禁止仅凭相同邮箱自动合并两个不同账号：<span class="c-badge is-{% if invariants.email_auto_connect_off %}success{% else %}danger{% endif %}">{{ invariants.email_auto_connect_off|yesno:"已开启保护,存在异常" }}</span></li>
+      <li>禁止长期留存第三方平台访问令牌：<span class="c-badge is-{% if invariants.store_tokens_off %}success{% else %}danger{% endif %}">{{ invariants.store_tokens_off|yesno:"已开启保护,存在异常" }}</span></li>
+    </ul>
+    <details class="c-tech-details">
+      <summary>技术详情</summary>
+      <ul>
+        <li><code>SOCIALACCOUNT_AUTO_SIGNUP = False</code>：{{ invariants.auto_signup_off }}</li>
+        <li><code>SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = False</code>：{{ invariants.email_auto_connect_off }}</li>
+        <li><code>SOCIALACCOUNT_STORE_TOKENS = False</code>：{{ invariants.store_tokens_off }}</li>
+      </ul>
+    </details>
+  </section>
+{% endblock %}

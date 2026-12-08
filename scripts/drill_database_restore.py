@@ -109,6 +109,30 @@ def drill(image, rollback_image=None):
         docker("exec", container, "pg_restore", "-U", "postgres", "--exit-on-error",
                "--no-owner", "-d", "restored", "/tmp/drill.dump")
         app(container, image, "restored", "migrate", "--check")
+        # Verify append-only triggers survived pg_restore and block non-member GUC tampering.
+        docker(
+            "exec", "-u", "postgres", container, "psql", "-d", "restored", "-v", "ON_ERROR_STOP=1",
+            "-c",
+            "DO $$ BEGIN "
+            "  CREATE ROLE drill_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT; "
+            "  GRANT USAGE ON SCHEMA public TO drill_app; "
+            "  GRANT SELECT, INSERT, UPDATE, DELETE ON public.siteconfig_change_log TO drill_app; "
+            "END $$;",
+        )
+        blocked_probe = subprocess.run(
+            [
+                "docker", "exec", "-u", "postgres", container, "psql", "-h", "127.0.0.1",
+                "-U", "drill_app", "-d", "restored", "-v", "ON_ERROR_STOP=1",
+                "-c", "BEGIN; SET LOCAL bytemoot.allow_audit_maintenance = 'on'; "
+                      "DELETE FROM siteconfig_change_log; COMMIT;",
+            ],
+            capture_output=True, text=True, check=False,
+        )
+        if blocked_probe.returncode == 0 or "append-only" not in blocked_probe.stderr:
+            raise RuntimeError(
+                f"Restored trigger failed to block unauthorized GUC delete: {blocked_probe.stderr}"
+            )
+        print("Restored append-only trigger blocked unauthorized GUC tampering as expected.")
         with TemporaryDirectory(prefix="bytemoot-drill-media-") as directory:
             media = Path(directory).resolve()
             # The disposable fixture is mounted read-only by the non-root application user.

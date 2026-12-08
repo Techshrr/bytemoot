@@ -56,9 +56,13 @@ siteconfig_registration_policy,siteconfig,唯一注册模式与新注册渠道�
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,id,SMALLINT,否,1,唯一单例主键 CHECK(id=1),PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,site_name,VARCHAR(80),否,ByteMoot,页面邮件品牌名,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,site_description,VARCHAR(200),否,产品描述,用于 metadata，输出安全转义,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
+siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,site_keywords,VARCHAR(240),否,'',全站 SEO 关键词元数据,PK(id); CHECK(id=1),singleton row,不含敏感信息。
+siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,footer_notice,VARCHAR(200),否,'',页脚底部运营与合规声明,PK(id); CHECK(id=1),singleton row,公共展示文案。
+siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,legal_version,VARCHAR(32),否,v1.0-draft,法律合规文档版本号,PK(id); CHECK(id=1),singleton row,用于术语与条款溯源。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,default_locale,VARCHAR(16),否,zh-hans,展示语言,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,maintenance_mode,BOOLEAN,否,false,维护页开关，与注册关闭不同,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,robots_indexing_enabled,BOOLEAN,否,false,仅生产审查后可开放,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
+siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,version,BIGINT,否,1,并发乐观锁版本号,PK(id); CHECK(id=1),singleton row,防止多管理员覆盖修改。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,updated_by_id,BIGINT FK accounts_user.id,是,,修改人,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
 siteconfig_site_settings,siteconfig,站点公共显示配置，不包含任何凭证,updated_at,TIMESTAMPTZ,否,now(),修改时间,PK(id); CHECK(id=1),singleton row,不存 SMTP/OAuth/SECRET_KEY 等密钥。
 siteconfig_change_log,siteconfig,敏感设置变更审计,id,BIGINT IDENTITY,否,自动生成,PK,PK(id); FK(actor_id),"idx_change_actor_time(actor_id,created_at DESC); idx_change_subject_time(subject,created_at DESC)",数据库写权限与管理员 UI 约束，追加式存储；按保留政策管理。
@@ -90,6 +94,8 @@ discussions_topic,discussions,主题内容与最后活跃状态,node_id,BIGINT F
 discussions_topic,discussions,主题内容与最后活跃状态,author_id,BIGINT FK accounts_user.id,否,无,ON DELETE RESTRICT，账户关闭做显示匿名化,"PK(id); FK(author_id,node_id); CHECK(reply_count>=0); CHECK(next_floor_no>=1); CHECK(version>=1)","idx_topics_node_active(node_id,status,last_activity_at DESC,id DESC); idx_topics_global(status,last_activity_at DESC,id DESC); idx_topics_author(author_id,created_at DESC)",主题创建与回复计数属于 discussions 唯一写入职责；禁止删除作者时级联删帖。
 discussions_topic,discussions,主题内容与最后活跃状态,title,VARCHAR(180),否,无,禁止空白、限制 Unicode 实际长度,"PK(id); FK(author_id,node_id); CHECK(reply_count>=0); CHECK(next_floor_no>=1); CHECK(version>=1)","idx_topics_node_active(node_id,status,last_activity_at DESC,id DESC); idx_topics_global(status,last_activity_at DESC,id DESC); idx_topics_author(author_id,created_at DESC)",主题创建与回复计数属于 discussions 唯一写入职责；禁止删除作者时级联删帖。
 discussions_topic,discussions,主题内容与最后活跃状态,body_md,TEXT,否,无,受限 Markdown 源码，绝不直接当安全 HTML,"PK(id); FK(author_id,node_id); CHECK(reply_count>=0); CHECK(next_floor_no>=1); CHECK(version>=1)","idx_topics_node_active(node_id,status,last_activity_at DESC,id DESC); idx_topics_global(status,last_activity_at DESC,id DESC); idx_topics_author(author_id,created_at DESC)",主题创建与回复计数属于 discussions 唯一写入职责；禁止删除作者时级联删帖。
+discussions_topic,discussions,主题内容与最后活跃状态,kind,VARCHAR(16),否,DISCUSSION,DISCUSSION / BENCHMARK / ROUTE / GUIDE / HELP / TRADE_SELL / TRADE_BUY / TRADE_GROUP,"PK(id); FK(author_id,node_id); CHECK(kind IN (...))","idx_topics_kind_feed(kind,is_pinned DESC,last_activity_at DESC,id DESC) WHERE status='PUBLISHED'",ADR-025 新增主题分类字段，用于高密度信息流筛选与语义徽章。
+discussions_topic,discussions,主题内容与最后活跃状态,resolution_status,VARCHAR(16),否,OPEN,OPEN / IN_PROGRESS / COMPLETED / SOLVED,"PK(id); FK(author_id,node_id); CHECK(resolution_status IN (...))","idx_topics_public_feed(is_pinned DESC,last_activity_at DESC,id DESC) WHERE status='PUBLISHED'",ADR-025 新增交易/求助流转状态字段，仅作者或节点版主可更新。
 discussions_topic,discussions,主题内容与最后活跃状态,status,VARCHAR(16),否,PUBLISHED,PUBLISHED / HIDDEN / DELETED,"PK(id); FK(author_id,node_id); CHECK(reply_count>=0); CHECK(next_floor_no>=1); CHECK(version>=1)","idx_topics_node_active(node_id,status,last_activity_at DESC,id DESC); idx_topics_global(status,last_activity_at DESC,id DESC); idx_topics_author(author_id,created_at DESC)",主题创建与回复计数属于 discussions 唯一写入职责；禁止删除作者时级联删帖。
 discussions_topic,discussions,主题内容与最后活跃状态,is_locked,BOOLEAN,否,false,锁帖不可继续回复,"PK(id); FK(author_id,node_id); CHECK(reply_count>=0); CHECK(next_floor_no>=1); CHECK(version>=1)","idx_topics_node_active(node_id,status,last_activity_at DESC,id DESC); idx_topics_global(status,last_activity_at DESC,id DESC); idx_topics_author(author_id,created_at DESC)",主题创建与回复计数属于 discussions 唯一写入职责；禁止删除作者时级联删帖。
 discussions_topic,discussions,主题内容与最后活跃状态,is_pinned,BOOLEAN,否,false,置顶显示状态,"PK(id); FK(author_id,node_id); CHECK(reply_count>=0); CHECK(next_floor_no>=1); CHECK(version>=1)","idx_topics_node_active(node_id,status,last_activity_at DESC,id DESC); idx_topics_global(status,last_activity_at DESC,id DESC); idx_topics_author(author_id,created_at DESC)",主题创建与回复计数属于 discussions 唯一写入职责；禁止删除作者时级联删帖。
@@ -206,3 +212,171 @@ media_attachment_link,media,文件与主题或回复的引用关联,reply_id,BIG
 media_attachment_link,media,文件与主题或回复的引用关联,created_at,TIMESTAMPTZ,否,now(),关联时间,"PK(id); CHECK(exactly 1 of topic_id/reply_id); UQ(asset_id); FK(asset_id,topic_id,reply_id)",idx_asset_target_topic(topic_id); idx_asset_target_reply(reply_id),同一 asset 仅可关联一目标的 v1 策略由服务校验 + unique(asset_id) 强制（头像不使用本表）。
 nodes_node_slug_alias,nodes,ADR-022 历史节点 slug 别名表，支撑公开链接权限安全 301 重定向,slug,VARCHAR(48),否,无,PK，历史保留的规范化节点 slug，禁止再分配给其他节点,PK(slug); FK(node_id); CHECK(slug format),idx_node_slug_alias_node(node_id),仅由 nodes.configure_node 在事务内维护；隐藏节点或分组使旧链接返回 404。
 nodes_node_slug_alias,nodes,ADR-022 历史节点 slug 别名表，支撑公开链接权限安全 301 重定向,node_id,BIGINT FK nodes_node.id,否,无,指向稳定的目标节点 ID；ON DELETE RESTRICT,PK(slug); FK(node_id); CHECK(slug format),idx_node_slug_alias_node(node_id),仅由 nodes.configure_node 在事务内维护；隐藏节点或分组使旧链接返回 404。
+discussions_topic,discussions,ADR-027 主题查看权限模式,read_permission,VARCHAR(16),否,PUBLIC,PUBLIC / LOGIN / REPLY / LEVEL,CHECK(read_permission in enum),,"PUBLIC 公开；LOGIN 登录可见；REPLY 回复后可见；LEVEL 需达指定等级。"
+discussions_topic,discussions,ADR-027 主题最低阅读等级门槛,min_read_level,SMALLINT,否,0,0..6（仅 LEVEL 模式为 1..6）,CHECK(min_read_level BETWEEN 0 AND 6); CHECK(consistent with read_permission),,仅 author/版主/超管或满足条件的用户可浏览正文、附件与修订历史。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,id,BIGINT IDENTITY,否,自动生成,PK,PK(id); FK(user_id); CHECK(attempts>=0),idx_login_code_user_created(user_id,created_at DESC),仅用于 ACTIVE 账户免密登录，绝不自动建号。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,user_id,BIGINT FK accounts_user.id,否,无,目标已激活用户；ON DELETE RESTRICT,PK(id); FK(user_id),idx_login_code_user_created(user_id,created_at DESC),申请新码时同事务作废该用户未消费旧码。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,code_hash,VARCHAR(128),否,无,6 位 CSPRNG 验证码的 salted HMAC-SHA256 摘要,PK(id); FK(user_id),,明文仅短时签名进 Outbox 由 worker 投递，绝不落库明文。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,expires_at,TIMESTAMPTZ,否,无,过期时间（创建后 10 分钟）,PK(id); FK(user_id),,超时立即失效。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,attempts,SMALLINT,否,0,累计失败尝试次数,CHECK(attempts>=0),,达到 5 次失败自动作废。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,consumed_at,TIMESTAMPTZ,是,,消费或作废时间戳,PK(id); FK(user_id),,非空即不可再使用或重放。
+accounts_login_code,accounts,ADR-028 已激活账号一次性邮箱动态登录验证码,created_at,TIMESTAMPTZ,否,now(),创建时间,PK(id); FK(user_id),idx_login_code_user_created(user_id,created_at DESC),记录发码时间。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,user_id,BIGINT PK/FK accounts_user.id,否,无,用户一对一主键；ON DELETE RESTRICT,PK(user_id); FK(user_id),idx_wallet_checkin_rank,"所有读写均在事务行锁内推进，严禁 Redis 替代真值。"
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,drumsticks,INTEGER,否,0,当前可用鸡腿余额（非负）,CHECK(drumsticks>=0),idx_wallet_checkin_rank,签到、创作、投喂增加；兑换邀请码扣减。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,experience,INTEGER,否,0,累计社区经验（非负，消费不扣）,CHECK(experience>=0),,用于自动升级 Lv.0..Lv.6。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,level,SMALLINT,否,0,当前社区等级 Lv.0..Lv.6,CHECK(level BETWEEN 0 AND 6),,随 experience 自动计算并解锁发帖权限与免费投喂额度。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,checkin_streak,INTEGER,否,0,当前连续签到天数,CHECK(checkin_streak>=0),idx_wallet_checkin_rank,每逢连续 7 天额外奖励 +5 鸡腿。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,total_checkins,INTEGER,否,0,历史累计签到次数,CHECK(total_checkins>=0),idx_wallet_checkin_rank,驱动社区签到排行榜。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,last_checkin_date,DATE,是,,最近一次成功签到本地日期,PK(user_id),,事务行锁下校验同一自然日防双领。
+economy_wallet,economy,ADR-026 用户鸡腿钱包、经验与签到状态快照,updated_at,TIMESTAMPTZ,否,now(),最后更新时间,PK(user_id),,自动更新。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,id,BIGINT IDENTITY,否,自动生成,PK,PK(id); UQ(idempotency_key); CHECK(balance_after>=0),idx_ledger_user_created(user_id,created_at DESC); idx_ledger_user_kind_created(user_id,kind,created_at DESC),只增不改，保证每笔变更可审计与幂等。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,user_id,BIGINT FK accounts_user.id,否,无,账户所属用户；ON DELETE RESTRICT,PK(id); FK(user_id),idx_ledger_user_created,关联用户。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,kind,VARCHAR(24),否,无,CHECKIN / CHECKIN_STREAK_BONUS / TOPIC_REWARD / REPLY_REWARD / FREE_FEED_RECEIVED / INVITE_REDEEM / ADMIN_ADJUST,CHECK(kind in enum),idx_ledger_user_kind_created,区分收入与兑换支出。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,delta_drumsticks,INTEGER,否,无,鸡腿变化量（可正负）,PK(id),,正为入账，负为兑换支出。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,delta_experience,INTEGER,否,无,经验变化量,PK(id),,兑换消费时为 0。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,balance_after,INTEGER,否,无,本次变更后钱包鸡腿余额,CHECK(balance_after>=0),,账本快照一致性依据。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,ref_type,VARCHAR(24),否,'',关联业务对象类型（topic/reply/invitation/空）,PK(id),,用于追溯来源。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,ref_id,BIGINT,是,,关联业务对象 ID,PK(id),,可为空（如每日签到）。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,note,VARCHAR(160),否,'',可读中文流水说明,PK(id),,用于个人流水明细展示。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,idempotency_key,VARCHAR(120),否,无,唯一幂等键,UQ(idempotency_key),,防 100 并发双领或重复发奖。
+economy_ledger,economy,ADR-026 鸡腿与经验不可变流水账本,created_at,TIMESTAMPTZ,否,now(),入账时间,PK(id),idx_ledger_user_created,按倒序展示最近流水。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,id,BIGINT IDENTITY,否,自动生成,PK,PK(id); UQ(giver_id,target_kind,target_id); CHECK(giver_id<>recipient_id),idx_feed_giver_date(giver_id,feed_date); idx_feed_target(target_kind,target_id),禁止自我投喂与对同一目标重复投喂。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,giver_id,BIGINT FK accounts_user.id,否,无,投喂者；ON DELETE RESTRICT,FK(giver_id); UQ(giver_id,target_kind,target_id),idx_feed_giver_date,每日上限按 giver 等级自动计算。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,recipient_id,BIGINT FK accounts_user.id,否,无,获赠作者；ON DELETE RESTRICT,FK(recipient_id); CHECK(giver_id<>recipient_id),,每次投喂给接收者入账 +1 鸡腿与 +1 经验。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,target_kind,VARCHAR(16),否,无,TOPIC / REPLY,CHECK(target_kind in enum),idx_feed_target,目标类型。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,target_id,BIGINT,否,无,目标主题或回复 ID,UQ(giver_id,target_kind,target_id),idx_feed_target,用于统计单帖/单楼获投喂次数。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,feed_date,DATE,否,无,投喂发生自然日,PK(id),idx_feed_giver_date,统计今日已用免费额度。
+economy_free_feed,economy,ADR-026 每日免费投喂记录（不扣减投喂者余额）,created_at,TIMESTAMPTZ,否,now(),记录时间,PK(id),,创建时间。
+accounts_profile,accounts,ADR-030 矢量卡通头像随机种子,avatar_seed,INTEGER,否,0,非负整型随机种子,CHECK(avatar_seed>=0),,支持用户在保留零外链的前提下切换默认卡通头像组合。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_lottery_status_draw_at,抽奖活动主键。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,topic_id,BIGINT FK discussions_topic.id,否,无,关联主题（一对一）；ON DELETE RESTRICT,PK(id); UQ(topic_id); FK(topic_id),,每个抽奖主题最多挂载一个抽奖活动。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,host_id,BIGINT FK accounts_user.id,否,无,发起人；ON DELETE RESTRICT,FK(host_id),idx_lottery_host_created,关联主题作者。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,prize_title,VARCHAR(120),否,无,奖品名称,PK(id),,展示于列表徽章与详情抽奖卡片。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,prize_description,VARCHAR(600),否,'',奖品细节与兑奖说明,PK(id),,补充说明奖品规格及领奖期限。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,winner_count,SMALLINT,否,1,中奖名额（1..50）,CHECK(winner_count BETWEEN 1 AND 50),,开奖上限人数。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,entry_mode,VARCHAR(16),否,COMMENT,COMMENT / KEYWORD,CHECK(entry_mode in enum),,评论即参与或评论包含指定口令参与。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,entry_keyword,VARCHAR(60),否,'',指定口令（仅 KEYWORD 模式必填）,CHECK(entry_mode='COMMENT' OR entry_keyword<>''),,口令匹配忽略大小写。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,min_level,SMALLINT,否,0,最低参与社区等级（0..6）,CHECK(min_level BETWEEN 0 AND 6),,过滤低于门槛等级的回帖。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,exclude_host,BOOLEAN,否,TRUE,是否排除发起人自己回复,PK(id),,默认开启以防自己中奖。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,deduplicate_user,BOOLEAN,否,TRUE,同一用户多次回帖是否只计 1 签,PK(id),,开启时取最早有效楼层。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,draw_at,TIMESTAMPTZ,否,无,计划开奖时间,PK(id),idx_lottery_status_draw_at,到达时间后由 worker 自动开奖。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,status,VARCHAR(16),否,OPEN,OPEN / DRAWN / CANCELLED,CHECK(status in enum),idx_lottery_status_draw_at,防并发重复开奖状态机。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,draw_seed,VARCHAR(64),否,'',本次开奖公开 256-bit 随机种子,PK(id),,支持社区成员复核抽奖顺序。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,drawn_at,TIMESTAMPTZ,是,,实际开奖时间戳,PK(id),,开奖时填充。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,drawn_by_id,BIGINT FK accounts_user.id,是,,手动开奖执行人（自动开奖为空）,FK(drawn_by_id),,追踪手动提前开奖或自动开奖。
+lotteries_lottery,lotteries,ADR-029 主题评论区抽奖活动配置与开奖结果,created_at,TIMESTAMPTZ,否,now(),创建时间,PK(id),idx_lottery_host_created,创建时间。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_lottery_winner_lottery,中奖记录主键。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,lottery_id,BIGINT FK lotteries_lottery.id,否,无,所属抽奖活动；ON DELETE RESTRICT,FK(lottery_id); UQ(lottery_id,user_id),idx_lottery_winner_lottery,关联抽奖。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,user_id,BIGINT FK accounts_user.id,否,无,中奖用户；ON DELETE RESTRICT,FK(user_id); UQ(lottery_id,user_id),idx_lottery_winner_user,防止同一活动单人重复中奖。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,reply_id,BIGINT FK discussions_reply.id,否,无,中奖楼层回复；ON DELETE RESTRICT,FK(reply_id),,关联中奖回复记录。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,floor_no,BIGINT,否,无,中奖楼层号,PK(id),,详情页展示与跳转依据。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,rank,SMALLINT,否,无,中奖顺位序号（>=1）,CHECK(rank>=1),idx_lottery_winner_lottery,含补抽顺延递增序号。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,claim_status,VARCHAR(16),否,PENDING,PENDING / FULFILLED / FORFEITED,CHECK(claim_status in enum),,支持标记已发奖或弃权补抽。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,fulfillment_note,VARCHAR(300),否,'',发奖备注或补抽说明,PK(id),,仅作状态说明，严禁存放个人隐私或私钥明文。
+lotteries_winner,lotteries,ADR-029 抽奖中奖记录与兑奖补抽状态,updated_at,TIMESTAMPTZ,否,now(),最后更新时间,PK(id),idx_lottery_winner_user,更新发奖或弃权状态时间。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_directory_kind_active,目录条目主键。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,kind,VARCHAR(16),否,FRIEND_LINK,FRIEND_LINK / PARTNER / PROMO,CHECK(kind in enum),idx_directory_kind_active,区分友站链接、合作商家与推广合作。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,title,VARCHAR(80),否,无,展示名称或标题,PK(id),,列表与页脚展示名称。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,url,VARCHAR(512),否,无,仅限 http/https 安全外链,PK(id),,渲染时统一附加 noopener noreferrer。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,description,VARCHAR(240),否,'',简介或优惠说明,PK(id),,用于合作伙伴页与友站页卡片说明。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,badge_text,VARCHAR(32),否,'',高亮标签（如 官方认证/推荐）,PK(id),,展示于合作商家与推广卡片右上角。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,sort_order,INTEGER,否,0,排序权重（升序）,PK(id),idx_directory_kind_active,控制展示顺序。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,is_active,BOOLEAN,否,TRUE,是否启用展示,PK(id),idx_directory_kind_active,下线条目而不删审计记录。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,created_at,TIMESTAMPTZ,否,now(),创建时间,PK(id),,创建时间。
+siteconfig_directory_item,siteconfig,ADR-030 友站链接、合作商家与推广配置表,updated_at,TIMESTAMPTZ,否,now(),更新时间,PK(id),,更新时间。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_announcement_active,公告主键。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,title,VARCHAR(120),否,无,公告标题,PK(id),,展示于顶部公告条与弹窗头部。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,body_md,TEXT,否,无,公告 Markdown 正文,PK(id),,弹窗内以安全 Markdown 渲染。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,level,VARCHAR(16),否,INFO,INFO / EVENT / WARNING,CHECK(level in enum),,区分普通公告、活动提示与系统维护。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,show_banner,BOOLEAN,否,TRUE,是否在首页信息流顶部展示公告条,PK(id),,支持随时点击重看。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,show_modal,BOOLEAN,否,TRUE,首次访问是否自动打开弹窗,PK(id),,配合 id:version 实现版本内单次提醒。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,is_active,BOOLEAN,否,TRUE,是否正在生效,PK(id),idx_announcement_active,仅展示生效中的最新一条公告。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,version,INTEGER,否,1,公告内容版本号（>=1）,CHECK(version>=1),,更新公告后递增即可重新触发一次提醒。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,created_by_id,BIGINT FK accounts_user.id,是,,发布或最后编辑的管理员；ON DELETE SET NULL,FK(created_by_id),,关联发布者。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,created_at,TIMESTAMPTZ,否,now(),发布时间,PK(id),,发布时间。
+siteconfig_announcement,siteconfig,ADR-031 站内顶部公告条与版本记忆弹窗公告表,updated_at,TIMESTAMPTZ,否,now(),更新时间,PK(id),idx_announcement_active,最后更新时间。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,topic_id,BIGINT FK discussions_topic.id,否,无,PK & 1:1 关联交易主题；ON DELETE RESTRICT,PK(topic_id); FK(topic_id),,非交易主题不创建记录。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,trade_mode,VARCHAR(24),否,OPTIONAL_ESCROW,DIRECT / MANDATORY_ESCROW / OPTIONAL_ESCROW,CHECK(trade_mode in enum),,Lv.1–2 或近 90 天违约者强制 MANDATORY_ESCROW。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,price_cents,INTEGER,否,0,标价最小货币单位分（>=0；0 表示面议）,CHECK(price_cents>=0),,展示用结构化交易标价。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,currency,VARCHAR(8),否,CNY,CNY / USD,CHECK(currency in enum),,标价币种。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,delivery_type,VARCHAR(24),否,OTHER,ORIGINAL_EMAIL / ACCOUNT_PUSH / ACCOUNT_HANDOVER / SHARED_SLOT / OTHER,CHECK(delivery_type in enum),,VPS/资源交割方式标识。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,escrow_required_reason,VARCHAR(120),否,'',系统判定强制担保原因摘要,PK(topic_id),,透明说明为何锁定担保。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,created_at,TIMESTAMPTZ,否,now(),创建时间,PK(topic_id),,创建时间。
+escrow_trade_listing,escrow,ADR-033 交易主题结构化属性与担保要求,updated_at,TIMESTAMPTZ,否,now(),更新时间,PK(topic_id),,更新时间。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_escrow_topic_status,担保订单主键。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,order_no,VARCHAR(32),否,无,唯一人类可读订单号,UQ(order_no),,格式 BM-ESC-YYYYMMDD-XXXXXX。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,policy_version_id,BIGINT FK escrow_policy_version.id,是,,订单成立时绑定的担保费率规则版本；ON DELETE RESTRICT,FK(policy_version_id),,确保历史订单不受后续规则调整追溯影响。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,topic_id,BIGINT FK discussions_topic.id,否,无,关联交易主题；ON DELETE RESTRICT,FK(topic_id),idx_escrow_topic_status,归属交易主题。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,seller_id,BIGINT FK accounts_user.id,否,无,卖家；ON DELETE RESTRICT,FK(seller_id); CHECK(seller_id<>buyer_id),idx_escrow_seller,交易卖方。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,buyer_id,BIGINT FK accounts_user.id,否,无,买家；ON DELETE RESTRICT,FK(buyer_id); CHECK(seller_id<>buyer_id),idx_escrow_buyer,交易买方。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,arbiter_id,BIGINT FK accounts_user.id,是,,核验/仲裁担保专员；ON DELETE RESTRICT,FK(arbiter_id),,到账核验或争议裁决执行人。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,amount_cents,INTEGER,否,无,担保交易金额分（>=100）,CHECK(amount_cents>=100),,最低 ¥1.00。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,base_fee_cents,INTEGER,否,0,四档阶梯基准手续费分,CHECK(base_fee_cents>=0),,折扣前基准费。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,discount_cents,INTEGER,否,0,社区等级折扣减免分,CHECK(discount_cents>=0),,Lv.3–4 九折 / Lv.5–6 八折。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,drumstick_discount_cents,INTEGER,否,0,鸡腿抵扣减免分,CHECK(drumstick_discount_cents>=0),,50 鸡腿最高抵扣 ¥5.00。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,drumsticks_spent,INTEGER,否,0,本单消耗鸡腿数,CHECK(drumsticks_spent>=0),,FUNDED 前取消原路退还。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,fee_cents,INTEGER,否,0,实收手续费分,CHECK(fee_cents>=0),,最终担保服务费。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,fee_payer,VARCHAR(16),否,BUYER,BUYER / SELLER / SPLIT,CHECK(fee_payer in enum),,手续费承担方约定。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,status,VARCHAR(24),否,PENDING_ACCEPT,PENDING_ACCEPT / AWAITING_DEPOSIT / FUNDED / DELIVERED / COMPLETED / DISPUTED / REFUNDED / CANCELLED,CHECK(status in enum),idx_escrow_topic_status,严格状态机。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,inspection_hours,SMALLINT,否,24,买家验机周期小时数（1..168）,CHECK(inspection_hours BETWEEN 1 AND 168),,交付后验机时限。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,delivery_summary,VARCHAR(300),否,'',脱敏交付说明,PK(id),,严禁保存明文密码或原邮私钥。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,dispute_reason,VARCHAR(500),否,'',争议申请理由,PK(id),,买卖双方争议说明。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,resolution_note,VARCHAR(500),否,'',放款/仲裁/取消结案备注,PK(id),,结案依据。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,violator_id,BIGINT FK accounts_user.id,是,,仲裁判定违约方；ON DELETE RESTRICT,FK(violator_id),idx_escrow_violator,用于 90 天强制担保降级。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,version,INTEGER,否,1,并发乐观锁版本号（>=1）,CHECK(version>=1),,防止并发状态跃迁覆盖。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,expires_at,TIMESTAMPTZ,是,,当前阶段期限时间戳,PK(id),,待确认/付款/验机参考截止。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,completed_at,TIMESTAMPTZ,是,,成交放款时间戳,PK(id),,仅 COMPLETED 状态填充。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,created_at,TIMESTAMPTZ,否,now(),创建时间,PK(id),idx_escrow_buyer,订单创建时间。
+escrow_order,escrow,ADR-033 站内担保托管订单与状态机,updated_at,TIMESTAMPTZ,否,now(),更新时间,PK(id),idx_escrow_violator,最后状态变更时间。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_escrow_event_order,事件主键。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,order_id,BIGINT FK escrow_order.id,否,无,关联担保单；ON DELETE RESTRICT,FK(order_id),idx_escrow_event_order,所属订单。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,actor_id,BIGINT FK accounts_user.id,否,无,操作人；ON DELETE RESTRICT,FK(actor_id),,触发变更的成员或担保专员。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,action,VARCHAR(32),否,无,CREATED / ACCEPTED / DEPOSIT_CONFIRMED / DELIVERED / COMPLETED / DISPUTED / ARBITRATED_RELEASE / ARBITRATED_REFUND / CANCELLED,PK(id),,状态变迁动作名。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,from_status,VARCHAR(24),否,'',变更前状态,PK(id),,初始创建为空。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,to_status,VARCHAR(24),否,无,变更后状态,PK(id),,目标状态。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,note,VARCHAR(500),否,'',流转说明或仲裁备注,PK(id),,展示于订单时间线。
+escrow_event,escrow,ADR-033 担保订单不可变审计事件流,created_at,TIMESTAMPTZ,否,now(),事件时间戳,PK(id),idx_escrow_event_order,不可变记录时间。
+
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,id,SMALLINT,否,1,唯一单例主键 CHECK(id=1),PK(id); CHECK(id=1),singleton row,绝不存储 Secret/Password/Token。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,turnstile_enabled,BOOLEAN,否,false,是否启用 Turnstile 人机校验,PK(id),,需搭配部署级 TURNSTILE_SECRET_KEY。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,turnstile_site_key,VARCHAR(128),否,'',Turnstile 公钥 Site Key,PK(id),,公开配置字段。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,turnstile_hostnames,VARCHAR(500),否,'',允许校验域名白名单（逗号分隔）,PK(id),,生产禁止包含 localhost。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,turnstile_gate_auth,BOOLEAN,否,true,认证入口（登录/注册/验证码/找回）人机防护开关,PK(id),,Turnstile 启用后生效。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,turnstile_gate_low_level_trade,BOOLEAN,否,true,Lv.0-1 低等级发布交易帖人机防护开关,PK(id),,Turnstile 启用后生效。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,google_oauth_enabled,BOOLEAN,否,false,Google OIDC 登录运行开关,PK(id),,需部署 GOOGLE_OAUTH_CLIENT_SECRET。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,google_client_id,VARCHAR(200),否,'',Google OAuth Client ID（非敏感公钥）,PK(id),,仅存 Client ID。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,github_oauth_enabled,BOOLEAN,否,false,GitHub OAuth 登录运行开关,PK(id),,需部署 GITHUB_OAUTH_CLIENT_SECRET。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,github_client_id,VARCHAR(200),否,'',GitHub OAuth Client ID（非敏感公钥）,PK(id),,仅存 Client ID。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_enabled,BOOLEAN,否,false,是否启用后台自定义非敏感 SMTP 参数,PK(id),,密码仅走 SecretProvider。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_host,VARCHAR(255),否,'',SMTP 服务器主机名,PK(id),,诊断受 SSRF 校验限制。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_port,INTEGER,否,587,SMTP 端口（1..65535）,CHECK(smtp_port BETWEEN 1 AND 65535),,常用 25/465/587/2525。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_user,VARCHAR(255),否,'',SMTP 发信认证账号名,PK(id),,非密码字段。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_use_tls,BOOLEAN,否,true,是否启用 STARTTLS,CHECK(not (smtp_use_tls and smtp_use_ssl)),,与 SSL 互斥。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_use_ssl,BOOLEAN,否,false,是否启用隐式 SSL,CHECK(not (smtp_use_tls and smtp_use_ssl)),,与 TLS 互斥。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,smtp_from_email,VARCHAR(254),否,'',事务邮件显示发件人地址,PK(id),,格式如 ByteMoot <noreply@...>.
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,version,BIGINT,否,1,并发乐观锁版本号,PK(id),,每次提交递增。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,updated_by_id,BIGINT FK accounts_user.id,是,,操作超管,FK(updated_by_id),,审计归属。
+siteconfig_integration_config,siteconfig,ADR-034 非敏感外部集成运行配置（严守 ADR-012 无密钥入库）,updated_at,TIMESTAMPTZ,否,now(),更新时间,PK(id),,最后修订时间。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,id,BIGINT IDENTITY,否,自动生成,PK,PK(id),idx_escrow_policy_active,规则版本主键。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,version,INTEGER,否,无,递增规则版本号,UQ(version); CHECK(version>=1),idx_escrow_policy_active,不可变版本号。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,is_active,BOOLEAN,否,true,当前生效规则标记,PK(id),idx_escrow_policy_active,同时仅有一个激活版本。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,micro_fee_cents,INTEGER,否,500,小额普惠档固定手续费分,PK(id),,默认 ¥5.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,standard_rate_bps,SMALLINT,否,250,常规档费率基点（250=2.5%）,PK(id),,百分比千分点×10。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,standard_min_cents,INTEGER,否,600,常规档最低手续费分,PK(id),,默认 ¥6.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,standard_max_cents,INTEGER,否,5000,常规档最高手续费分,PK(id),,默认 ¥50.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,large_rate_bps,SMALLINT,否,200,大额档费率基点（200=2.0%）,PK(id),,万分比基点。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,large_min_cents,INTEGER,否,5000,大额档最低手续费分,PK(id),,默认 ¥50.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,large_max_cents,INTEGER,否,18000,大额档最高手续费分,PK(id),,默认 ¥180.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,enterprise_rate_bps,SMALLINT,否,150,超大额档费率基点（150=1.5%）,PK(id),,万分比基点。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,enterprise_min_cents,INTEGER,否,18000,超大额档最低手续费分,PK(id),,默认 ¥180.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,enterprise_max_cents,INTEGER,否,30000,超大额档封顶手续费分,PK(id),,默认 ¥300.00。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,lv3_discount_pct,SMALLINT,否,10,Lv.3-4 手续费减免百分比,CHECK(lv3_discount_pct<=50),,默认减免 10%（9折）。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,lv5_discount_pct,SMALLINT,否,20,Lv.5-6 手续费减免百分比,CHECK(lv5_discount_pct<=50),,默认减免 20%（8折）。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,advisory_yuan,INTEGER,否,500,直接交易高额强制提醒门槛（元）,PK(id),,默认 ¥500。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,default_inspection_hours,SMALLINT,否,48,默认验机周期小时数（1..168）,CHECK(default_inspection_hours BETWEEN 1 AND 168),,新建担保默认时限。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,low_level_active_limit,SMALLINT,否,2,Lv.1-2及违约受限者进行中交易帖上限,PK(id),,默认最多 2 篇。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,mid_level_active_limit,SMALLINT,否,5,Lv.3-4进行中交易帖上限,PK(id),,默认最多 5 篇。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,violation_window_days,SMALLINT,否,90,违约降级强制担保追溯天数（1..365）,CHECK(violation_window_days BETWEEN 1 AND 365),,默认 90 天。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,reason,VARCHAR(500),否,初始默认担保费率规则,规则发布原因与变更摘要,PK(id),,审计依据。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,created_by_id,BIGINT FK accounts_user.id,是,,发布超管,FK(created_by_id),,归属操作人。
+escrow_policy_version,escrow,ADR-034 版本化担保费率与门槛规则表,created_at,TIMESTAMPTZ,否,now(),版本创建时间,PK(id),,历史不可变。

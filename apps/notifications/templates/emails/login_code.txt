@@ -1,0 +1,6 @@
+{% extends "emails/base.txt" %}
+{% block email_text %}你正在使用邮箱动态验证码登录 {{ site_name }}，本次 6 位登录验证码为：
+
+{{ code }}
+
+验证码 10 分钟内有效，单次使用后即失效，请勿向他人泄露。{% endblock %}

@@ -84,6 +84,11 @@ jobs:
         run: uv run --locked python manage.py migrate --noinput
       - name: Run tests against PostgreSQL and Redis
         run: uv run --locked pytest
+      - name: Run opt-in community & search performance benchmarks
+        env:
+          BYTEMOOT_COMMUNITY_BENCH: '1'
+          BYTEMOOT_SEARCH_BENCH: '1'
+        run: uv run --locked pytest tests/test_community_performance.py tests/test_search_performance.py -v
       - name: Build development container
         run: docker build --target development --tag bytemoot:ci .
       - name: Check container dependencies
@@ -194,8 +199,8 @@ jobs:
           done
           curl -sf http://127.0.0.1:8011/healthz >/dev/null
           node tests/e2e/run_playwright_e2e.cjs
-      - name: Upload E2E screenshots and server log on failure
-        if: failure()
+      - name: Upload E2E screenshots and server log
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: e2e-playwright-diagnostics

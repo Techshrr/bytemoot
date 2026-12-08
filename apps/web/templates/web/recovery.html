@@ -1,8 +1,16 @@
 {% extends "web/base.html" %}
 {% load static %}
 {% block title %}{% if resend %}补发确认邮件{% elif reset %}设置新密码{% else %}找回密码{% endif %} · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
-{% block shell_class %} layout-narrow{% endblock %}
+{% block topbar %}{% endblock %}
+{% block shell_class %} layout-auth{% endblock %}
+{% block main_class %} auth-card{% endblock %}
 {% block content %}
+  <div class="auth-card-head auth-card-head-centered">
+    <a class="brand" href="{% url 'home' %}">
+      {% include "web/partials/brand_mark.html" %}
+      <span>{{ site.site_name|default:"ByteMoot" }}</span>
+    </a>
+  </div>
   <h1>{% if resend %}补发确认邮件{% elif reset %}设置新密码{% else %}找回密码{% endif %}</h1>
   {% if message %}<p class="status-banner" role="status">{{ message }}</p>{% endif %}
   <form method="post">
@@ -18,14 +26,29 @@
                autocomplete="new-password"></p>
     {% else %}
       <p><label for="email">邮箱</label>
-        <input id="email" name="email" type="email" required maxlength="254"></p>
+        <input id="email" name="email" type="email" required maxlength="254" placeholder="输入注册绑定邮箱"></p>
+      {% if resend %}
+        {% include "web/partials/turnstile_widget.html" with turnstile_action="resend_verification" %}
+      {% else %}
+        {% include "web/partials/turnstile_widget.html" with turnstile_action="recover_password" %}
+      {% endif %}
     {% endif %}
-    <button type="submit">{% if reset %}重置密码{% else %}发送邮件{% endif %}</button>
+    <div class="form-actions">
+      <button type="submit" class="btn-full">{% if reset %}重置密码{% else %}发送邮件{% endif %}</button>
+    </div>
+    <p class="auth-legal-note meta-text">继续操作即代表你同意并遵守<a href="{% url 'terms' %}" target="_blank" rel="noopener">《服务条款》</a>与<a href="{% url 'privacy' %}" target="_blank" rel="noopener">《隐私与安全准则》</a>。</p>
   </form>
   <div class="auth-footer-links">
-    <a href="{% url 'login' %}">返回登录</a>
+    <a href="{% url 'login' %}">返回密码登录</a>
+    <a href="{% url 'login-code' %}">验证码登录</a>
+    <a href="{% url 'home' %}">返回首页</a>
   </div>
 {% endblock %}
+{% block footer %}{% include "web/partials/auth_footer.html" %}{% endblock %}
 {% block extra_scripts %}
   {% if reset %}<script src="{% static 'web/verify_email.js' %}" defer></script>{% endif %}
+  {% if not reset and turnstile_site_key %}
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+    <script src="{% static 'web/turnstile.js' %}" defer></script>
+  {% endif %}
 {% endblock %}

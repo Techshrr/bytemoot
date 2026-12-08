@@ -15,9 +15,12 @@
   {% if query %}
     <ul class="topic-feed">
       {% for topic in page %}
-        <li>
-          <div class="topic-row-title">
-            <a href="{% url 'topic-detail' topic.pk %}">{% for part, hit in topic.title|search_title_segments:query %}{% if hit %}<mark>{{ part|force_escape }}</mark>{% else %}{{ part|force_escape }}{% endif %}{% endfor %}</a>
+        <li class="topic-item{% if topic.resolution_status == 'COMPLETED' or topic.resolution_status == 'SOLVED' %} is-resolved{% endif %}">
+          <div class="topic-item-main">
+            <div class="topic-row-title">
+              {% include "web/partials/topic_badges.html" %}
+              <a class="topic-title-link" href="{% url 'topic-detail' topic.pk %}">{% for part, hit in topic.title|search_title_segments:query %}{% if hit %}<mark>{{ part|force_escape }}</mark>{% else %}{{ part|force_escape }}{% endif %}{% endfor %}</a>
+            </div>
           </div>
           <span class="reply-count">{{ topic.reply_count }}</span>
         </li>

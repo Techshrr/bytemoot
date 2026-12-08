@@ -1,0 +1,8 @@
+{% extends "emails/base.html" %}
+{% block email_body %}
+  <p style="margin:0 0 12px 0;">你好，你的 {{ site_name }} 账户刚刚{% if action_mode == "linked" %}<strong>绑定了</strong>{% else %}<strong>解除了</strong>{% endif %} <strong>{{ provider_label }}</strong> 第三方登录方式。</p>
+  {% if action_mode == "unlinked" %}
+    <p style="margin:0;font-size:13px;color:#475569;">为确保账户安全，系统已同步使其他设备上的旧登录会话失效。</p>
+  {% endif %}
+{% endblock %}
+{% block security_text %}如果这不是你本人操作，请立即登录 {{ site_name }} 更改密码、核对安全审计记录并退出全部其他登录设备。{% endblock %}

@@ -3,9 +3,9 @@
 {% block content %}
   <div class="panel-header">
     <h1>注册设置</h1>
-    <a class="btn-link btn-secondary" href="{% url 'manage-invitations' %}">管理邀请码</a>
+    <a class="btn-link btn-secondary btn-sm" href="{% url 'manage-invitations' %}">管理邀请码</a>
   </div>
-  <p>当前模式：<span class="pill-badge">{{ policy.get_mode_display }}</span></p>
+  <p>当前模式：<span class="badge badge-buy mono-meta">{{ policy.get_mode_display }}</span></p>
   <p class="meta-text">渠道开关只影响首次注册，已有账户仍可用已绑定的方式登录。</p>
   <form method="post">
     {% csrf_token %}
@@ -15,5 +15,7 @@
   <div class="auth-footer-links">
     <a href="{% url 'manage-registration' %}">重新载入设置</a>
     <a href="{% url 'manage-invitations' %}">管理邀请码</a>
+    <a href="{% url 'manage-announcements' %}">全站公告管理</a>
+    <a href="{% url 'manage-directory' %}">友站与商家目录</a>
   </div>
 {% endblock %}

@@ -1,5 +1,14 @@
 {% extends "web/base.html" %}
-{% block head_meta %}{% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}{% endblock %}
+{% load discussion_text %}
+{% block head_meta %}
+  {% if canonical_url %}
+    <link rel="canonical" href="{{ canonical_url }}">
+    <meta property="og:type" content="profile">
+    <meta property="og:title" content="{% if member %}{{ member.profile.display_name|default:member.username }}{% else %}个人资料{% endif %} · {{ site.site_name|default:'ByteMoot' }}">
+    <meta property="og:url" content="{{ canonical_url }}">
+  {% endif %}
+  {% json_ld json_ld_data %}
+{% endblock %}
 {% block title %}个人资料 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
 {% block content %}
   {% if form %}
@@ -7,38 +16,56 @@
       <h1>编辑个人资料</h1>
       <a class="meta-text" href="{% url 'member-profile' request.user.pk %}">查看公开主页</a>
     </div>
-    <form method="post">
-      {% csrf_token %}
-      {{ form.as_p }}
-      <button type="submit">保存</button>
-    </form>
-    <section aria-label="头像设置">
-      <h2>上传头像</h2>
-      <form method="post" enctype="multipart/form-data" action="{% url 'upload-avatar' %}">
+    <section class="avatar-settings-box" aria-label="头像设置">
+      <div class="avatar-preview-row">
+        {% include "web/partials/user_avatar.html" with author=edit_user|default:request.user size="lg" %}
+        <div>
+          <h2>极客卡通头像 &amp; 自定义图片</h2>
+          <p class="meta-text">未上传图片时自动分配零外链矢量卡通极客头像，可一键随机切换造型，也可上传本地 PNG/JPG/WebP（上传后将安全重编码）。</p>
+          <div class="form-actions">
+            <form method="post" action="{% url 'reroll-avatar' %}" class="inline-action">
+              {% csrf_token %}
+              <button type="submit" class="btn-secondary btn-sm icon-inline-btn">{% icon "shuffle" 14 %}<span>随机换一套卡通头像</span></button>
+            </form>
+          </div>
+        </div>
+      </div>
+      <form method="post" enctype="multipart/form-data" action="{% url 'upload-avatar' %}" class="avatar-upload-form">
         {% csrf_token %}
-        <label for="avatar">头像</label>
+        <label for="avatar">上传自定义头像图片</label>
         <input id="avatar" name="avatar" type="file" accept="image/jpeg,image/png,image/webp" required>
         <div class="form-actions">
-          <button type="submit" class="btn-secondary">上传头像</button>
+          <button type="submit" class="btn-secondary btn-sm">上传并替换头像</button>
         </div>
       </form>
     </section>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button type="submit">保存资料</button>
+    </form>
     <div class="auth-footer-links">
       <a href="{% url 'social-connections' %}">管理第三方账户</a>
       <a href="{% url 'security-activity' %}">账户安全记录</a>
+      <a href="{% url 'lottery-manage-list' %}">我发起的抽奖</a>
       <a href="{% url 'export-account' %}">导出账户资料</a>
       {% if not request.user.is_superuser %}<a href="{% url 'close-account' %}">关闭账户</a>{% endif %}
     </div>
   {% else %}
     <div class="panel-header">
-      <div>
-        <h1>{{ member.profile.display_name|default:member.username }}</h1>
-        <p class="meta-text">@{{ member.username }}</p>
+      <div class="profile-head-left">
+        {% include "web/partials/user_avatar.html" with author=member size="lg" %}
+        <div>
+          <div class="profile-name-row">
+            <h1>{{ member.profile.display_name|default:member.username }}</h1>
+            {% include "web/partials/role_badges.html" with user=member is_admin=member_is_admin is_mod=member_is_mod %}
+          </div>
+          <p class="meta-text mono-meta">@{{ member.username }} · {{ member_progress.title }} · {{ member_progress.drumsticks }} 鸡腿 · 经验 {{ member_progress.experience }} · 主题 {{ member_topic_count }} · 回复 {{ member_reply_count }}{% if member_wallet %} · 连签 {{ member_wallet.checkin_streak }} 天{% endif %}</p>
+        </div>
       </div>
-      {% if member.profile.avatar_asset_id %}
-        <img src="{% url 'avatar-image' member.profile.avatar_asset_id %}" width="96" height="96" alt="">
-      {% endif %}
     </div>
+    <progress class="exp-progress" value="{{ member_progress.progress_percent }}" max="100" aria-label="用户等级进度"></progress>
+    <p class="meta-text mono-meta">权益：{{ member_progress.privileges }}</p>
     {% if member.profile.bio %}<div class="prose">{{ member.profile.bio|linebreaks }}</div>{% endif %}
     {% if member.profile.website_url %}
       <p><a href="{{ member.profile.website_url }}" rel="nofollow ugc">个人网站</a></p>
@@ -47,15 +74,16 @@
       <h2 id="member-topics-heading">最近发布的主题</h2>
       <ul class="topic-feed">
         {% for topic in recent_topics %}
-          <li>
-            <div>
+          <li class="topic-item{% if topic.is_pinned %} is-pinned{% endif %}">
+            <div class="topic-item-main">
               <div class="topic-row-title">
-                <a href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
+                {% include "web/partials/topic_badges.html" %}
+                <a class="topic-title-link" href="{% url 'topic-detail' topic.pk %}">{{ topic.title }}</a>
               </div>
               <div class="topic-row-meta">
                 <a class="node-tag" href="{% url 'node-detail' topic.node.slug %}">{{ topic.node.name }}</a>
-                <span>·</span>
-                <span>{{ topic.created_at|date:"Y-m-d H:i" }}</span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <time class="meta-time" datetime="{{ topic.created_at|date:'c' }}">{{ topic.created_at|relative_zh }}</time>
               </div>
             </div>
             <span class="reply-count">{{ topic.reply_count }}</span>
@@ -72,7 +100,7 @@
           <li class="feed-item">
             <div>
               <a href="{% url 'topic-detail' reply.topic_id %}#reply-{{ reply.pk }}">{{ reply.topic.title }}</a>
-              <span class="meta-text"> · #{{ reply.floor_no }} 楼 · {{ reply.created_at|date:"Y-m-d H:i" }}</span>
+              <span class="meta-text"> · #{{ reply.floor_no }} 楼 · {{ reply.created_at|relative_zh }}</span>
             </div>
             <a class="node-tag" href="{% url 'node-detail' reply.topic.node.slug %}">{{ reply.topic.node.name }}</a>
           </li>

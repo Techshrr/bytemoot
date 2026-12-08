@@ -202,3 +202,170 @@ def review_report(*, actor_id, report_id, decision, reason):
             payload={"author_id": hidden_author_id, "target_kind": hidden_kind},
             idempotency_key=f"moderation-hidden:{mod_action.pk}",
         )
+
+
+@transaction.atomic
+def admin_set_site_role(*, actor_id: int, user_id: int, role: str, enabled: bool, reason: str):
+    """Grant or revoke SITE-level ADMIN or MODERATOR role with audit."""
+    from apps.siteconfig.models import ChangeLog
+
+    users = {
+        u.pk: u
+        for u in User.objects.select_for_update()
+        .filter(pk__in=[actor_id, user_id])
+        .order_by("pk")
+    }
+    actor, target = users.get(actor_id), users.get(user_id)
+    if actor is None or not actor.is_active or not actor.is_superuser or actor_id == user_id:
+        raise PermissionDenied("仅其他超级管理员可调整站级角色。")
+    clean_reason = (reason or "").strip()
+    if not clean_reason or len(clean_reason) > 500:
+        raise ValidationError("请填写 1 至 500 字的授权说明。")
+    if target is None or role not in ("ADMIN", "MODERATOR"):
+        raise ValidationError("无效的账户或角色类型。")
+    scope = {"user_id": user_id, "node_id": None, "scope_type": "SITE", "role": role}
+    if enabled:
+        if not target.is_active:
+            raise ValidationError("被授权账号必须处于激活状态。")
+        RoleGrant.objects.get_or_create(
+            **scope, revoked_at=None, defaults={"granted_by": actor}
+        )
+    else:
+        RoleGrant.objects.filter(**scope, revoked_at__isnull=True).update(
+            revoked_at=timezone.now()
+        )
+    ChangeLog.objects.create(
+        actor=actor,
+        subject="site_role_grant",
+        old_values={"user_id": user_id, "role": role},
+        new_values={"user_id": user_id, "role": role, "enabled": bool(enabled)},
+        reason=clean_reason,
+    )
+
+
+@transaction.atomic
+def admin_set_topic_visibility(*, actor_id: int, topic_id: int, visible: bool, reason: str):
+    """Hide or restore a topic with Action + ChangeLog audit and optional author notice."""
+    from apps.siteconfig.models import ChangeLog
+
+    actor = User.objects.select_for_update().filter(
+        pk=actor_id, is_active=True, is_superuser=True
+    ).first()
+    if actor is None:
+        raise PermissionDenied()
+    clean_reason = (reason or "").strip()
+    if not clean_reason or len(clean_reason) > 500:
+        raise ValidationError("请填写 1 至 500 字的操作说明。")
+    topic = Topic.objects.select_for_update().filter(pk=topic_id).first()
+    if topic is None:
+        raise ValidationError("主题不存在。")
+    target_status = Topic.Status.PUBLISHED if visible else Topic.Status.HIDDEN
+    if topic.status == target_status:
+        return topic
+    old_status = topic.status
+    topic.status = target_status
+    topic.save(update_fields=["status", "updated_at"])
+    act_kind = "RESTORE" if visible else "HIDE_TOPIC"
+    mod_act = Action.objects.create(
+        actor=actor,
+        topic=topic,
+        action=act_kind,
+        reason=clean_reason,
+    )
+    if not visible:
+        OutboxEvent.objects.create(
+            event_type="moderation.content_hidden.v1",
+            aggregate_type="moderation_action",
+            aggregate_id=mod_act.pk,
+            payload={"author_id": topic.author_id, "target_kind": "topic"},
+            idempotency_key=f"moderation-hidden:{mod_act.pk}",
+        )
+    ChangeLog.objects.create(
+        actor=actor,
+        subject="topic_visibility",
+        old_values={"topic_id": topic.pk, "status": old_status},
+        new_values={"topic_id": topic.pk, "status": target_status},
+        reason=clean_reason,
+    )
+    return topic
+
+
+@transaction.atomic
+def admin_move_topic_node(*, actor_id: int, topic_id: int, target_node_id: int, reason: str):
+    """Move topic to another active node with ChangeLog audit."""
+    from apps.siteconfig.models import ChangeLog
+
+    actor = User.objects.select_for_update().filter(
+        pk=actor_id, is_active=True, is_superuser=True
+    ).first()
+    if actor is None:
+        raise PermissionDenied()
+    clean_reason = (reason or "").strip()
+    if not clean_reason or len(clean_reason) > 500:
+        raise ValidationError("请填写 1 至 500 字的移版原因。")
+    topic = Topic.objects.select_for_update().filter(pk=topic_id).first()
+    node = Node.objects.filter(pk=target_node_id).first()
+    if topic is None or node is None:
+        raise ValidationError("主题或目标节点不存在。")
+    if topic.node_id == node.pk:
+        return topic
+    old_node_id = topic.node_id
+    topic.node = node
+    topic.save(update_fields=["node", "updated_at"])
+    ChangeLog.objects.create(
+        actor=actor,
+        subject="topic_move_node",
+        old_values={"topic_id": topic.pk, "node_id": old_node_id},
+        new_values={"topic_id": topic.pk, "node_id": node.pk},
+        reason=clean_reason,
+    )
+    return topic
+
+
+@transaction.atomic
+def admin_set_reply_visibility(*, actor_id: int, reply_id: int, visible: bool, reason: str):
+    """Hide or restore a reply and keep topic reply summary consistent."""
+    from apps.siteconfig.models import ChangeLog
+
+    actor = User.objects.select_for_update().filter(
+        pk=actor_id, is_active=True, is_superuser=True
+    ).first()
+    if actor is None:
+        raise PermissionDenied()
+    clean_reason = (reason or "").strip()
+    if not clean_reason or len(clean_reason) > 500:
+        raise ValidationError("请填写 1 至 500 字的操作说明。")
+    reply = Reply.objects.select_for_update().filter(pk=reply_id).first()
+    if reply is None:
+        raise ValidationError("回复不存在。")
+    topic = Topic.objects.select_for_update().get(pk=reply.topic_id)
+    target_status = Topic.Status.PUBLISHED if visible else Topic.Status.HIDDEN
+    if reply.status == target_status:
+        return reply
+    old_status = reply.status
+    reply.status = target_status
+    reply.save(update_fields=["status"])
+    refresh_reply_summary(topic)
+    act_kind = "RESTORE" if visible else "HIDE_REPLY"
+    mod_act = Action.objects.create(
+        actor=actor,
+        reply=reply,
+        action=act_kind,
+        reason=clean_reason,
+    )
+    if not visible:
+        OutboxEvent.objects.create(
+            event_type="moderation.content_hidden.v1",
+            aggregate_type="moderation_action",
+            aggregate_id=mod_act.pk,
+            payload={"author_id": reply.author_id, "target_kind": "reply"},
+            idempotency_key=f"moderation-hidden:{mod_act.pk}",
+        )
+    ChangeLog.objects.create(
+        actor=actor,
+        subject="reply_visibility",
+        old_values={"reply_id": reply.pk, "status": old_status},
+        new_values={"reply_id": reply.pk, "status": target_status},
+        reason=clean_reason,
+    )
+    return reply

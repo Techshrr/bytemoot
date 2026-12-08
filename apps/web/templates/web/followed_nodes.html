@@ -9,7 +9,7 @@
     {% for follow in page %}
       <li id="followed-node-row-{{ follow.node.slug }}" class="feed-item">
         <a href="{% url 'node-detail' follow.node.slug %}">{{ follow.node.name }}</a>
-        <form class="inline-action" method="post" action="{% url 'follow-node' follow.node.slug %}" data-hx-target="followed-node-row-{{ follow.node.slug }}" data-hx-swap="remove">
+        <form class="inline-action-form" method="post" action="{% url 'follow-node' follow.node.slug %}" data-hx-target="followed-node-row-{{ follow.node.slug }}" data-hx-swap="remove">
           {% csrf_token %}
           <button type="submit" name="action" value="unfollow" class="btn-secondary btn-sm">取消关注</button>
         </form>

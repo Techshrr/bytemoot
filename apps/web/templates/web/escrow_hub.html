@@ -1,0 +1,185 @@
+{% extends "web/base.html" %}
+{% load discussion_text %}
+{% block head_meta %}{% include "web/partials/page_meta.html" with page_title="担保交易中心 · ByteMoot" page_description="ByteMoot 站内担保交易准入等级、四档阶梯费率试算、鸡腿抵扣与托管订单仲裁工作台。" %}{% endblock %}
+{% block title %}担保交易中心 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <div>
+      <h1>{% icon "shield-check" 18 %} 站内担保交易中心与费率标准</h1>
+      <p class="meta-text">分等级交易准入、资金凭证托管留痕与四档阶梯服务费率，让每一笔闲置资源与拼车交易有据可依。</p>
+    </div>
+    <a class="btn-link btn-secondary btn-sm" href="{% url 'home' %}?filter=trade">浏览交易版块</a>
+  </div>
+
+  {% if not escrow_custody_enabled %}
+    <p class="status-banner is-error" role="status">
+      <strong>实际资金托管暂未开放（合规确认中）</strong>：当前页面展示社区等级准入标准与四档费率试算器；在运营主体与托管协议完成最终合规签发前，站内暂不开放实际资金托管下单与资金收付。
+    </p>
+  {% endif %}
+
+  {% if request.user.is_authenticated %}
+    <section class="hub-card escrow-privilege-banner" aria-label="你的交易权限">
+      <div class="escrow-privilege-head">
+        <strong>当前等级：Lv.{{ privilege.level }}</strong>
+        {% if wallet %}<span class="meta-text mono-meta">可用鸡腿：{{ wallet.drumsticks }} 枚</span>{% endif %}
+      </div>
+      <p class="meta-text">{{ privilege.summary }}</p>
+    </section>
+  {% endif %}
+
+  <section class="hub-card" aria-labelledby="escrow-rules-heading">
+    <h2 id="escrow-rules-heading">一、等级分层交易发布门禁</h2>
+    <div class="escrow-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>社区等级</th>
+            <th>允许发布的交易分类</th>
+            <th>担保要求</th>
+            <th>并发进行中限制与权益</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Lv.0 见习</strong></td>
+            <td>仅限「求购」及参与回复（暂禁出售/拼车）</td>
+            <td><span class="badge badge-warn">强制担保</span></td>
+            <td>防范零成本新号欺诈；签到互动升至 Lv.1 即解锁出售与拼车</td>
+          </tr>
+          <tr>
+            <td><strong>Lv.1 – Lv.2</strong></td>
+            <td>出售 / 求购 / 拼车全分类</td>
+            <td><span class="badge badge-warn">强制担保</span></td>
+            <td>同时最多 2 篇进行中交易主题，全流程托管护航</td>
+          </tr>
+          <tr>
+            <td><strong>Lv.3 – Lv.4</strong></td>
+            <td>出售 / 求购 / 拼车全分类</td>
+            <td><span class="badge badge-open">可选直出 / 担保</span></td>
+            <td>同时最多 5 篇进行中；担保服务费 <strong>9 折</strong>；¥500+ 建议走担保</td>
+          </tr>
+          <tr>
+            <td><strong>Lv.5 – Lv.6</strong></td>
+            <td>出售 / 求购 / 拼车全分类</td>
+            <td><span class="badge badge-open">可选直出 / 担保</span></td>
+            <td>高信誉成员标识，担保服务费 <strong>8 折</strong>（若 90 天内有仲裁违约将自动降级强制担保）</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="hub-card" aria-labelledby="escrow-fees-heading">
+    <h2 id="escrow-fees-heading">二、四档阶梯担保服务费率标准</h2>
+    <p class="meta-text">支持在发起担保时由买卖双方协商承担方（买家 / 卖家 / 双方各半），支持消耗 <strong>{{ drumstick_cost }} 鸡腿</strong> 抵扣 ¥{{ drumstick_discount_yuan }} 手续费；未托管前双方取消订单 <strong>¥0 手续费</strong>并原路退还鸡腿。</p>
+    <div class="escrow-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>金额档位</th>
+            <th>成交金额区间</th>
+            <th>基准费率</th>
+            <th>单笔下限 / 封顶</th>
+            <th>适用场景</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for tier in fee_tiers %}
+            <tr>
+              <td><strong>{{ tier.label }}</strong></td>
+              <td class="mono-meta">{{ tier.range }}</td>
+              <td class="mono-meta"><strong>{{ tier.rate_label }}</strong></td>
+              <td class="mono-meta">{{ tier.min_label }} / {{ tier.max_label }}</td>
+              <td class="meta-text">{{ tier.note }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="escrow-calculator" data-escrow-calc>
+      <h3>实时手续费试算器</h3>
+      <div class="escrow-calc-controls">
+        <label>
+          <span>交易金额 (¥)</span>
+          <input type="number" min="1" max="1000000" step="1" value="300" data-calc-amount>
+        </label>
+        <label>
+          <span>承担方等级</span>
+          <select data-calc-level>
+            <option value="0">Lv.0–Lv.2（原价基准）</option>
+            <option value="3">Lv.3–Lv.4（9 折）</option>
+            <option value="5">Lv.5–Lv.6（8 折）</option>
+          </select>
+        </label>
+        <label class="checkbox-inline">
+          <input type="checkbox" data-calc-drumsticks>
+          <span>使用 {{ drumstick_cost }} 鸡腿抵 ¥{{ drumstick_discount_yuan }}</span>
+        </label>
+      </div>
+      <p class="escrow-calc-result mono-meta" data-calc-output>预估手续费：¥7.50（常规标准档 · 无折扣）</p>
+    </div>
+  </section>
+
+  {% if my_orders %}
+    <section class="hub-card" aria-labelledby="my-escrow-heading">
+      <h2 id="my-escrow-heading">我参与的担保订单</h2>
+      <div class="escrow-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>担保单号</th>
+              <th>关联主题</th>
+              <th>买卖双方</th>
+              <th>金额 / 手续费</th>
+              <th>当前状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for order in my_orders %}
+              <tr>
+                <td class="mono-meta">{{ order.order_no }}</td>
+                <td><a href="{% url 'topic-detail' order.topic_id %}">{{ order.topic.title|truncatechars:36 }}</a></td>
+                <td class="meta-text">{{ order.seller.username }} → {{ order.buyer.username }}</td>
+                <td class="mono-meta">{{ order.amount_display }} / {{ order.fee_display }}</td>
+                <td><span class="badge badge-tech">{{ order.get_status_display }}</span></td>
+                <td><a class="btn-link btn-secondary btn-sm" href="{% url 'escrow-detail' order.pk %}">进入工作台</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+
+  {% if is_arbiter and arbitration_orders %}
+    <section class="hub-card" aria-labelledby="arbiter-escrow-heading">
+      <h2 id="arbiter-escrow-heading">担保专员待办工单（待核验到账 / 争议仲裁）</h2>
+      <div class="escrow-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>担保单号</th>
+              <th>关联主题</th>
+              <th>金额</th>
+              <th>状态</th>
+              <th>处理</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for order in arbitration_orders %}
+              <tr>
+                <td class="mono-meta">{{ order.order_no }}</td>
+                <td><a href="{% url 'topic-detail' order.topic_id %}">{{ order.topic.title|truncatechars:36 }}</a></td>
+                <td class="mono-meta">{{ order.amount_display }}</td>
+                <td><span class="badge badge-warn">{{ order.get_status_display }}</span></td>
+                <td><a class="btn-link btn-sm" href="{% url 'escrow-detail' order.pk %}">审核处理</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

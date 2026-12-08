@@ -1,0 +1,31 @@
+{% extends "emails/base.html" %}
+{% block email_body %}
+  <p style="margin:0 0 14px 0;">你在 {{ site_name }} 参与的担保交易订单状态已更新：</p>
+  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 16px 0;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;border-collapse:collapse;">
+    <tr>
+      <td style="padding:10px 14px;font-size:13px;color:#64748b;border-bottom:1px solid #e2e8f0;width:96px;">担保单号</td>
+      <td style="padding:10px 14px;font-size:13px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#0f172a;border-bottom:1px solid #e2e8f0;">{{ order_no }}</td>
+    </tr>
+    <tr>
+      <td style="padding:10px 14px;font-size:13px;color:#64748b;border-bottom:1px solid #e2e8f0;">关联主题</td>
+      <td style="padding:10px 14px;font-size:13px;color:#0f172a;border-bottom:1px solid #e2e8f0;">{{ topic_title }}</td>
+    </tr>
+    <tr>
+      <td style="padding:10px 14px;font-size:13px;color:#64748b;border-bottom:1px solid #e2e8f0;">交易金额</td>
+      <td style="padding:10px 14px;font-size:13px;font-weight:600;color:#0f172a;border-bottom:1px solid #e2e8f0;">{{ amount_display }}</td>
+    </tr>
+    <tr>
+      <td style="padding:10px 14px;font-size:13px;color:#64748b;">当前状态</td>
+      <td style="padding:10px 14px;font-size:13px;font-weight:600;color:#1d4ed8;">{{ status_label }}</td>
+    </tr>
+  </table>
+  {% if note %}
+    <p style="margin:0 0 16px 0;font-size:13px;color:#334155;">备注说明：{{ note }}</p>
+  {% endif %}
+  {% if detail_url %}
+    <p style="margin:18px 0 0 0;">
+      <a href="{{ detail_url }}" style="display:inline-block;padding:10px 20px;background-color:#0f172a;color:#ffffff;text-decoration:none;border-radius:8px;font-size:14px;font-weight:600;">查看担保交易进度</a>
+    </p>
+  {% endif %}
+{% endblock %}
+{% block security_text %}请务必通过 {{ site_name }} 担保订单工作台核验状态，勿轻信站外私聊与未知收款账号。{% endblock %}

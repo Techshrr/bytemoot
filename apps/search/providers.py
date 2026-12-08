@@ -15,7 +15,9 @@ class PostgreSQLSearchProvider:
 
     def term_filter(self, term):
         return (
-            Q(title__icontains=term) | Q(node__name__icontains=term) | Q(body_md__icontains=term)
+            Q(title__icontains=term)
+            | Q(node__name__icontains=term)
+            | (Q(read_permission=Topic.ReadPermission.PUBLIC) & Q(body_md__icontains=term))
         )
 
     def search(self, topics, query):
@@ -30,7 +32,11 @@ class PostgreSQLSearchProvider:
                     When(title__iexact=phrase, then=Value(4)),
                     When(title__icontains=phrase, then=Value(3)),
                     When(node__name__icontains=phrase, then=Value(2)),
-                    When(body_md__icontains=phrase, then=Value(1)),
+                    When(
+                        read_permission=Topic.ReadPermission.PUBLIC,
+                        body_md__icontains=phrase,
+                        then=Value(1),
+                    ),
                     default=Value(0),
                 )
             )
@@ -49,7 +55,8 @@ class PostgreSQLTrigramSearchProvider(PostgreSQLSearchProvider):
 
     def term_filter(self, term):
         text_matches = Topic.objects.filter(
-            Q(title__icontains=term) | Q(body_md__icontains=term)
+            Q(title__icontains=term)
+            | (Q(read_permission=Topic.ReadPermission.PUBLIC) & Q(body_md__icontains=term))
         ).values("pk")
         node_matches = public_nodes().filter(name__icontains=term).values("pk")
         return Q(pk__in=text_matches) | Q(node_id__in=node_matches)

@@ -1,8 +1,16 @@
 {% extends "web/base.html" %}
 {% load static %}
 {% block title %}确认邮箱 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
-{% block shell_class %} layout-narrow{% endblock %}
+{% block topbar %}{% endblock %}
+{% block shell_class %} layout-auth{% endblock %}
+{% block main_class %} auth-card{% endblock %}
 {% block content %}
+  <div class="auth-card-head auth-card-head-centered">
+    <a class="brand" href="{% url 'home' %}">
+      {% include "web/partials/brand_mark.html" %}
+      <span>{{ site.site_name|default:"ByteMoot" }}</span>
+    </a>
+  </div>
   <h1>确认邮箱</h1>
   {% if result == "confirmed" %}
     <p class="status-banner is-success">邮箱已确认，账户已激活。</p>
@@ -17,7 +25,7 @@
       <input id="verification-token" type="text" name="token" required maxlength="512"
              autocomplete="off" spellcheck="false">
       <div class="form-actions">
-        <button type="submit">确认邮箱</button>
+        <button type="submit" class="btn-full">确认邮箱</button>
       </div>
     </form>
   {% endif %}
@@ -26,6 +34,7 @@
     <a href="{% url 'home' %}">返回首页</a>
   </div>
 {% endblock %}
+{% block footer %}{% include "web/partials/auth_footer.html" %}{% endblock %}
 {% block extra_scripts %}
   {% if not result %}<script src="{% static 'web/verify_email.js' %}" defer></script>{% endif %}
 {% endblock %}

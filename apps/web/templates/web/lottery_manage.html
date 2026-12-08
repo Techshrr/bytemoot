@@ -1,0 +1,97 @@
+{% extends "web/base.html" %}
+{% load discussion_text %}
+{% block title %}开奖管理 · {{ lottery.prize_title }}{% endblock %}
+{% block content %}
+  <nav class="breadcrumb" aria-label="导航路径">
+    <a href="{% url 'lottery-hub' %}">幸运抽奖</a>
+    <span>/</span>
+    <a href="{% url 'topic-detail' lottery.topic_id %}">{{ lottery.topic.title }}</a>
+    <span>/</span>
+    <span>管理台</span>
+  </nav>
+  <div class="panel-header">
+    <div>
+      <h1 class="icon-inline-badge">{% icon "gift" 18 %}<span>{{ lottery.prize_title }}</span></h1>
+      <p class="meta-text mono-meta">状态：{{ lottery.get_status_display }} · 名额 {{ lottery.winner_count }} 份 · 有效参与 {{ entries|length }} 人 · 预计开奖 {{ lottery.draw_at|date:"Y-m-d H:i" }}</p>
+    </div>
+    <a class="btn-link btn-secondary btn-sm" href="{% url 'topic-detail' lottery.topic_id %}">查看原主题</a>
+  </div>
+  {% if feedback %}
+    <p class="status-banner {% if feedback.ok %}is-success{% else %}is-error{% endif %}" role="status">{{ feedback.text }}</p>
+  {% endif %}
+  {% if lottery.status == "OPEN" %}
+    <section class="mod-box" aria-label="开奖与活动控制">
+      <h2>开奖控制</h2>
+      <p class="meta-text">开奖将在数据库行锁内完成并锁定结果，随机种子 256-bit 将随结果一起公开，不可回滚或重抽。当前有效合格候选池共 <strong>{{ entries|length }}</strong> 人。</p>
+      <div class="form-actions">
+        <form method="post" action="{% url 'lottery-draw' lottery.pk %}" class="inline-action">
+          {% csrf_token %}
+          <button type="submit" class="icon-inline-btn" data-confirm-dialog="确认立即开奖并锁定中奖结果？开奖后不可撤销。">{% icon "sparkles" 14 %}<span>立即公平开奖</span></button>
+        </form>
+        <form method="post" action="{% url 'lottery-cancel' lottery.pk %}" class="inline-action">
+          {% csrf_token %}
+          <input type="text" name="reason" placeholder="取消原因（可选）" maxlength="200">
+          <button type="submit" class="btn-secondary">取消本次抽奖</button>
+        </form>
+      </div>
+    </section>
+  {% elif lottery.status == "DRAWN" %}
+    <section class="lottery-card is-drawn" aria-label="中奖者发奖管理">
+      <h2 class="icon-inline-badge">{% icon "trophy" 16 %}<span>中奖名单与发奖管理</span></h2>
+      {% if lottery.draw_seed %}
+        <p class="meta-text mono-meta">公开随机种子：<code>{{ lottery.draw_seed }}</code></p>
+      {% endif %}
+      <ul class="plain-list">
+        {% for winner in winners %}
+          <li class="feed-item winner-manage-row">
+            <div class="feed-item-main">
+              <div>
+                <span class="mono-meta">#{{ winner.rank }}</span>
+                <strong>@{{ winner.user.username }}</strong>
+                <a class="floor-badge" href="{% url 'topic-detail' lottery.topic_id %}#reply-{{ winner.reply_id }}">#{{ winner.floor_no }} 楼</a>
+                <span class="badge {% if winner.claim_status == 'FULFILLED' %}badge-solved{% elif winner.claim_status == 'FORFEITED' %}badge-done{% else %}badge-progress{% endif %}">{{ winner.get_claim_status_display }}</span>
+              </div>
+              {% if winner.fulfillment_note %}
+                <span class="meta-text">备注：{{ winner.fulfillment_note }}</span>
+              {% endif %}
+            </div>
+            {% if winner.claim_status != "FORFEITED" %}
+              <div class="winner-manage-actions">
+                <form method="post" action="{% url 'lottery-winner-update' lottery.pk winner.pk %}" class="inline-action">
+                  {% csrf_token %}
+                  <input type="hidden" name="claim_status" value="FULFILLED">
+                  <input type="text" name="note" value="{{ winner.fulfillment_note }}" placeholder="发奖备注（如已私信发卡密）" maxlength="300">
+                  <button type="submit" class="btn-sm">标记已发奖</button>
+                </form>
+                <form method="post" action="{% url 'lottery-winner-redraw' lottery.pk winner.pk %}" class="inline-action">
+                  {% csrf_token %}
+                  <button type="submit" class="btn-secondary btn-sm">弃权并补抽 1 人</button>
+                </form>
+              </div>
+            {% endif %}
+          </li>
+        {% empty %}
+          <li class="meta-text">本次开奖时合格参与人数为 0。</li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+  <section aria-labelledby="eligible-pool-heading">
+    <h2 id="eligible-pool-heading">有效参与楼层明细（{{ entries|length }} 人）</h2>
+    <ul class="plain-list">
+      {% for entry in entries %}
+        <li class="feed-item">
+          <div class="feed-item-main">
+            <span class="floor-badge">#{{ entry.floor_no }}</span>
+            <a href="{% url 'member-profile' entry.author_id %}">@{{ entry.author.username }}</a>
+            <span class="badge badge-level">Lv.{{ entry.author|user_level }}</span>
+            <span class="meta-text">{{ entry.body_md|plain_excerpt:80 }}</span>
+          </div>
+          <a class="meta-text mono-meta" href="{% url 'topic-detail' lottery.topic_id %}#reply-{{ entry.pk }}">{{ entry.created_at|date:"m-d H:i" }}</a>
+        </li>
+      {% empty %}
+        <li class="meta-text">暂无符合条件（{% if lottery.entry_mode == "KEYWORD" %}口令「{{ lottery.entry_keyword }}」{% else %}已发表公开回帖{% endif %}）的参与楼层。</li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endblock %}

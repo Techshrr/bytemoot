@@ -1,0 +1,49 @@
+{% extends "web/base.html" %}
+{% load discussion_text %}
+{% block title %}公开管理记录 · {{ site.site_name|default:"ByteMoot" }}{% endblock %}
+{% block content %}
+  <div class="panel-header">
+    <div>
+      <h1>社区公开管理与审计记录</h1>
+      <p class="meta-text">透明展示置顶、锁帖、抽奖开奖/取消及站务目录变更记录；已隐藏敏感个人数据。</p>
+    </div>
+    {% if can_review_reports %}
+      <a class="btn-link btn-secondary btn-sm" href="{% url 'report-queue' %}">进入举报审核队列</a>
+    {% endif %}
+  </div>
+  <section aria-labelledby="mod-actions-heading">
+    <h2 id="mod-actions-heading">内容与版务操作</h2>
+    <ul class="plain-list">
+      {% for act in actions %}
+        <li class="feed-item">
+          <div class="feed-item-main">
+            <span class="badge badge-role-mod">{{ act.action }}</span>
+            <span>操作人 @{{ act.actor.username }}</span>
+            {% if act.topic_id %} · 主题 <a href="{% url 'topic-detail' act.topic_id %}">#{{ act.topic_id }}</a>{% endif %}
+            <span class="meta-text"> · 原因：{{ act.reason }}</span>
+          </div>
+          <time class="meta-time mono-meta" datetime="{{ act.created_at|date:'c' }}">{{ act.created_at|relative_zh }}</time>
+        </li>
+      {% empty %}
+        <li class="meta-text">暂无版务处理记录。</li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section aria-labelledby="audit-log-heading">
+    <h2 id="audit-log-heading">抽奖开奖与站务变更公示</h2>
+    <ul class="plain-list">
+      {% for log in audit_events %}
+        <li class="feed-item">
+          <div class="feed-item-main">
+            <span class="badge badge-tech">{{ log.subject }}</span>
+            <span>{% if log.actor %}@{{ log.actor.username }}{% else %}系统自动任务{% endif %}</span>
+            <span class="meta-text"> · {{ log.reason }}</span>
+          </div>
+          <time class="meta-time mono-meta" datetime="{{ log.created_at|date:'c' }}">{{ log.created_at|relative_zh }}</time>
+        </li>
+      {% empty %}
+        <li class="meta-text">暂无站务审计记录。</li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endblock %}

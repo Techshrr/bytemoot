@@ -84,3 +84,16 @@ util-linux、OpenSSL 和 SQLite 条目标记为 trixie 受影响。
 - [Debian util-linux 跟踪记录](https://security-tracker.debian.org/tracker/CVE-2026-76642)
 - [Debian OpenSSL 跟踪记录](https://security-tracker.debian.org/tracker/CVE-2026-107494)
 - [Debian SQLite 跟踪记录](https://security-tracker.debian.org/tracker/CVE-2026-119373)
+
+### RC.4 最终收口运行期安全开关与数据库防篡改运维说明
+
+- `SMTP_ALLOWED_HOSTS`：逗号分隔的受信任 SMTP 主机白名单。当后台通过 `IntegrationConfig` 覆盖 `smtp_host` 且部署环境配置了 `SMTP_PASSWORD` 时，运行时与 `update_integration_config` 仅允许向白名单内主机或与部署级 `EMAIL_HOST` 完全一致的非本机主机发送凭证，阻断因主机切换导致的部署口令泄露。
+- `BYTEMOOT_ESCROW_CUSTODY_ENABLED`：实际资金托管功能开关（默认关闭 `False`）。在未完成运营主体、资金托管通道与法律合规正式签发前保持关闭，服务端拒绝 `create_escrow_order`、`confirm_deposit`、`confirm_completion` 与 `arbitrate_dispute`；等级准入提示与四档费率试算器继续可用。
+- `BYTEMOOT_APP_VERSION`：可选只读构建版本标签（默认回退 `v1.0.1-rc4`），供超级管理后台 `/console/system/` 观测当前运行版本。
+- **PostgreSQL 核心审计/账本表追加写保护触发器与四角色分离（P1 RC.4 加固）**：
+  - 迁移 `siteconfig.0008`、`escrow.0004`、`economy.0004` 在触发器中引入 `bytemoot_is_audit_maintenance_authorized()`，强制要求事务标记 `bytemoot.allow_audit_maintenance = 'on'` **与** `pg_has_role(session_user, 'bytemoot_audit_maintenance', 'member')` 双重成立（无角色时 Fail-Closed）；
+  - 启用四角色隔离：在 `.env` 配置 `BYTEMOOT_DB_ROLES_HARDENED=1`、`DB_APP_USER=bytemoot_app`、`DB_MIGRATOR_USER=bytemoot_migrator`、`DB_AUDIT_OPERATOR_USER=bytemoot_audit_operator`，并在 Secrets 目录配置 `db_app_password` 与 `db_migrator_password`（可选 `db_audit_password`），随后执行 `bash deploy/pg-harden-roles.sh --env-file .env`。脚本仅在宿主机读取 Secret 文件派生 RFC 7677 `SCRAM-SHA-256` 校验码并通过标准输入 `COPY ... FROM STDIN` 写入事务临时表完成设密，全程禁止任何口令或派生校验码出现在命令行参数、`bytemoot._pw_*` 会话变量或 PostgreSQL 语句日志中。
+  - `deploy/install.sh`、`deploy/upgrade.sh` 与 `deploy/restore.sh` 会自动叠加 [`compose.db-roles.yaml`](../compose.db-roles.yaml)，确保 `web` / `notification-worker` / `mail-worker` 仅使用无 DDL 与无受保护表修改权限的 `bytemoot_app` 且绝不挂载超级密码 `db_password`，所有迁移专由 `migrator`（`bytemoot_migrator` -> `bytemoot_schema_owner`）执行。
+  - 逻辑恢复（`pg_restore`）与物理 WAL PITR 均已验证兼容；如需代码回滚至 0007/0003 基线，须在旧镜像替换前先以 `migrator` 执行 `python manage.py migrate siteconfig 0007 && python manage.py migrate escrow 0003 && python manage.py migrate economy 0003`。
+- 详见相关验收报告：[32-RC4-FINAL-ACCEPTANCE-AND-SECURITY-REPORT.md](32-RC4-FINAL-ACCEPTANCE-AND-SECURITY-REPORT.md) 与 [34-DB-APPEND-ONLY-ROLE-HARDENING-REPORT.md](34-DB-APPEND-ONLY-ROLE-HARDENING-REPORT.md)。
+

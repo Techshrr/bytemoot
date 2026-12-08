@@ -1,0 +1,70 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}举报审核队列{% endblock %}
+{% block breadcrumb %}举报审核队列{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>举报审核与内容恢复队列</h1>
+      <p class="c-page-sub">查看成员提交的违规举报，核实后隐藏违规主题/回复、驳回无效举报，或对误隐内容执行恢复展示。</p>
+    </div>
+  </div>
+
+  <section class="c-card">
+    <form method="get" class="c-filter-bar">
+      <select name="status" aria-label="按举报状态筛选">
+        <option value="">全部处理状态</option>
+        {% for val, label in report_statuses %}<option value="{{ val }}"{% if st_filter == val %} selected{% endif %}>{{ val|status_label }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="c-btn">筛选举报</button>
+    </form>
+
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>举报编号</th><th>状态</th><th>违规类别</th><th>举报对象与理由</th><th>举报人</th><th>审核处理</th></tr></thead>
+        <tbody>
+          {% for rep in page %}
+            <tr>
+              <td class="mono">#{{ rep.pk }}</td>
+              <td><span class="c-badge is-{{ rep.status|status_tone }}">{{ rep.status|status_label }}</span></td>
+              <td>{{ rep.category|report_category_label }}</td>
+              <td>{% if rep.topic_id %}<a href="{% url 'topic-detail' rep.topic_id %}">主题 #{{ rep.topic_id }}</a>{% elif rep.reply_id %}回复 #{{ rep.reply_id }}{% else %}成员 #{{ rep.user_id }}{% endif %} · {{ rep.reason|truncatechars:70 }}</td>
+              <td>{{ rep.reporter.username }}</td>
+              <td>
+                {% if rep.status == 'OPEN' or rep.status == 'TRIAGED' %}
+                  <form method="post" action="{% url 'console:reports' %}" class="c-actions">
+                    {% csrf_token %}
+                    <input type="hidden" name="report_id" value="{{ rep.pk }}">
+                    <input type="text" name="reason" required placeholder="填写审核结论与处理原因">
+                    {% if not console_reauth_valid %}<input type="password" name="current_password" required placeholder="输入密码">{% endif %}
+                    <button type="submit" name="action" value="hide" class="c-btn c-btn-danger c-btn-sm">隐藏被举报内容</button>
+                    <button type="submit" name="action" value="reject" class="c-btn c-btn-sec c-btn-sm">驳回举报</button>
+                  </form>
+                {% elif rep.status == 'RESOLVED' and rep.topic_id or rep.status == 'RESOLVED' and rep.reply_id %}
+                  <form method="post" action="{% url 'console:reports' %}" class="c-actions">
+                    {% csrf_token %}
+                    <input type="hidden" name="report_id" value="{{ rep.pk }}">
+                    <input type="hidden" name="reason" value="复核通过并恢复展示">
+                    {% if not console_reauth_valid %}<input type="password" name="current_password" required placeholder="输入密码">{% endif %}
+                    <button type="submit" name="action" value="restore" class="c-btn c-btn-sec c-btn-sm">撤销隐藏并恢复</button>
+                  </form>
+                {% else %}-{% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="c-empty">当前没有符合条件的举报记录。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if page.paginator.num_pages > 1 %}
+      <div class="c-pagination">
+        <span>第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
+        <div class="c-actions">
+          {% if page.has_previous %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.previous_page_number }}&amp;status={{ st_filter|urlencode }}">上一页</a>{% endif %}
+          {% if page.has_next %}<a class="c-btn c-btn-sec c-btn-sm" href="?page={{ page.next_page_number }}&amp;status={{ st_filter|urlencode }}">下一页</a>{% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

@@ -168,6 +168,7 @@ class Profile(models.Model):
     avatar_asset = models.ForeignKey(
         "media.Asset", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    avatar_seed = models.PositiveIntegerField(default=0, db_default=0)
     website_url = models.URLField(
         max_length=2048,
         blank=True,
@@ -180,3 +181,28 @@ class Profile(models.Model):
     class Meta:
         db_table = "accounts_profile"
         indexes = [models.Index(fields=["display_name"], name="idx_profile_display")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(avatar_seed__gte=0), name="profile_avatar_seed_nonneg"
+            ),
+        ]
+
+
+class LoginCode(models.Model):
+    user = models.ForeignKey(User, on_delete=models.RESTRICT, related_name="login_codes")
+    code_hash = models.CharField(max_length=128)
+    expires_at = models.DateTimeField()
+    attempts = models.SmallIntegerField(default=0, db_default=0)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "accounts_login_code"
+        indexes = [
+            models.Index(fields=["user", "-created_at"], name="idx_login_code_user_created"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(attempts__gte=0), name="login_code_attempts_nonneg"
+            ),
+        ]

@@ -2,6 +2,37 @@
 
 Official repository: https://github.com/Techshrr/bytemoot
 
+## 0.0 Dual-Host Live Staging, UI Redesign & Cross-Host DR Re-Verification (`feat/ui-vercel-geek` @ `c8995d3`, PR #8 — 2026-12-06)
+
+Executed live deployment, UI experience seeding, and cross-host off-site disaster recovery drills across two fresh Ubuntu 24.04.5 LTS hosts (Source VPS #1: `202.182.108.7`; Clean DR VPS #2: `45.76.194.175`) and Cloudflare R2 (`bytemoot-backups`) on branch `feat/ui-vercel-geek` (Draft PR [#8](https://github.com/Techshrr/bytemoot/pull/8), stacked on `fix/rc4-audit-remediation`; NOT merged into `main`, NOT tagged `v1.0.0-rc.4`).
+
+### 0.0.1 Automated UI, Schema & CI Gates (`c8995d3`)
+
+| Gate | Result | Measured Evidence |
+|---|---|---|
+| Vercel `DESIGN.md` × Geek Forum UI (Phases 1–3) + ADR-025 | **PASS** | `Topic.Kind` (8 values) & `Topic.ResolutionStatus` (4 values) + migrations `0006`/`0007` + pure system font stack (zero licensed fonts, `default-src 'self'` CSP intact) + 18 Playwright screenshots reviewed across Chromium/Firefox/WebKit |
+| Specification baseline check | **PASS** | Run `47678271755` (`13s`) — 28 docs; 25 tables; 209 fields (incl. ADR-025); 76 tracked test cases |
+| Docker infrastructure static checks | **PASS** | Run `47678271775` (`15s`) — `check_docker_structure.py`, `promtool test rules`, `bash -n`, `check_compose_network.py --tls --oauth --mail --r2 --pitr` |
+| Application foundation & 3-engine E2E | **PASS** | Run `47678271751` (`2m47s`) — full pytest suite (PG 18 + Redis 7.4, incl. ADR-025 & `scheduled-backup.sh` regression tests) + Docker production build + isolated restore/PITR drills + `gitleaks` + `pip-audit` + Trivy `os,library` + 3-engine Playwright E2E ALL PASS |
+
+### 0.0.2 Live Operational Bugs Caught & Fixed During Staging/DR
+
+1. **`a30ae2d` (`deploy/scheduled-backup.sh`)**: Passed `--out` instead of `--output-dir` to `deploy/backup.sh`; fixed to pass `--output-dir` with an isolated run temp directory.
+2. **`d7057a6` (`compose.pitr.yaml`, `deploy/pg-archive-wal.sh`)**: Inline multi-line `archive_command` triggered Docker Compose variable expansion (`$dst`/`$tmp` empty) and `initdb` quote syntax failure, and `wal_spool` defaulted to `root:root` blocking UID `999`; extracted `deploy/pg-archive-wal.sh` (mode `0755`) and added UID/GID `999:999` directory initialization in Postgres entrypoint.
+3. **`c8995d3` (`deploy/scheduled-backup.sh`)**: Redundantly called `offsite-backup.py upload` on `.sha256` (rejected by `BMENC1` upload guard because `offsite-backup.py upload` already generates and uploads `${key}.sha256` internally), and fixed local cleanup glob from `${PROJECT}-` to `bytemoot-${PROJECT}-`; regression test added to `tests/test_deploy_scripts.py`.
+
+### 0.0.3 Live Dual-Host Measurements & Honest Boundaries (`OPS-001`, `OPS-005`, `OPS-006`, `OPS-012`, `STORE-002`)
+
+| Test ID | Outcome | Measured Results & Scope |
+|---|---|---|
+| `OPS-005` | **PASS** | **Low-traffic real WAL RPO = `89s`** (`<= 300s` budget; active segment `000000010000000000000008.enc` archived & uploaded automatically via `archive_timeout=180` + `pg-archive-wal.sh` + `wal-archiver` with **zero** manual `pg_switch_wal()`; `bytemoot-wal-archive.prom`: `pending=0`, `consecutive_failures=0`, `last_duration_seconds=1.392`, `uploaded_total=9`). **Cross-host AEAD PITR RTO = `34s`** on clean VPS #2 (decrypted `base.tar.gz.enc` + 9 WAL `.enc` segments with per-segment `--expect-wal-name` AAD verification -> PG 18.6 recovery to `2026-12-06 17:13:56.347311+00`: `LIVE-PITR-KEEP` count=`1`, post-target `LIVE-PITR-MISTAKE` count=`0`). |
+| `OPS-012` | **PASS** | `deploy/scheduled-backup.sh .env.staging` completed (`exit=0`, `9s`, `30,120 bytes` `BMENC1` archive uploaded + R2 `prune` retention + Prometheus metrics updated). Cross-host VPS #2 `BMENC1` AES-256-GCM decrypt + `SHA256SUMS` (`6/6`) + `backup-metadata.json` cross-check PASS; 1-byte ciphertext tamper w/ recomputed `.sha256` rejected (`AEAD authentication failed at chunk 0`); cross-project replay rejected (`Backup project mismatch`). Empty-DB (`accounts_user=0`) `pg_restore` + `migrate --check` + `verify_media_objects` (`2/2`) + live HTTPS `/t/1` (`200`) & `/media/avatars/1/` byte-identical SHA-256 (`1801d225...`) completed in **DR RTO = `23s`**. *(Disclosure: VPS #2 used source-built `bytemoot:rc4-ui` because GHCR package is currently Private.)* |
+| `STORE-002` | **PASS** | VPS #1 `verify_media_objects` (`2/0`), `copy_media_objects --to-local --apply` (`2/0`), `copy_media_objects --backup-directory --apply` (`2/0`, exact SHA-256), HTTPS `/media/avatars/1/` & `/media/attachments/2/` (`200 image/png`, `nosniff`, `private, no-store`). On VPS #2, deleted test R2 object `avatar/408d88ba2d434d4e83f7cd25e1b4a24c` -> `verify_media_objects` flagged `missing 1` -> `PrivateLocalStorage -> copy_media_objects --apply` (core path of `restore.sh --restore-media-to-r2`) restored exact bytes (`d2fc236a...`, `Checked 3; missing 0`). *(Disclosure: temporary test shared `bytemoot-backups` bucket; P6 production must isolate media and cross-account backup buckets.)* |
+| `OPS-001` | **`BLOCKED` (Partial Live PASS)** | Live self-signed HTTPS on `202.182.108.7` verified `200` routes (`/`, `/nodes`, `/go/trade`, `/t/1`, `/u/1`, `/accounts/login/`, `/robots.txt`, `/healthz`, `/readyz`), `404` (`/accounts/signup/` under `CLOSED`, `/sitemap.xml` under default indexing off), `301` legacy redirects (`/topics/1/ -> /t/1`, `/nodes/trade/ -> /go/trade`), HSTS/CSP/X-Frame-Options/`nosniff`/Referrer-Policy, `Secure; HttpOnly; SameSite=Lax` cookies, and cross-host spoofed `X-Forwarded-For` burst on `/search/?q=yabs` returning **`HTTP 429`** on request `#31`. **Remains `BLOCKED`** solely for real staging domain + live Google OIDC / GitHub OAuth callbacks + SMTPS delivery. |
+| `OPS-006` | **`BLOCKED`** | `deploy/install.sh` / `deploy/upgrade.sh` / `deploy/scheduled-backup.sh` unit guards pass (`tests/test_deploy_scripts.py`), but live immutable GHCR digest `upgrade.sh` / `--rollback` is **blocked** on VPS #2 because the GHCR package is Private (`unauthorized` on anonymous pull) and `v1.0.0-rc.4` tag has not yet been issued. |
+
+---
+
 ## 0. RC.4 Audit Remediation Verification (`fix/rc4-audit-remediation` @ `f6ad216`, PR #7 — 2026-12-02)
 
 Following the independent RC.3 engineering audit (`AUDIT-REPORT-RC3.md`, `NO-GO`), all 6
@@ -28,9 +59,9 @@ NOT merged, NOT tagged `v1.0.0-rc.4`, NOT deployed to production).
 
 ### 0.2 Test Register Summary (`quality/TEST-REGISTER.csv`, 76 cases — No Silent Carryover)
 
-- **`PASS` (69/76)**: Directly verified on `f6ad216@fix/rc4-audit-remediation` via GitHub Actions CI (`46958671367`, `46958671400`, `46958671410`).
-- **`BLOCKED` (5/76 — `OPS-001`, `OPS-005`, `OPS-006`, `OPS-012`, `STORE-002`)**: Previous temporary staging/DR VPS instances were destroyed by the owner; live HTTPS/OAuth/SMTPS/R2, live continuous WAL (`compose.pitr.yaml` `archive_timeout=180`), and cross-host DR re-verification must be re-executed on fresh temporary hosts before P6 production cutover.
-- **`NOT_RUN` (2/76 — `OPS-007`, `SRCH-001`)**: Opt-in 10k/100k synthetic benchmark suites were not re-run on `f6ad216` (regular SQL query-count regression ceilings passed in CI).
+- **`PASS` (72/76)**: 69 verified on `f6ad216@fix/rc4-audit-remediation` + updated live/CI coverage on `c8995d3@feat/ui-vercel-geek` (`OPS-005`, `OPS-012`, `STORE-002` promoted to `PASS` via live dual-host execution on `202.182.108.7` and `45.76.194.175`; see §0.0 above).
+- **`BLOCKED` (2/76 — `OPS-001`, `OPS-006`)**: `OPS-001` self-signed HTTPS/headers/cookies/ADR-009/rate-limits passed live on `202.182.108.7`, remaining blocked only for public domain + live Google/GitHub OAuth + SMTPS credentials; `OPS-006` blocked because GHCR package is currently Private (`unauthorized` on anonymous pull) and `v1.0.0-rc.4` tag is not yet issued.
+- **`NOT_RUN` (2/76 — `OPS-007`, `SRCH-001`)**: Opt-in 10k/100k synthetic benchmark suites were not re-run on `c8995d3` (regular SQL query-count regression ceilings passed in CI).
 
 ### 0.3 Immutable Historical Release Archive (Preserved Unmodified)
 

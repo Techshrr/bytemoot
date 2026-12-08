@@ -1,0 +1,73 @@
+{% extends "console/base.html" %}
+{% load console_tags %}
+{% block console_title %}全站公告管理{% endblock %}
+{% block breadcrumb %}全站公告管理{% endblock %}
+{% block console_content %}
+  <div class="c-page-head">
+    <div>
+      <h1>全站公告管理</h1>
+      <p class="c-page-sub">发布首页顶部提示横幅与弹窗公告。每次切换启用状态会自动提升公告版本号，让访客端及时收到最新通知。</p>
+    </div>
+  </div>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>发布新公告</h2></div>
+    <form method="post" action="{% url 'console:announcements' %}" class="c-form">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="create">
+      <div class="c-form-grid">
+        <div class="c-field"><label for="id_ann_title">公告标题</label><input id="id_ann_title" type="text" name="title" maxlength="120" required placeholder="例如：周末服务器例行升级通知"></div>
+        <div class="c-field">
+          <label for="id_ann_lvl">重要程度</label>
+          <select id="id_ann_lvl" name="level">
+            {% for val, label in levels %}<option value="{{ val }}">{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="c-field">
+        <label for="id_ann_body">公告正文（支持 Markdown 格式）</label>
+        <textarea id="id_ann_body" name="body_md" rows="4" required placeholder="输入公告具体内容..."></textarea>
+      </div>
+      <div class="c-form-grid-3">
+        <label class="c-check-row"><input type="checkbox" name="show_banner" checked><span>在首页顶部显示公告横幅</span></label>
+        <label class="c-check-row"><input type="checkbox" name="show_modal" checked><span>成员首次访问时自动弹窗提醒</span></label>
+        <label class="c-check-row"><input type="checkbox" name="is_active" checked><span>发布后立即启用</span></label>
+      </div>
+      {% if not console_reauth_valid %}
+        <div class="c-field"><label for="id_ann_pwd">管理员密码</label><input id="id_ann_pwd" type="password" name="current_password" required></div>
+      {% endif %}
+      <div class="c-actions"><button type="submit" class="c-btn">发布公告</button></div>
+    </form>
+  </section>
+
+  <section class="c-card">
+    <div class="c-card-head"><h2>历史公告列表</h2></div>
+    <div class="c-table-wrap">
+      <table class="c-table">
+        <thead><tr><th>编号</th><th>版本号</th><th>级别</th><th>标题</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+          {% for a in items %}
+            <tr>
+              <td class="mono">#{{ a.pk }}</td>
+              <td class="mono">第 {{ a.version }} 版</td>
+              <td>{{ a.get_level_display }}</td>
+              <td>{{ a.title }}</td>
+              <td><span class="c-badge is-{% if a.is_active %}success{% else %}neutral{% endif %}">{{ a.is_active|yesno:"正在展示,已停用" }}</span></td>
+              <td>
+                <form method="post" action="{% url 'console:announcements' %}" class="c-actions">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="toggle">
+                  <input type="hidden" name="ann_id" value="{{ a.pk }}">
+                  {% if not console_reauth_valid %}<input type="password" name="current_password" required placeholder="输入密码">{% endif %}
+                  <button type="submit" class="c-btn c-btn-sec c-btn-sm">{{ a.is_active|yesno:"停用公告,启用公告" }}</button>
+                </form>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="c-empty">还没有发布过全站公告。</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}
